@@ -19,7 +19,7 @@ related: [shared/requirements/doc-slots.md, shared/requirements/connection-graph
 | 프로젝트 작업 공간 폴더 구조(모양 3) | 없음(이 규칙 전에 시작) | 아이디어 `shared/ideas/project-folder-layout.md`가 진행 중. 끝났는지 확인할 것 |
 | 업데이트 스킬과 마이그레이션 | 없음(이 규칙 전에 시작) | 0.8.2로 내보냄: update와 migrate로 나누기(`shared/design/update-split-design.md`). 받은 뒤 실제 올리기 흐름 확인이 남음 |
 | Codex에서 SiloRoot 쓰기 | `shared/requirements/codex-support.md` | 문서 흔적 구현과 격리 검증 완료. 설치·초기화·알림·통계 추가 조사 |
-| 한 문서 뷰(문서 화면과 옆 패널 통일, 문서 뷰 디자인 개선) | `shared/requirements/unified-doc-view.md` | 1단계 0.8.7로 내보냄(PR #43, #44). 2단계 첫 항목 좁은 문서 뷰(위 단추 줄) main에 머지(PR #48), 0.8.9로 내보냄(PR #49). 둘째 항목 기술 블로그처럼 읽기(한 줄 속성, 개수 단추, 목차 960 기준, 줄어든 머리, 고른 문장 위 댓글 상자) main에 머지(PR #55), 0.8.13으로 내보냄. 받은 뒤 실제 화면 확인이 남음 |
+| 한 문서 뷰(문서 화면과 옆 패널 통일, 문서 뷰 디자인 개선) | `shared/requirements/unified-doc-view.md` | 1단계 0.8.7로 내보냄(PR #43, #44). 2단계 첫 항목 좁은 문서 뷰(위 단추 줄) main에 머지(PR #48), 0.8.9로 내보냄(PR #49). 둘째 항목 기술 블로그처럼 읽기(한 줄 속성, 개수 단추, 목차 960 기준, 줄어든 머리, 고른 문장 위 댓글 상자) main에 머지(PR #55), 0.8.13으로 내보냄(PR #56). 받은 뒤 실제 화면 확인이 남음 |
 | 사용 기록에 자리별 문서 읽기·쓰기 세기 | `shared/requirements/metrics-doc-slots.md` | 0.8.8로 내보냄(PR #45, #46). 받은 뒤 실제 세션에서 새 칸 확인이 남음 |
 | 세션을 시작할 때 컨벤션을 맥락에 넣기 | `shared/requirements/conventions-on-session-start.md` | 0.8.9로 내보냄(PR #47, #49). 받은 뒤 실제 세션과 압축 뒤, Codex 확인이 남음 |
 | 새 점과 새 선을 다음 메시지까지 남기기 | `shared/requirements/persistent-new-marks.md` | 0.8.11로 내보냄(PR #52). 받은 뒤 실제 세션 확인과 AI가 정한 기본값 확인이 남음 |

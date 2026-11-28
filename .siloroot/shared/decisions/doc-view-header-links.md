@@ -54,5 +54,5 @@ related: [shared/requirements/unified-doc-view.md, shared/decisions/selection-co
 
 ## 반영
 
-- 코드: `feat/doc-view-reading` 브랜치를 `main`에 머지(PR #55, 2026-11-29), 0.8.13으로 내보냄. `viewer/template.html`의 `docViewHtml`, `wireDocView`
+- 코드: `feat/doc-view-reading` 브랜치를 `main`에 머지(PR #55, 2026-11-29), 0.8.13으로 내보냄(PR #56). `viewer/template.html`의 `docViewHtml`, `wireDocView`
 - 문서: 설계 `shared/design/doc-view-reading.md`. `shared/design/narrow-doc-view.md`는 바뀜으로 돌림
