@@ -25,6 +25,21 @@ related: [shared/ideas/connection-graph-areas.md, shared/ideas/live-reading-grap
 | 선이 영토를 드나드는 자리 | 문 | 영토 경계에서 다발이 모이고 갈라지는 곳 |
 | 번호 붙은 굵은 길 | 흔적 | Claude가 이번 답에서 읽고 고친 차례(`shared/ideas/live-reading-graph.md`) |
 
+## 문서 뷰
+
+문서 화면과 연결 그래프 옆 패널이 함께 쓰는 문서 뷰를 이야기할 때 쓰는 말이다(`shared/design/doc-view-reading.md`, 2026-11-29).
+
+| 화면에서 | 부르는 말 | 코드 |
+| --- | --- | --- |
+| 제목 위 "종류 · 상태 · 날짜 · 태그" 줄 | 한 줄 속성 | `.dmeta` |
+| 제목 아래 "관련 · 가리킴 · 가리켜짐 · 피드백" 단추 | 개수 단추 | `.dlinks` |
+| 스크롤하면 위에 붙는 한 줄 | 줄어든 머리 | `.hbar` |
+| 좁을 때 오른쪽 아래 "목차" 단추 | 목차 단추 | `.tocfab` |
+| 문장을 고르면 그 위에 뜨는 입력 상자 | 댓글 상자 | `#cfloat` |
+
+- 가리킴: 이 문서가 가리키는 문서(related는 빼고 "관련"에). 가리켜짐: 이 문서를 가리키는 문서
+- 종류(`type`)의 화면 이름(예: `decision` → 결정)은 `lib/vocab.mjs`의 `TYPE_LABEL`에 있다
+
 ## 덧붙임
 
 - home은 프로젝트의 상위 폴더가 아니다. 프로젝트 밖에 있는 다른 작업 공간(사람마다 하나인 홈)이다. 그래프에서는 shared, private와 똑같이 영토 하나로 다룬다(`shared/ideas/home-workspace.md`).

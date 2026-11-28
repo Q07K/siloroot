@@ -19,7 +19,7 @@ function areas(mode, externals = []) {
     D: { mode, docs: [], externals },
     folders: [],
   });
-  return vm.runInContext(src.slice(a, b) + '\n;({ areaCalc, areaOf, areaMemo, EXTF, shownFolder, rootless, AREA_KEYS, AREA_C, AREA_ICON, AREA_NAME, isProjArea, areaLabel, registerProjArea, color, foreignArea, areaViewerUrl, xpClamp, panelLayout, panelSideWidth, graphSig, freeRects, trailSpot, docBarItems, docPopMax })', ctx);
+  return vm.runInContext(src.slice(a, b) + '\n;({ areaCalc, areaOf, areaMemo, EXTF, shownFolder, rootless, AREA_KEYS, AREA_C, AREA_ICON, AREA_NAME, isProjArea, areaLabel, registerProjArea, color, foreignArea, areaViewerUrl, xpClamp, panelLayout, panelSideWidth, graphSig, freeRects, trailSpot, curSection, readRatio, statusTone })', ctx);
 }
 const addExt = (A, f) => { A.EXTF.add(f); A.areaMemo.clear(); };
 
@@ -137,17 +137,28 @@ test('흔적 상자 자리: 패널이 없으면 단추 아래, 옆 패널이면 
   assert.equal(A.trailSpot('full'), 'hidden');
 });
 
-test('좁은 문서 뷰 단추 목록은 있는 카드만 정한 순서로', () => {
+test('문서 뷰의 지금 읽는 절은 기준선을 지난 마지막 제목', () => {
   const A = areas('project');
-  assert.deepEqual([...A.docBarItems([{ k: 'cmt', n: 0 }, { k: 'fb', n: 2 }, { k: 'link', n: 3 }, { k: 'link', n: 4 }, { k: 'toc', n: 0 }])].map(x => [x.k, x.label, x.n]),
-    [['toc', '목차', 0], ['cmt', '댓글', 0], ['link', '연결', 7], ['fb', '피드백', 2]]);
-  assert.deepEqual([...A.docBarItems([{ k: 'link', n: 0 }])].map(x => x.k), ['link']); // 다른 작업 공간 문서, 제목 없음
-  assert.deepEqual([...A.docBarItems([])], []); // vm에서 만든 배열이라 펼쳐 견준다
+  assert.equal(A.curSection([120, 400, 900], 90), -1); // 맨 위: 아직 지난 제목 없음
+  assert.equal(A.curSection([-300, 40, 900], 90), 1);
+  assert.equal(A.curSection([-900, -500, -100], 90), 2);
+  assert.equal(A.curSection([], 90), -1);
 });
 
-test('펼친 상자 높이는 그릇 아래끝을 넘지 않고 160~460', () => {
+test('읽은 만큼은 0~1, 본문 끝이 화면 아래에 닿으면 1', () => {
   const A = areas('project');
-  assert.equal(A.docPopMax(1000, 300), 460);
-  assert.equal(A.docPopMax(600, 300), 292);
-  assert.equal(A.docPopMax(400, 300), 160);
+  assert.equal(A.readRatio(100, 3000, 800, 0), 0); // 본문이 아직 아래
+  assert.equal(A.readRatio(-1100, 3000, 800, 0), 0.5);
+  assert.equal(A.readRatio(-2200, 3000, 800, 0), 1);
+  assert.equal(A.readRatio(-5000, 3000, 800, 0), 1);
+  assert.equal(A.readRatio(0, 500, 800, 0), 0); // 화면보다 짧은 문서
+});
+
+test('상태 칩 색: 끝난 좋은 쪽 초록, 진행·제안 파랑, 접거나 버린 쪽 빨강, 나머지 회색', () => {
+  const A = areas('project');
+  assert.equal(A.statusTone('확정'), ' add');
+  assert.equal(A.statusTone('진행 중'), ' acc');
+  assert.equal(A.statusTone('폐기'), ' del');
+  assert.equal(A.statusTone('보류'), '');
+  assert.equal(A.statusTone(undefined), '');
 });

@@ -314,3 +314,9 @@ test('모양 2 빌드에는 바깥 점과 홈 주소가 없다', () => {
   assert.deepEqual(d.externals, []); assert.deepEqual(d.extEdges, []); assert.equal(d.home, null);
   assert.ok(d.objects.me);
 });
+
+test('문서 머리의 type 이름표(TYPE_LABEL)는 VOCAB의 type을 모두 가진다', async () => {
+  const { VOCAB, TYPE_LABEL } = await import('../lib/vocab.mjs');
+  for (const t of Object.keys(VOCAB)) assert.ok(TYPE_LABEL[t], t + ' 이름표가 없다');
+  for (const t of Object.keys(TYPE_LABEL)) assert.ok(VOCAB[t], t + '는 VOCAB에 없는 type');
+});
