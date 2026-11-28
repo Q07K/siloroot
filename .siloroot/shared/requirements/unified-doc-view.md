@@ -37,3 +37,4 @@ related: [shared/decisions/unify-doc-view.md, shared/decisions/selection-comment
 
 - 1단계(통일): `main`에 머지(PR #43, 2026-11-26). 노드를 누르면 옆 패널에 문서 뷰, 정보 상자 없앰, 분할 화면에 맞춘 패널 자리, 흔적 상자 단추 아래, 패널에서 편집과 댓글. 0.8.7로 내보냄(PR #44)
 - 2단계(문서 뷰 디자인 개선): 첫 항목 좁은 문서 뷰(오른쪽 칸을 위 단추 줄로 접기) `main`에 머지(PR #48, 2026-11-27). 0.8.9로 내보냄(PR #49)
+- 2단계 둘째 항목 기술 블로그처럼 읽기(`shared/design/doc-view-reading.md`): `main`에 머지(PR #55, 2026-11-29). 첫 항목의 위 단추 줄을 대신함. 0.8.13으로 내보냄

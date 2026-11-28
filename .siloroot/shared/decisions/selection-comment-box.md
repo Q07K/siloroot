@@ -47,5 +47,5 @@ related: [shared/requirements/unified-doc-view.md, shared/design/narrow-doc-view
 
 ## 반영
 
-- 코드: `feat/doc-view-reading` 브랜치에 구현, PR #55(2026-11-29, 머지 전). `viewer/template.html`의 `wireCommentBox`
+- 코드: `feat/doc-view-reading` 브랜치를 `main`에 머지(PR #55, 2026-11-29), 0.8.13으로 내보냄. `viewer/template.html`의 `wireCommentBox`
 - 문서: 설계 `shared/design/doc-view-reading.md`. `shared/design/narrow-doc-view.md`는 바뀜으로 돌림
