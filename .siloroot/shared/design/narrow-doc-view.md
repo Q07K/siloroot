@@ -1,13 +1,15 @@
 ---
 type: design
-status: 확정
+status: 바뀜
 created: 2026-11-27
-related: [shared/requirements/unified-doc-view.md, shared/design/unified-doc-view.md, shared/conventions/viewer-responsive.md, shared/conventions/reuse-existing-implementation.md, shared/conventions/web-mockup-real-screen.md, shared/plans/narrow-doc-view.md]
+related: [shared/requirements/unified-doc-view.md, shared/design/doc-view-reading.md, shared/design/unified-doc-view.md, shared/conventions/viewer-responsive.md, shared/conventions/reuse-existing-implementation.md, shared/conventions/web-mockup-real-screen.md, shared/plans/narrow-doc-view.md]
 ---
 
 # 좁은 문서 뷰: 오른쪽 칸을 위 단추 줄로 접기
 
 `shared/requirements/unified-doc-view.md` 2단계(문서 뷰 디자인 개선)의 첫 항목.
+
+2026-11-29부터 `shared/design/doc-view-reading.md`가 대신함. 위 단추 줄과 오른쪽 칸 카드는 없어지고, 좁으면 목차는 오른쪽 아래 떠 있는 단추로, 연결과 피드백은 머리의 개수 단추로, 댓글은 고른 문장 위 상자로 감.
 
 ## 의도
 

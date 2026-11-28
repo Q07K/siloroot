@@ -2,7 +2,7 @@
 type: requirement
 status: 진행 중
 created: 2026-11-26
-related: [shared/decisions/unify-doc-view.md, shared/ideas/own-node-side-panel.md, shared/roadmap.md, shared/conventions/viewer-responsive.md, shared/design/narrow-doc-view.md, shared/plans/narrow-doc-view.md]
+related: [shared/decisions/unify-doc-view.md, shared/decisions/selection-comment-box.md, shared/decisions/doc-view-header-links.md, shared/ideas/own-node-side-panel.md, shared/roadmap.md, shared/conventions/viewer-responsive.md, shared/design/narrow-doc-view.md, shared/design/doc-view-reading.md, shared/plans/narrow-doc-view.md]
 ---
 
 # 한 문서 뷰: 문서 화면과 옆 패널 통일, 문서 뷰 디자인 개선
@@ -28,8 +28,8 @@ related: [shared/decisions/unify-doc-view.md, shared/ideas/own-node-side-panel.m
 | 종류 | 문서 |
 | --- | --- |
 | 아이디어 | `shared/ideas/own-node-side-panel.md` |
-| 결정 | `shared/decisions/unify-doc-view.md` |
-| 설계 | `shared/design/unified-doc-view.md`, `shared/design/narrow-doc-view.md`(2단계: 좁은 문서 뷰) |
+| 결정 | `shared/decisions/unify-doc-view.md`, `shared/decisions/selection-comment-box.md`(2단계: 고른 문장 위 댓글 상자), `shared/decisions/doc-view-header-links.md`(2단계: 한 줄 속성과 연결 개수 단추) |
+| 설계 | `shared/design/unified-doc-view.md`, `shared/design/narrow-doc-view.md`(2단계: 좁은 문서 뷰, 바뀜), `shared/design/doc-view-reading.md`(2단계: 기술 블로그처럼 읽기) |
 | 구현 계획 | `shared/plans/unified-doc-view.md`, `shared/plans/narrow-doc-view.md`(2단계: 좁은 문서 뷰) |
 | 이슈 | |
 

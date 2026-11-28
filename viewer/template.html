@@ -97,30 +97,107 @@ details[open]>summary::before{content:'▾'}
 pre.diff{margin:8px 0 0;padding:8px 0;background:var(--code-bg);border-radius:8px;overflow-x:auto;font-family:inherit;font-size:12.5px;line-height:1.55}
 pre.diff div{padding:0 12px;white-space:pre-wrap;word-break:break-word}
 pre.diff .a{background:var(--add-bg);color:var(--add-ink)}pre.diff .d{background:var(--del-bg);color:var(--del-ink)}pre.diff .g{color:var(--faint)}
-.doc{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
-.doc article{flex:999 1 600px;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px 28px}
-.doc aside{flex:1 1 280px;min-width:0}
-/* 문서 뷰 그릇(.dv)이 900px보다 좁으면(옆 패널, 분할 화면) 오른쪽 칸 카드를 본문 위 단추 줄(.dvbar)로 접는다. 넓고 좁음은 창이 아니라 그릇 너비로 정한다.
-   단추를 누르면 그 카드가 줄 아래 떠 있는 상자(.dvpop)로 펼쳐진다. 동작은 wireDocBar */
-.dv{container:dv / inline-size}
-.dvbar,.dvnarrow{display:none}
-@container dv (min-width:900px){.dvpop.floatbox{background:none;border:0;border-radius:0;box-shadow:none}}
-@container dv (max-width:899px){
-  .dvwide{display:none}.dvnarrow{display:inline}
-  .dv .doc{flex-direction:column;flex-wrap:nowrap;gap:12px;align-items:stretch}
-  .dv .doc article{flex:none}
-  .dv aside.side{order:-1;flex:none;position:sticky;top:var(--dvtop,0px);z-index:4;background:var(--bg)}
-  /* 패널에서는 몸통(.xb) 윗여백 10px까지 덮는다. 여백 사이로 본문이 비치지 않게 */
-  .xpanel .dv aside.side{background:var(--surface);top:-10px;padding-top:10px;margin-top:-10px}
-  .dvbar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0}
-  .dvbar .nbadge{margin-left:6px}
-  .dvpop{position:absolute;top:calc(100% + 4px);left:0;right:0;overflow:auto}
-  .dvpop[hidden]{display:none}
-  .dvpop .card{display:none;border:0;border-radius:0;margin:0;background:none}
-  .dvpop .card.on{display:block}
-  .dvpop .card.on+.card.on{border-top:1px solid var(--border)}
-  .dv .md h1,.dv .md h2,.dv .md h3{scroll-margin-top:calc(var(--dvtop,0px) + 56px)}
+/* 문서 뷰(renderDocView). 문서 화면과 연결 그래프 옆 패널이 함께 쓴다. 넓고 좁음은 창이 아니라 그릇(.dv) 너비로 정한다.
+   그릇 960px 이상: 본문(읽기 폭 720px)과 목차(232px) 묶음을 가운데에. 960 = 본문 720 + 간격 56 + 목차 232(≈1010)에 맞춘 기준.
+   그보다 좁으면(연결 패널 기본, FHD 2분할 이하) 목차는 오른쪽 아래 떠 있는 단추(.tocfab)로 접는다.
+   --dvtop: 위에 붙어 있는 화면 머리 높이, --dvh: 보이는 높이. wireDocView가 정한다 */
+.dv{container:dv / inline-size;position:relative}
+.dv .doc article{min-width:0}
+.dv aside.side{display:none}
+@container dv (min-width:960px){
+  .dv .doc{display:grid;grid-template-columns:minmax(0,720px) 232px;gap:56px;justify-content:center;align-items:start}
+  .dv aside.side{display:block;position:sticky;top:calc(var(--dvtop,0px) + 60px);max-height:calc(var(--dvh,100vh) - 72px);overflow:auto}
+  .dv .tocfabw{display:none}
 }
+/* 읽기 모양: 기술 블로그처럼. 카드 없이 바탕 위에 글 */
+.dv .md{font-size:16px;line-height:1.8;word-break:keep-all;overflow-wrap:break-word}
+@container dv (min-width:640px){.dv .md{font-size:17px;line-height:1.85}}
+.dv .md p{margin:0 0 14px}
+.dv .md ul.l{margin:10px 0 16px}.dv .md ul.l li{margin:6px 0}
+.dv .md h1{font-size:34px;line-height:1.3;letter-spacing:-.02em;margin:4px 0 14px}
+.dv .md h2{font-size:24px;line-height:1.4;letter-spacing:-.01em;margin:56px 0 14px}
+.dv .md h3{font-size:18px;line-height:1.45;margin:30px 0 10px}
+@container dv (max-width:639px){.dv .md h1{font-size:25px}.dv .md h2{font-size:21px;margin-top:44px}}
+.dv .md h1,.dv .md h2,.dv .md h3{scroll-margin-top:calc(var(--dvtop,0px) + 64px)}
+.dv .md code{font-size:.88em}
+.dv .md pre{padding:16px 18px;border-radius:10px;line-height:1.6}
+.dv .md table{font-size:14.5px;margin:16px 0 20px}
+.dv .md th,.dv .md td{padding:8px 12px}
+/* 문서 머리: 한 줄 속성(종류 · 상태 · 날짜 · 태그 · 연필), 제목, 개수 단추(관련 · 가리킴 · 가리켜짐 · 피드백)와 그 목록 */
+.dhead{position:relative;padding-bottom:20px;margin-bottom:30px;border-bottom:1px solid var(--border)}
+.dmeta{display:flex;flex-wrap:wrap;align-items:center;row-gap:4px;font-size:13px;color:var(--muted);line-height:1.6;margin:0 0 6px}
+.dmeta .sep{margin:0 8px;color:var(--line)}
+.dmeta .chip{margin:0}
+.dmeta .tag{margin-right:6px}
+.dmeta .gx.edit{margin-left:auto;width:30px;height:30px}
+.gx.edit svg,.gx.hedit svg{width:17px;height:17px}
+.dlinks{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 0}
+.dlinks .pill .nbadge{margin-left:6px}
+.dlinks .pill.fbp .nbadge{background:var(--flash-bar)}
+.dlinks .dhint{margin-left:auto;font-size:12px;color:var(--faint)}
+@container dv (max-width:639px){.dlinks .dhint{display:none}}
+.dpop{position:absolute;left:0;top:calc(100% - 14px);z-index:6;width:min(460px,100%);max-height:320px;overflow:auto;padding:10px 14px}
+.dpop[hidden],.hpop[hidden],.tocpop[hidden]{display:none}
+.dpop ul,.hpop ul{list-style:none;margin:0;padding:0;font-size:14px;line-height:1.5}
+.dpop li,.hpop li{padding:4px 0}
+.dpop li .path,.hpop li .path{display:block;font-size:12px;line-height:1.3}
+.dpop .chip,.hpop .chip{margin-right:6px}
+/* 줄어든 머리: 개수 단추 줄이 위로 넘어가면 위에 붙는다. 상태 · 제목 › 지금 절 · 개수 · 연필, 아래에 읽은 만큼 줄.
+   높이 0인 붙는 줄(.hbarw) 위에 띄워 본문을 밀지 않는다. 숨었을 때는 inert로 탭 이동에서도 뺀다 */
+.hbarw{position:sticky;top:var(--dvtop,0px);height:0;z-index:7}
+.xpanel .hbarw{top:-10px}
+.hbar{position:absolute;left:0;right:0;top:0;background:var(--bg);border-bottom:1px solid var(--border);box-shadow:0 4px 12px var(--shadow-soft);opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .15s,transform .15s,visibility .15s}
+.xpanel .hbar{background:var(--surface);padding:10px 18px 0 20px;margin:0 -18px 0 -20px}
+.hbar.on{opacity:1;visibility:visible;transform:none}
+.hin{display:flex;align-items:center;gap:8px;min-height:46px;max-width:1008px;margin:0 auto;padding:0 2px}
+.hin .chip{margin:0;flex:none}
+.htt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:15px;color:var(--ink);cursor:pointer}
+.hsec{font-weight:400;color:var(--muted);font-size:13px;margin-left:6px}
+.hsec:not(:empty)::before{content:'›';color:var(--faint);margin-right:6px}
+.hcs{flex:none;display:flex;gap:2px}
+.hc{display:inline-flex;align-items:center;gap:4px;height:30px;border:0;background:none;padding:0 8px;border-radius:8px;font:inherit;font-size:12.5px;color:var(--muted);cursor:pointer}
+.hc svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hc b{color:var(--ink);font-weight:700}
+.hc:hover,.hc.on{background:var(--code-bg);color:var(--ink)}
+.hc.fbc b{color:var(--flash-bar)}
+.hbar .gx.hedit{width:30px;height:30px}
+.hprog{height:2px}
+.hprog i{display:block;height:100%;background:var(--accent);transform-origin:0 50%;transform:scaleX(0)}
+.hpop{position:absolute;right:8px;top:calc(100% + 4px);width:min(420px,calc(100% - 16px));max-height:min(50vh,360px);overflow:auto;padding:10px 14px}
+@container dv (max-width:639px){.hc .hl{display:none}.hc{padding:0 6px}.htt{font-size:14px}}
+/* 목차: 넓으면 오른쪽 칸, 지금 읽는 절을 왼쪽 줄로. 좁으면 오른쪽 아래 떠 있는 단추를 누르면 위로 목록 */
+.toc h3{font-size:13px;color:var(--muted);margin:0 0 8px;font-weight:600}
+.toc .toclist{border-left:1px solid var(--border)}
+.toclist{list-style:none;margin:0;padding:0}
+.toclist button{display:block;width:100%;border:0;border-left:2px solid transparent;margin-left:-1px;background:none;padding:3px 10px;color:var(--muted);font:inherit;font-size:13px;line-height:1.45;text-align:left;cursor:pointer}
+.toclist button:hover{color:var(--ink)}
+.toclist button.on{color:var(--accent);font-weight:600;border-left-color:var(--accent)}
+.tocpop .toclist button{border:0;margin:0;border-radius:6px;padding:5px 10px;font-size:13.5px}
+.tocpop .toclist button:hover{background:var(--code-bg)}
+.tocpop .toclist button.on{background:var(--accent-bg)}
+.tocfabw{position:sticky;bottom:16px;height:0;display:flex;justify-content:flex-end;align-items:flex-start;z-index:6;pointer-events:none}
+.tocfab{position:relative;transform:translateY(-100%);pointer-events:auto}
+.tocfab>button{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:600;box-shadow:0 6px 20px var(--shadow);cursor:pointer}
+.tocfab>button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.tocpop{position:absolute;right:0;bottom:calc(100% + 8px);width:min(300px,80vw);max-height:min(60vh,420px);overflow:auto;padding:8px 6px}
+/* 댓글 상자: 고른 문장 바로 위(모자라면 아래)에 뜬다. 고른 문장 한 줄(왼쪽 줄) + 한 줄 입력 + 보내기 화살표.
+   Enter 보내기, Shift+Enter 줄바꿈, Esc 닫기(쓰던 글은 버린다). 바깥 누르기는 쓰던 글이 없을 때만 닫는다. 입력 칸으로 포커스가 가도 고른 부분은 CSS Highlight로 계속 칠한다 */
+.cfloat{position:absolute;z-index:8;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 6px 20px var(--shadow);padding:8px 8px 8px 14px}
+.cfloat[hidden]{display:none}
+.cfloat .cquote{background:none;border-radius:0;border-left:2px solid var(--line);margin:2px 0 6px;padding:0 6px 0 8px;font-size:13px;color:var(--muted);line-height:1.45}
+.cfloat .cquote .note,.cfloat .cquote .gx{display:none}
+.cfloat .cquote div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cin{display:flex;align-items:flex-end;gap:6px}
+.cfloat textarea{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-size:14px;line-height:1.5;padding:5px 0;resize:none;height:31px;max-height:140px;overflow-y:auto}
+.cfloat textarea:focus-visible{outline:none}
+.csend{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent);cursor:pointer}
+.csend:disabled{background:var(--code-bg);color:var(--faint);cursor:default}
+.csend svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.cfloat #cmsg{display:block;margin-top:4px;font-size:12px}
+.cfloat #cmsg:empty{display:none}
+:root{--pick-bg:var(--accent-bg)}
+@media (prefers-color-scheme: dark){:root{--pick-bg:#5A7A92}}
+::highlight(cmt-pick){background-color:var(--pick-bg);color:var(--ink)}
 .md h1{font-size:24px;margin:0 0 12px}.md h2{font-size:19px;margin:28px 0 10px}.md h3{font-size:16px;margin:22px 0 8px}.md h4,.md h5,.md h6{font-size:15px;margin:18px 0 6px}
 .md p{margin:8px 0}
 /* 인라인 코드도 Pretendard. 코드 블록만 폴더 트리(├ └) 줄이 맞도록 영문은 Consolas로 두고, 한글은 다음 글꼴인 Pretendard로 나오게 한다 */
@@ -191,7 +268,7 @@ mark.hl{background:var(--accent-bg);color:inherit}
 .gtools button.on:hover{border-color:var(--accent)}
 /* 숫자 배지는 메뉴 배지(.nbadge)와 같은 모양: 강조색 바탕, --on-accent 글자, 알약 모서리 */
 .gbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;line-height:18px}
-/* 떠 있는 상자 모양: 그래프 필터 상자(.gpanel)와 좁은 문서 뷰의 펼친 상자(.dvpop)가 함께 쓴다 */
+/* 떠 있는 상자 모양: 그래프 필터 상자(.gpanel)와 문서 뷰의 목록 상자(.dpop, .hpop, .tocpop)가 함께 쓴다 */
 .floatbox{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 6px 20px var(--shadow)}
 .gpanel{position:absolute;top:12px;right:12px;z-index:4;padding:12px 14px 4px;width:268px;box-sizing:border-box}
 .gpanel[hidden]{display:none}
@@ -238,9 +315,7 @@ mark.hl{background:var(--accent-bg);color:inherit}
 @keyframes fvflash{0%,40%{background:var(--flash-bg);box-shadow:-4px 0 0 var(--flash-bar)}100%{background:transparent;box-shadow:none}}
 #toast[hidden]{display:none}
 #toast{position:fixed;right:16px;bottom:16px;z-index:20;display:flex;gap:10px;align-items:center;max-width:calc(100vw - 32px);background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:12px;padding:10px 14px;box-shadow:0 6px 20px var(--shadow);font-size:14px}
-.doctools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}
-.side textarea,.eform input,.rnote{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
-.side textarea{resize:vertical;min-height:84px}
+.eform input,.rnote{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
 .eform input,.rnote{height:36px;padding:0 10px}
 .crow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .note.err{color:var(--del-ink)}
@@ -729,14 +804,17 @@ const freeRects = (w, h, obstacles, min) => {
 // 바깥 연결(다른 작업 공간을 가리킨 것)도 점과 선이 되므로 넣는다
 const graphSig = data => data.docs.map(d => [d.path, d.title, d.folder, d.fm && d.fm.type, d.fm && d.fm.status].join('\u0001')).join('\n') + '\n#\n' + data.edges.map(e => e.from + '|' + e.to + '|' + e.kind).join('\n') +
   '\n#\n' + (data.extEdges || []).map(e => e.from + '|' + e.target + '|' + e.kind).join('\n');
-// 좁은 문서 뷰의 위 단추 줄: 오른쪽 칸 카드 종류({ k, n })로 단추를 정한다. 있는 종류만, 정한 순서로, 같은 종류의 개수는 더한다.
-// 연결은 "가리키는 문서" 두 카드라 n을 더한다. 목차와 댓글은 개수를 달지 않는다
-const DOC_BAR = [['toc', '목차'], ['cmt', '댓글'], ['link', '연결'], ['fb', '피드백']];
-const docBarItems = cards => DOC_BAR.filter(([k]) => cards.some(c => c.k === k)).map(([k, label]) => ({
-  k, label, n: k === 'link' || k === 'fb' ? cards.filter(c => c.k === k).reduce((s, c) => s + c.n, 0) : 0,
-}));
-// 펼친 상자의 최대 높이: 그릇(패널 몸통이나 창) 아래끝을 8px 남기고 넘지 않게, 160~460px
-const docPopMax = (bottom, top) => Math.max(160, Math.min(bottom - top - 8, 460));
+// 문서 뷰의 지금 읽는 절: 제목들의 화면 위끝(tops) 가운데 기준선(line)을 지난 마지막 것. 아직 하나도 안 지났으면 -1
+const curSection = (tops, line) => { let i = -1; tops.forEach((t, k) => { if (t <= line) i = k; }); return i; };
+// 읽은 만큼(0~1): 본문 위끝 top과 높이 h, 보이는 높이 vh, 보이는 위끝 line. 본문 끝이 화면 아래에 닿으면 1
+const readRatio = (top, h, vh, line) => Math.max(0, Math.min(1, (line - top) / Math.max(1, h - vh)));
+// 상태 칩 색: 끝난 좋은 쪽 초록(add), 진행·제안 파랑(acc), 접거나 버린 쪽 빨강(del), 나머지(보류, 보관, 끝남) 회색
+const STATUS_TONE = {
+  '완료': ' add', '확정': ' add', '해결': ' add', '통과': ' add', '승인': ' add', '반영': ' add', '사용 중': ' add',
+  '진행 중': ' acc', '열림': ' acc', '제안': ' acc', '아이디어': ' acc', '대기': ' acc', '시작 전': ' acc', '부분': ' acc', '검증 전': ' acc',
+  '접음': ' del', '안 고침': ' del', '폐기': ' del', '거절': ' del', '안 함': ' del', '바뀜': ' del',
+};
+const statusTone = s => STATUS_TONE[s] || '';
 // @areas-end
 // 글자 폭(px): 클러스터 이름표를 가운데에 놓는 데 쓴다. 이름표는 고정 글자 크기로 그리고 그룹째 --fk만큼 키우므로 한 번 재면 된다
 let textWCtx = null;
@@ -970,12 +1048,55 @@ function viewRecent() {
 
 function viewDoc(p) { renderDocView($('#view'), p, { mode: 'page' }); }
 
-// 문서 맨 위 속성(fmo)을 칩 줄로. relHtml이 있으면 related 칩에 그것을 넣는다(내 문서는 연결로, 다른 작업 공간 문서는 글자 그대로)
-const fmChips = (fmo, relHtml) => (fmo && Object.keys(fmo).length ? '<div class="pills">' + Object.entries(fmo).map(([k, v]) =>
-  k === 'related' && relHtml ? '<span class="chip acc">related: ' + relHtml + '</span>'
-    : '<span class="chip acc">' + esc(k) + ': ' + esc(Array.isArray(v) ? v.join(', ') : v) + '</span>').join('') + '</div>' : '');
+// ---------- 문서 뷰: 문서 화면과 연결 그래프 옆 패널이 함께 쓴다 ----------
+// 설계: shared/design/doc-view-reading.md. 머리(한 줄 속성, 제목, 개수 단추), 기술 블로그처럼 읽는 본문, 목차, 줄어든 머리, 고른 문장 위 댓글 상자
+const DV_NAME = { rel: '관련', out: '가리킴', in: '가리켜짐', fb: '피드백' };
+const DV_ICON = {
+  rel: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  out: '<path d="M7 17L17 7M9 7h8v8"/>', in: '<path d="M17 7L7 17M15 17H7V9"/>', fb: '<path d="M4 5h16v11H9l-5 4z"/>',
+};
+const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>';
+const fmList = v => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
+const linkKinds = ks => [...ks].map(k => (k === 'code' ? '경로 글자' : k === 'prop' ? 'related' : '링크')).join(', ');
+// 본문 HTML 맨 앞의 # 제목을 떼어 문서 머리로 올린다
+const splitTitle = html => { const m = html.match(/^\s*(<h1>[\s\S]*?<\/h1>)/); return m ? [m[1], html.slice(m[0].length)] : ['', html]; };
+const folderOf = q => q.split('/').slice(0, -1).join('/');
 
-// host 안에 문서 뷰(본문, 편집, 댓글, 옆 카드, 목차)를 그린다. 요소는 모두 host 안에서 찾는다.
+// o: { pathLine, fm, title, body, mtime, lists: { rel, out(없으면 null), in }, fbs, edit, comment }
+// lists 항목은 [경로, 연결 종류 Set 또는 null, 글자만(다른 작업 공간의 related)]
+function docViewHtml(o) {
+  const fm = o.fm || {}, L = o.lists, fbs = o.fbs || [];
+  const [h1, rest] = splitTitle(o.body);
+  const ty = fm.type ? esc((D.typeLabel && D.typeLabel[fm.type]) || fm.type) : '';
+  const st = fm.status != null && fm.status !== '' ? statusChip(String(fm.status)) : '';
+  const bits = [ty, st, fm.created ? esc(String(fm.created)) + ' 만듦' : '', o.mtime ? ago(o.mtime) + ' 고침' : ''].filter(Boolean);
+  const tags = fmList(fm.tags).map(x => '<span class="tag">#' + esc(x) + '</span>').join('');
+  const n = { rel: L.rel.length, out: L.out ? L.out.length : 0, in: L.in.length, fb: fbs.length };
+  const keys = ['rel', 'out', 'in', 'fb'].filter(k => (k === 'rel' || k === 'fb' ? n[k] > 0 : k === 'out' ? !!L.out : true));
+  const pill = k => '<button type="button" class="pill sm' + (k === 'fb' ? ' fbp' : '') + '" data-l="' + k + '" aria-expanded="false"' + (n[k] ? '' : ' disabled') + '>' + DV_NAME[k] + '<span class="nbadge">' + n[k] + '</span></button>';
+  const item = ([q, ks, plain]) => '<li>' + (plain ? '<span>' + esc(q) + '</span>' : docLink(q)) + (ks ? '<span class="kind">' + linkKinds(ks) + '</span>' : '') + (folderOf(q) ? '<span class="path">' + esc(folderOf(q)) + '</span>' : '') + '</li>';
+  const items = k => (k === 'fb' ? fbs.map(f => '<li>' + statusChip(f.status) + '<a href="#feedback">' + esc(cut(f.comment || f.title, 80)) + '</a></li>') : L[k].map(item)).join('');
+  const pops = keys.filter(k => n[k]).map(k => '<div class="dpop floatbox" data-lp="' + k + '" hidden><ul>' + items(k) + '</ul></div>').join('');
+  const SEP = '<span class="sep">·</span>';
+  const head = '<div class="dhead"><div class="dmeta">' + bits.join(SEP) + (tags ? SEP + tags : '') +
+    (o.edit ? '<button type="button" class="gx edit" id="btnEdit" data-tip="편집" aria-label="편집">' + PENCIL + '</button>' : '') + '</div>' +
+    (h1 || '<h1>' + esc(o.title) + '</h1>') +
+    '<div class="dlinks">' + keys.map(pill).join('') + (o.comment ? '<span class="dhint">문장을 드래그하면 댓글</span>' : '') + '</div>' + pops + '</div>';
+  const hc = k => (n[k] ? '<button type="button" class="hc' + (k === 'fb' ? ' fbc' : '') + '" data-h="' + k + '" aria-label="' + DV_NAME[k] + ' ' + n[k] + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + DV_ICON[k] + '</svg><span class="hl">' + DV_NAME[k] + '</span><b>' + n[k] + '</b></button>' : '');
+  const bar = '<div class="hbarw"><div class="hbar" inert><div class="hin">' + st + '<span class="htt" data-tip="맨 위로">' + esc(o.title) + '<span class="hsec"></span></span>' +
+    '<span class="hcs">' + keys.map(hc).join('') + '</span>' + (o.edit ? '<button type="button" class="gx hedit" data-tip="편집" aria-label="편집">' + PENCIL + '</button>' : '') +
+    '</div><div class="hprog"><i></i></div><div class="hpop floatbox" hidden></div></div></div>';
+  const fab = '<div class="tocfabw"><div class="tocfab"><div class="tocpop floatbox" hidden><ul class="toclist"></ul></div>' +
+    '<button type="button" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg>목차</button></div></div>';
+  const cbox = o.comment ? '<div class="cfloat" id="cfloat" role="dialog" aria-label="댓글 남기기" hidden><div id="cbox"><div id="cquote" class="cquote" hidden></div>' +
+    '<div class="cin"><label class="sr" for="ctext">댓글</label><textarea id="ctext" rows="1" placeholder="이 부분에 댓글 남기기"></textarea>' +
+    '<button type="button" class="csend" id="csend" aria-label="보내기" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>' +
+    '<span class="note" id="cmsg"></span></div></div>' : '';
+  return o.pathLine + '<div class="dv">' + bar + '<div class="doc"><article class="md" id="art">' + head + rest + '</article>' +
+    '<aside class="side"><nav class="toc" id="toc" aria-label="목차"><h3>목차</h3><ul class="toclist"></ul></nav></aside></div>' + fab + cbox + '</div>';
+}
+
+// host 안에 문서 뷰를 그린다. 요소는 모두 host 안에서 찾는다.
 // 저장, 취소, 댓글 뒤 동작은 opts 콜백으로 받고, 없으면 page 모드처럼 새로 고친다.
 function renderDocView(host, p, opts) {
   opts = opts || {};
@@ -983,120 +1104,184 @@ function renderDocView(host, p, opts) {
   const d = byPath.get(p);
   if (!d) { host.innerHTML = '<p class="empty">문서를 찾지 못했습니다: ' + esc(p) + '</p>'; return false; }
   const group = (arr, key) => { const g = new Map(); for (const e of arr) { if (!g.has(e[key])) g.set(e[key], new Set()); g.get(e[key]).add(e.kind); } return [...g.entries()]; };
-  const kinds = ks => [...ks].map(k => (k === 'code' ? '경로 글자' : k === 'prop' ? 'related' : '링크')).join(', ');
-  const ins = group((back.get(p) || []).filter(e => e.from !== p), 'from');
-  const outs = group((fwd.get(p) || []).filter(e => e.to !== p), 'to');
-  const list = (arr) => arr.length ? arr.map(([q, ks]) => '<li>' + docLink(q) + '<span class="kind">' + kinds(ks) + '</span></li>').join('') : '<li class="empty">없음</li>';
-  const fm = fmChips(d.fm, d.related && d.related.length ? d.related.map(r => docLink(r)).join(', ') : '');
-  let h = '<p class="path" style="margin:0 0 10px">' + esc(p.split('/').join(' / ')) + ' <span style="margin-left:8px">' + fmtTime(d.mtime) + ' 수정, ' + ago(d.mtime) + '</span></p>';
-  const fbs = feedbackFor(p);
-  h += '<div class="dv"><div class="doctools">' + (SERVED
-    ? '<button type="button" class="pill" id="btnEdit">편집</button><span class="note dvwide">본문에서 문장을 고르면 오른쪽 댓글 창에 들어갑니다.</span><span class="note dvnarrow">문장을 고르면 댓글 칸이 열립니다.</span>'
-    : '<span class="note">편집과 댓글은 서버로 열었을 때만 됩니다 (뷰어 서버로 열었을 때).</span>') + '</div>';
-  h += '<div class="doc"><article class="md" id="art">' + fm + md(d.text, d.linkMap, d.path) + '</article><aside class="side"><div class="dvbar"></div><div class="dvpop floatbox">';
-  if (SERVED) h += '<div class="card" id="cbox" data-k="cmt"><h3>댓글 남기기</h3><div id="cquote" class="cquote" hidden></div><label class="sr" for="ctext">댓글</label><textarea id="ctext" rows="4" placeholder="무엇을 어떻게 바꾸면 좋을지 적어 주세요"></textarea><div class="crow"><button type="button" class="pill on" id="csend">보내기</button><span class="note" id="cmsg"></span></div></div>';
-  h += '<div class="card" data-k="fb"><h3>이 문서의 피드백 ' + fbs.length + '</h3><ul>' + (fbs.map(f => '<li>' + statusChip(f.status) + ' <a href="#feedback">' + esc(cut(f.comment || f.title, 60)) + '</a></li>').join('') || '<li class="empty">없음</li>') + '</ul></div>';
-  h += '<div class="card" data-k="link"><h3>이 문서를 가리키는 문서 ' + ins.length + '</h3><ul>' + list(ins) + '</ul></div>';
-  h += '<div class="card" data-k="link"><h3>이 문서가 가리키는 문서 ' + outs.length + '</h3><ul>' + list(outs) + '</ul></div>';
-  h += '<div class="card" id="toc" data-k="toc"><h3>목차</h3><ul></ul></div></div></aside></div></div>';
-  host.innerHTML = h;
-  if (SERVED) wireDocTools(host, d, opts);
-  const ok = buildDocToc(host); wireDocBar(host); return ok;
+  const rel = d.related || [], relSet = new Set(rel);
+  const lists = {
+    rel: rel.map(q => [q, null]),
+    out: group((fwd.get(p) || []).filter(e => e.to !== p), 'to').filter(([q]) => !relSet.has(q)), // related는 관련에 이미 있다
+    in: group((back.get(p) || []).filter(e => e.from !== p), 'from'),
+  };
+  host.innerHTML = docViewHtml({ pathLine: '<p class="path" style="margin:0 0 10px">' + esc(p.split('/').join(' / ')) + '</p>', fm: d.fm, title: d.title, body: md(d.text, d.linkMap, d.path), mtime: d.mtime, lists, fbs: feedbackFor(p), edit: SERVED, comment: SERVED });
+  if (SERVED) { wireDocTools(host, d, opts); wireCommentBox(host); }
+  return wireDocView(host);
 }
 
-// 본문의 제목으로 오른쪽 목차 카드(#toc)를 채운다. 제목이 없으면 카드를 지운다.
-function buildDocToc(host) {
-  const hs = [...host.querySelectorAll('.md h1, .md h2, .md h3')];
-  const toc = host.querySelector('#toc');
-  if (!hs.length) { toc.remove(); return true; }
-  const ul = toc.querySelector('ul');
-  hs.forEach(el => {
-    const li = document.createElement('li');
-    li.style.paddingLeft = ((+el.tagName[1] - 1) * 10) + 'px';
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'lnk'; b.textContent = el.textContent;
-    b.addEventListener('click', () => el.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    li.appendChild(b); ul.appendChild(li);
-  });
-  return true;
-}
-
-// 좁은 문서 뷰(그릇 .dv가 900px보다 좁음)의 위 단추 줄. 넓고 좁음은 CSS 컨테이너 쿼리가 정하고, 여기서는 단추 줄이 보이는지로 안다.
-// 단추를 누르면 그 카드가 줄 아래 떠 있는 상자로 펼쳐진다. 한 번에 하나. 넓으면 단추 줄이 숨고 카드는 모두 오른쪽 칸에 보인다.
-// 접기: 같은 단추, 목차 줄, 바깥 누르기, Esc. 댓글 칸에 글이 있으면 바깥 누르기로는 접지 않는다(접어도 글과 인용은 남는다)
-function wireDocBar(host) {
-  const dv = host.querySelector('.dv'); if (!dv) return;
-  const bar = dv.querySelector('.dvbar'), pop = dv.querySelector('.dvpop'), side = dv.querySelector('aside.side'), art = dv.querySelector('#art');
-  const cards = [...pop.querySelectorAll('.card[data-k]')];
-  bar.innerHTML = docBarItems(cards.map(c => ({ k: c.dataset.k, n: c.querySelectorAll('li:not(.empty)').length }))).map(b =>
-    '<button type="button" class="pill sm" data-k="' + b.k + '" aria-expanded="false">' + b.label + (b.n ? '<span class="nbadge">' + b.n + '</span>' : '') + '</button>').join('');
-  let cur = null;
-  const narrow = () => getComputedStyle(bar).display !== 'none';
-  const xbOf = () => host.closest('.xb');
-  const fit = () => {
-    const xb = xbOf();
-    pop.style.maxHeight = docPopMax(xb ? xb.getBoundingClientRect().bottom : innerHeight, pop.getBoundingClientRect().top) + 'px';
-  };
-  const show = k => {
-    cur = k;
-    cards.forEach(c => c.classList.toggle('on', c.dataset.k === k));
-    bar.querySelectorAll('.pill').forEach(b => { b.classList.toggle('on', b.dataset.k === k); b.setAttribute('aria-expanded', String(b.dataset.k === k)); });
-    dv.classList.toggle('dvopen', !!k);
-    if (!narrow()) return;
-    pop.hidden = !k; pop.scrollTop = 0;
-    if (k) fit();
-  };
-  // 그릇 너비가 바뀌면(창 크기, 패널 너비 끌기): 넓으면 카드를 모두 보이고, 좁으면 연 카드가 없을 때 상자를 숨긴다
-  const sync = () => {
-    if (narrow()) { pop.hidden = !cur; if (cur) fit(); }
-    else { if (cur) show(null); pop.hidden = false; pop.style.maxHeight = ''; }
-    // 문서 화면이 좁은 창(760px 이하)이면 위쪽 막대(header)가 본문 위에 붙어 있다. 단추 줄은 그 아래에 붙인다.
-    // 넓은 창의 header는 왼쪽 칸이라 문서 뷰와 가로로 겹치지 않는다. 패널 안에서는 CSS가 따로 정한다
-    const hd = !xbOf() && document.querySelector('header');
-    const off = hd && getComputedStyle(hd).position === 'sticky' && hd.getBoundingClientRect().right > dv.getBoundingClientRect().left ? Math.round(hd.getBoundingClientRect().height) : 0;
-    dv.style.setProperty('--dvtop', off + 'px');
-  };
-  sync();
-  const scroller = xbOf() || window;
-  const refit = () => { if (!dv.isConnected) { scroller.removeEventListener('scroll', refit); window.removeEventListener('resize', refit); return; } if (cur && narrow()) fit(); };
-  scroller.addEventListener('scroll', refit, { passive: true });
-  window.addEventListener('resize', refit);
-  if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!dv.isConnected) { ro.disconnect(); return; } sync(); }); ro.observe(dv); }
-  bar.addEventListener('click', e => { const b = e.target.closest('.pill'); if (b) show(cur === b.dataset.k ? null : b.dataset.k); });
-  // 문장을 고르면 댓글을 펼친다. 인용은 wireDocTools가 같은 mouseup에서 넣으므로 그 뒤에
-  if (art && cards.some(c => c.dataset.k === 'cmt')) art.addEventListener('mouseup', () => setTimeout(() => {
-    const sel = window.getSelection(), t = sel ? sel.toString().trim() : '';
-    if (narrow() && t && art.contains(sel.anchorNode) && !art.querySelector('#etext') && cur !== 'cmt') show('cmt');
-  }, 0));
-  pop.addEventListener('click', e => { if (narrow() && e.target.closest('#toc .lnk')) show(null); });
-  const onDown = e => {
-    if (!dv.isConnected) { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); return; }
-    if (!cur || !narrow() || side.contains(e.target)) return;
-    if (cur === 'cmt') { const ta = dv.querySelector('#ctext'); if ((ta && ta.value.trim()) || (art && art.contains(e.target))) return; }
-    show(null);
-  };
-  // Esc는 상자만 접는다(패널을 닫는 Esc보다 먼저 받아 멈춘다)
-  const onKey = e => {
-    if (!dv.isConnected) { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); return; }
-    if (e.key === 'Escape' && cur && narrow()) { show(null); e.stopPropagation(); }
-  };
-  document.addEventListener('pointerdown', onDown, true);
-  document.addEventListener('keydown', onKey, true);
-}
-
-// 다른 작업 공간 문서(빌드가 D.extTexts에 실은 것)를 같은 문서 뷰로 그린다. 읽기만 한다.
+// 다른 작업 공간 문서(빌드가 D.extTexts에 실은 것)를 같은 문서 뷰로 그린다. 읽기만 한다(편집, 댓글 없음).
+// 관련(related)은 그 작업 공간 기준 경로라 글자로만, 가리켜짐은 이 작업 공간에서 이 문서를 가리키는 문서(mates)
 function renderExtDocView(host, p, opts) {
   const i = p.indexOf(':'), ws = p.slice(0, i), wsName = ws === 'home' ? '홈' : ws;
   const text = D.extTexts[p];
-  const fmo = D.extFms && D.extFms[p];
-  const mates = opts.mates || [];
-  const fm = fmChips(fmo, '');
-  let h = '<p class="path" style="margin:0 0 10px">' + esc(wsName) + ' / ' + esc(p.slice(i + 1).split('/').join(' / ')) + '</p>';
-  h += '<div class="dv"><div class="doc"><article class="md" id="art">' + fm + (text ? md(text, {}, '') : '<p class="note">본문을 읽지 못했습니다.</p>') + '</article><aside class="side"><div class="dvbar"></div><div class="dvpop floatbox">';
-  h += '<div class="card" data-k="link"><h3>이 문서를 가리키는 문서 ' + mates.length + '</h3><ul>' + (mates.length ? mates.map(q => '<li>' + docLink(q) + '</li>').join('') : '<li class="empty">없음</li>') + '</ul></div>';
-  h += '<div class="card" id="toc" data-k="toc"><h3>목차</h3><ul></ul></div></div></aside></div></div>';
-  host.innerHTML = h;
-  const ok = buildDocToc(host); wireDocBar(host); return ok;
+  const fmo = (D.extFms && D.extFms[p]) || {};
+  const lists = { rel: fmList(fmo.related).map(q => [String(q), null, true]), out: null, in: (opts.mates || []).map(q => [q, null]) };
+  const title = fmo.title || (D.extTitles && D.extTitles[p]) || p.slice(i + 1).split('/').pop();
+  host.innerHTML = docViewHtml({ pathLine: '<p class="path" style="margin:0 0 10px">' + esc(wsName) + ' / ' + esc(p.slice(i + 1).split('/').join(' / ')) + '</p>', fm: fmo, title: String(title),
+    body: text ? md(text, {}, '') : '<p class="note">본문을 읽지 못했습니다.</p>', mtime: 0, lists, fbs: [], edit: false, comment: false });
+  return wireDocView(host);
+}
+
+// 목차, 머리의 목록 상자, 줄어든 머리, 지금 읽는 절, 읽은 만큼 줄. 스크롤은 문서 화면이면 창, 패널이면 패널 몸통(.xb)
+function wireDocView(host) {
+  const dv = host.querySelector('.dv'); if (!dv) return false;
+  const art = dv.querySelector('#art'), head = dv.querySelector('.dhead');
+  const hs = [...art.querySelectorAll('h1, h2, h3')];
+  const toc = dv.querySelector('#toc'), fabw = dv.querySelector('.tocfabw'), fab = dv.querySelector('.tocfab'), tpop = dv.querySelector('.tocpop');
+  const bar = dv.querySelector('.hbar'), hpop = dv.querySelector('.hpop'), sec = dv.querySelector('.hsec'), prog = dv.querySelector('.hprog i');
+  const xb = host.closest('.xb'), sc = xb || window;
+  // 목차 두 벌(오른쪽 칸, 떠 있는 단추). 문서 제목 말고 절이 없으면 둘 다 지운다
+  const hasToc = hs.length > 1;
+  if (!hasToc) { toc.remove(); fabw.remove(); }
+  else for (const ul of dv.querySelectorAll('.toclist')) {
+    hs.forEach((h, k) => {
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button'; b.textContent = h.textContent; b.dataset.i = k; b.style.paddingLeft = (10 + (+h.tagName[1] - 1) * 12) + 'px';
+      li.appendChild(b); ul.appendChild(li);
+    });
+    ul.addEventListener('click', e => {
+      const b = e.target.closest('button[data-i]'); if (!b) return;
+      hs[+b.dataset.i].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (fab && fab.contains(b)) setOpen(fab, tpop, false);
+    });
+  }
+  const setOpen = (wrap, box, on) => { box.hidden = !on; const b = wrap.querySelector(':scope > button'); if (b) b.setAttribute('aria-expanded', String(on)); };
+  if (hasToc) fab.querySelector(':scope > button').addEventListener('click', () => setOpen(fab, tpop, tpop.hidden));
+  // 머리의 개수 단추: 누르면 그 목록 상자. 한 번에 하나
+  const pills = [...head.querySelectorAll('.dlinks [data-l]')];
+  let lcur = null;
+  const showList = k => { lcur = k; pills.forEach(b => { b.classList.toggle('on', b.dataset.l === k); b.setAttribute('aria-expanded', String(b.dataset.l === k)); }); head.querySelectorAll('.dpop').forEach(x => { x.hidden = x.dataset.lp !== k; }); };
+  pills.forEach(b => b.addEventListener('click', () => showList(lcur === b.dataset.l ? null : b.dataset.l)));
+  // 줄어든 머리: 개수를 누르면 머리의 같은 목록을 옮겨 보인다. 제목은 맨 위로, 연필은 편집
+  let hcur = null;
+  const hClose = () => { hpop.hidden = true; hcur = null; bar.querySelectorAll('.hc').forEach(b => b.classList.remove('on')); };
+  bar.addEventListener('click', e => {
+    const c = e.target.closest('.hc');
+    if (c) {
+      if (hcur === c.dataset.h) { hClose(); return; }
+      const src = head.querySelector('.dpop[data-lp="' + c.dataset.h + '"] ul');
+      hpop.innerHTML = src ? src.outerHTML : ''; hpop.hidden = false; hcur = c.dataset.h;
+      bar.querySelectorAll('.hc').forEach(b => b.classList.toggle('on', b === c));
+      return;
+    }
+    if (e.target.closest('.hedit')) { sc.scrollTo({ top: 0 }); const b = host.querySelector('#btnEdit'); if (b) b.click(); return; }
+    if (e.target.closest('.htt')) sc.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  // 위에 붙은 화면 머리 높이(--dvtop)와 보이는 높이(--dvh). 좁은 창(760px 이하)은 화면 머리가 본문 위에 붙어 있다
+  const sync = () => {
+    const hd = !xb && document.querySelector('header');
+    const off = hd && getComputedStyle(hd).position === 'sticky' && hd.getBoundingClientRect().right > dv.getBoundingClientRect().left ? Math.round(hd.getBoundingClientRect().height) : 0;
+    dv.style.setProperty('--dvtop', off + 'px');
+    dv.style.setProperty('--dvh', (xb ? xb.clientHeight : innerHeight) + 'px');
+  };
+  let last = -2;
+  const upd = () => {
+    const line = (xb ? xb.getBoundingClientRect().top : 0) + (parseFloat(dv.style.getPropertyValue('--dvtop')) || 0);
+    // 개수 단추 줄이 위끝을 넘어가면 줄어든 머리를 보인다. 편집 중(머리가 사라짐)에는 숨긴다
+    const lk = head.querySelector('.dlinks');
+    const show = head.isConnected && lk.getBoundingClientRect().bottom < line + 4;
+    if (bar.classList.contains('on') !== show) { bar.classList.toggle('on', show); bar.inert = !show; if (!show) hClose(); if (show) showList(null); }
+    if (!head.isConnected) return;
+    const i = curSection(hs.map(h => h.getBoundingClientRect().top), line + 90);
+    if (i !== last) {
+      last = i;
+      dv.querySelectorAll('.toclist').forEach(ul => ul.querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', k === Math.max(i, 0))));
+      sec.textContent = i > 0 ? hs[i].textContent : ''; // 0번은 문서 제목
+    }
+    const r = art.getBoundingClientRect();
+    prog.style.transform = 'scaleX(' + readRatio(r.top, r.height, xb ? xb.clientHeight : innerHeight, line) + ')';
+  };
+  sync(); upd();
+  // 바깥을 누르거나 Esc면 열린 목록 상자를 닫는다
+  const onDown = e => {
+    if (!dv.isConnected) return off();
+    if (lcur && !head.contains(e.target)) showList(null);
+    if (hcur && !bar.contains(e.target)) hClose();
+    if (fab && fab.isConnected && !tpop.hidden && !fab.contains(e.target)) setOpen(fab, tpop, false);
+  };
+  const onKey = e => {
+    if (!dv.isConnected) return off();
+    if (e.key !== 'Escape') return;
+    const open = lcur || hcur || (fab && fab.isConnected && !tpop.hidden);
+    if (!open) return;
+    showList(null); hClose(); if (fab && fab.isConnected) setOpen(fab, tpop, false);
+    e.stopPropagation(); // 패널을 닫는 Esc보다 먼저 받아 멈춘다
+  };
+  const onScroll = () => { if (!dv.isConnected) return off(); upd(); };
+  const onResize = () => { if (!dv.isConnected) return off(); sync(); upd(); };
+  function off() { sc.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onResize); document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); if (ro) ro.disconnect(); }
+  sc.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onResize);
+  document.addEventListener('pointerdown', onDown, true);
+  document.addEventListener('keydown', onKey, true);
+  const ro = window.ResizeObserver ? new ResizeObserver(() => { if (!dv.isConnected) return off(); sync(); upd(); }) : null;
+  if (ro) ro.observe(dv);
+  return true;
+}
+
+// 고른 문장 위에 뜨는 댓글 상자. 보내기와 인용은 wireDocTools가 맡는다(#ctext, #cquote, #csend, #cmsg).
+// 머리의 한 줄 속성, 개수 단추, 목록 상자에서 고른 것은 띄우지 않는다(제목은 띄운다: 문서 전체에 다는 댓글)
+function wireCommentBox(host) {
+  const dv = host.querySelector('.dv'), box = host.querySelector('#cfloat'), art = host.querySelector('#art'), ta = host.querySelector('#ctext'), send = host.querySelector('#csend');
+  if (!box) return;
+  const xb = host.closest('.xb');
+  const lim = () => (xb ? xb.getBoundingClientRect().bottom : innerHeight);
+  const topLim = () => (xb ? xb.getBoundingClientRect().top : 0) + (parseFloat(dv.style.getPropertyValue('--dvtop')) || 0) + 54; // 줄어든 머리 아래
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; send.disabled = !ta.value.trim(); };
+  // 입력 칸으로 포커스가 가면 브라우저 선택 표시가 사라진다. 고른 부분은 CSS Highlight로 칠해 둔다(지원하지 않는 브라우저는 넘어간다)
+  const HL = window.CSS && CSS.highlights && window.Highlight;
+  let pick = '', anchor = null, above = true;
+  const mark = range => { if (!HL) return; if (range) CSS.highlights.set('cmt-pick', new Highlight(range)); else CSS.highlights.delete('cmt-pick'); };
+  const put = () => {
+    if (box.hidden || !anchor) return;
+    const r = anchor(), dr = dv.getBoundingClientRect();
+    const w = Math.min(380, dr.width - 16); box.style.width = w + 'px';
+    box.style.left = Math.max(8, Math.min(r.left - dr.left, dr.width - w - 8)) + 'px';
+    const bh = box.getBoundingClientRect().height;
+    const up = above && r.top - bh - 8 > Math.max(dr.top, topLim());
+    box.style.top = (up ? r.top - dr.top - bh - 8 : r.bottom - dr.top + 8) + 'px';
+    if (!up && r.bottom + 8 + bh > lim() - 8) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  const open = (getRect, preferAbove) => { anchor = getRect; above = preferAbove; box.hidden = false; grow(); put(); ta.focus({ preventScroll: true }); };
+  const close = () => { box.hidden = true; anchor = null; mark(null); };
+  ta.addEventListener('input', () => { grow(); put(); });
+  // Enter 보내기, Shift+Enter 줄바꿈. 한글 조합 중 Enter는 글자 확정이라 보내지 않는다
+  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!send.disabled) send.click(); } });
+  // 상자가 입력 칸에 포커스를 가져가도, 입력 칸에서 아무것도 고르지 않고 복사하면 고른 문장이 복사된다
+  ta.addEventListener('copy', e => { if (ta.selectionStart === ta.selectionEnd && pick && e.clipboardData) { e.clipboardData.setData('text/plain', pick); e.preventDefault(); } });
+  art.addEventListener('mouseup', () => setTimeout(() => {
+    const sel = getSelection(), s = sel ? sel.toString().trim() : '';
+    if (!s || !art.contains(sel.anchorNode) || art.querySelector('#etext')) return;
+    const n = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    if (n && n.closest('.dmeta, .dlinks, .dpop')) return;
+    const range = sel.getRangeAt(0), rect = range.getBoundingClientRect(), d0 = dv.getBoundingClientRect();
+    pick = sel.toString(); mark(range.cloneRange());
+    // 스크롤해도 따라가게 문서 뷰 기준 위치로 기억한다
+    const rel = { left: rect.left - d0.left, top: rect.top - d0.top, bottom: rect.bottom - d0.top };
+    open(() => { const d2 = dv.getBoundingClientRect(); return { left: d2.left + rel.left, top: d2.top + rel.top, bottom: d2.top + rel.bottom }; }, true);
+  }, 0));
+  // 패널이 다시 그려지며 쓰던 글을 되살리면(ctextPut) 머리 아래에 연다. 보낸 뒤에는 닫는다(wireDocTools)
+  // 머리 단추 줄이 위로 스크롤돼 안 보이면 보이는 맨 위(줄어든 머리 아래)에 연다
+  host.cfOpen = () => {
+    const lk = host.querySelector('.dlinks'); if (!lk) return;
+    open(() => { const r = lk.getBoundingClientRect(), t = topLim(); return r.bottom < t ? { left: r.left, top: t, bottom: t } : r; }, false);
+  };
+  host.cfClose = () => { close(); grow(); };
+  const onDown = e => {
+    if (!dv.isConnected) { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey, true); return; }
+    if (box.hidden || box.contains(e.target) || ta.value.trim()) return;
+    close();
+  };
+  // Esc는 상자를 닫고 쓰던 글을 버린다(Claude 선택 입력창처럼). 숨은 채 남은 글이 실시간 갱신을 막거나 패널을 떠날 때 묻게 하지 않으려고
+  const onKey = e => { if (!dv.isConnected) return; if (e.key === 'Escape' && !box.hidden) { ta.value = ''; const m = host.querySelector('#cmsg'); if (m) { m.textContent = ''; m.className = 'note'; } close(); grow(); e.stopPropagation(); } };
+  document.addEventListener('pointerdown', onDown, true);
+  document.addEventListener('keydown', onKey, true);
 }
 
 function snippet(t, q) {
@@ -1266,8 +1451,8 @@ async function post(url, obj) {
   if (!r.ok) throw new Error(j.error || ('요청 실패 ' + r.status));
   return j;
 }
-const CHIP = { '대기': '', '진행 중': ' acc', '완료': ' add', '안 함': ' del', '제안': ' acc', '승인': ' add', '거절': ' del', '반영': '' };
-const statusChip = s => '<span class="chip' + (CHIP[s] || '') + '">' + esc(s || '상태 없음') + '</span>';
+// 상태 칩. 색은 statusTone(문서 뷰 머리, 피드백, 객체 목록이 같은 색을 쓴다)
+const statusChip = s => '<span class="chip' + statusTone(s) + '">' + esc(s || '상태 없음') + '</span>';
 function sections(text) {
   const out = {}; let cur = null;
   for (const line of String(text).replace(/^---\n[\s\S]*?\n---\n?/, '').split('\n')) {
@@ -1305,7 +1490,8 @@ function wireDocTools(host, d, opts) {
   const showQuote = () => { const q = q1('#cquote'); if (!q) return; q.hidden = !quote; q.innerHTML = quote ? '<span class="note">고른 부분</span><div>' + esc(cut(quote, 200)) + '</div><button type="button" class="gx" id="cqx" aria-label="고른 부분 지우기">' + ICON.x + '</button>' : ''; const x = q1('#cqx'); if (x) x.addEventListener('click', () => { quote = ''; showQuote(); }); };
   art.addEventListener('mouseup', () => {
     const sel = window.getSelection(); const t = sel ? sel.toString().trim() : '';
-    if (t && art.contains(sel.anchorNode)) { quote = t.slice(0, 600); showQuote(); }
+    const n = sel && sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+    if (t && art.contains(sel.anchorNode) && !(n && n.closest('.dmeta, .dlinks, .dpop'))) { quote = t.slice(0, 600); showQuote(); }
   });
   q1('#csend').addEventListener('click', async () => {
     const body = q1('#ctext').value.trim(), msg = q1('#cmsg');
@@ -1313,7 +1499,7 @@ function wireDocTools(host, d, opts) {
     msg.textContent = '보내는 중…'; msg.className = 'note';
     // 패널은 보내자마자 댓글 칸을 비운다. 다시 그리기 전(600ms) 사이에 벗어나도 이미 보낸 글로 "쓰던 내용이 사라집니다"를 묻지 않게.
     // 편집 중이면 패널을 다시 그리지 않으므로 이것으로 댓글 칸이 비워진다(page 모드는 새로 고치므로 그대로 둔다)
-    const clear = () => { quote = ''; showQuote(); const t = q1('#ctext'); if (t) t.value = ''; };
+    const clear = () => { quote = ''; showQuote(); const t = q1('#ctext'); if (t) t.value = ''; if (host.cfClose) host.cfClose(); };
     try { await post('/api/feedback', { target: d.path, quote, body }); msg.textContent = '남겼어요. AI가 다음 대화에서 집어 갑니다.'; if (opts.mode === 'panel') clear(); setTimeout(() => onCommented(), 600); }
     catch (e) { msg.textContent = e.message; msg.className = 'note err'; }
   });
@@ -1323,7 +1509,8 @@ function wireDocTools(host, d, opts) {
       '<div class="eform"><div><label class="elabel" for="ekind">무엇을 바꿨나요</label><select id="ekind"><option>표현</option><option>내용</option><option>구조</option><option>기타</option></select></div>' +
       '<div class="ewhy"><label class="elabel" for="ereason">왜 바꿨나요 (선택. 글쓰기 규칙을 키우는 데 씁니다)</label><input id="ereason" type="text" placeholder="예: 대시보다 문장을 나누는 게 읽기 편해서"></div></div>' +
       '<div class="crow"><button type="button" class="pill on" id="esave">저장</button><button type="button" class="pill" id="ecancel">취소</button><span class="note" id="emsg"></span></div>';
-    q1('#btnEdit').hidden = true;
+    // 연필은 본문 머리 안에 있어 편집기를 그리며 함께 사라진다
+    if (q1('#btnEdit')) q1('#btnEdit').hidden = true;
     q1('#ecancel').addEventListener('click', () => onCancel());
     q1('#esave').addEventListener('click', async () => {
       const msg = q1('#emsg'); msg.textContent = '저장 중…'; msg.className = 'note';
@@ -1564,7 +1751,8 @@ function panelCancel(p) {
 }
 // 패널 댓글 칸의 글을 꺼내고 되돌린다. 되돌릴 때 그 사이 새로 쓴 글이 있으면 덮지 않는다
 const ctextTake = () => { const t = $('#xbody #ctext'); return t ? t.value : ''; };
-const ctextPut = v => { const t = $('#xbody #ctext'); if (v && t && !t.value) t.value = v; };
+// 되살린 글이 있으면 댓글 상자를 머리 아래에 연다(wireCommentBox의 cfOpen)
+const ctextPut = v => { const t = $('#xbody #ctext'); if (v && t && !t.value) { t.value = v; const b = $('#xbody'); if (b && b.cfOpen) b.cfOpen(); } };
 // 돌고 있는 실시간 반영(그 뒤에 잇는 것까지)이 끝나기를 기다린다. 길어도 5초에서 그친다
 const liveSettled = async () => { for (let i = 0; i < 100 && liveRunning; i++) await new Promise(r => setTimeout(r, 50)); };
 window.addEventListener('resize', () => { const b = $('#xpanel'); if (b) xpLayout(b); });

@@ -14,7 +14,7 @@ import { diffLines, compact } from './diff.mjs';
 import { loadConfig, DEFAULT_DIRS } from '../lib/config.mjs';
 import { AI_COMMENT_FILE, AI_COMMENT_HOUR } from '../lib/me-schedule.mjs';
 import { timeScript } from '../lib/metrics.mjs';
-import { VOCAB } from '../lib/vocab.mjs';
+import { VOCAB, TYPE_LABEL } from '../lib/vocab.mjs';
 import { placesOf, localPlace, folderRules, groupOf, slotFolders } from '../lib/layout.mjs';
 import { readUser, workspaceRoot, WS_REF } from '../lib/user.mjs';
 import { makeIndex, resolveTarget as resolveLink } from '../lib/links.mjs';
@@ -554,7 +554,7 @@ const slots = slotFolders(CFG).filter((f) => fs.existsSync(path.join(DOCS, ...f.
 const data = {
   slots,
   builtAt, prevBuiltAt: prev ? prev.builtAt : null, root: path.basename(ROOT), docs, edges, objects, changes, edits, turn,
-  mode: CFG.mode || 'project', schema: CFG.schema ?? null, home: homeLink, externals: [...externals.values()], extEdges, extTitles, extTexts, extFms,
+  mode: CFG.mode || 'project', schema: CFG.schema ?? null, home: homeLink, externals: [...externals.values()], extEdges, extTitles, extTexts, extFms, typeLabel: TYPE_LABEL,
 };
 const json = JSON.stringify(data).replace(/</g, '\\u003c');
 fs.mkdirSync(OUT_DIR, { recursive: true });

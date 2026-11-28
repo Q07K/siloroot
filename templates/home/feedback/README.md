@@ -15,7 +15,7 @@ related: [metadata-guide.md, writing-guide.md]
 
 | 파일 | 누가 만드나 | type | status |
 | --- | --- | --- | --- |
-| `YYYY-MM-DD-NNN.md` | 뷰어의 댓글 창 | `feedback` | 대기, 진행 중, 완료, 안 함 |
+| `YYYY-MM-DD-NNN.md` | 뷰어 문서 뷰의 댓글 상자 | `feedback` | 대기, 진행 중, 완료, 안 함 |
 | `rule-YYYY-MM-DD-NNN.md` | AI | `rule` | 제안, 승인, 거절, 반영 |
 | `trait-YYYY-MM-DD-NNN.md` | AI | `trait` | 제안, 승인, 거절, 반영 |
 | `reviewed-edits.json` | AI | 없음 | 규칙 후보를 만들려고 마지막으로 본 웹 편집 id (`{"last": "e-..."}`) |

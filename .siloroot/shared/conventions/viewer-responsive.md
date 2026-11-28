@@ -25,6 +25,6 @@ related: [shared/conventions/web-mockup-real-screen.md, shared/design/unified-do
 | 640×1040 | FHD 3분할(세로로 셋) |
 
 - 너비는 창이 아니라 그 요소가 들어간 그릇(그래프 판, 패널, 제목 줄)의 너비로 정함. 같은 문서 뷰가 문서 화면에도, 좁은 패널에도 들어가기 때문
-  - 지금 문서 화면은 이미 그렇게 됨: 본문과 오른쪽 칸이 flex 줄바꿈이라 그릇이 좁으면 오른쪽 칸이 본문 아래로 내려감(`.doc`, `viewer/template.html`)
+  - 지금 문서 뷰가 그렇게 됨: 그릇(`.dv`) 너비 960px 이상이면 본문과 목차를 나란히, 그보다 좁으면 목차를 떠 있는 단추로 접음(`shared/design/doc-view-reading.md`)
 - 좁아서 다 못 넣을 때는 숨기지 않고 접음. 예: 흔적 흐름 → 개수 단추와 목록
 - 웹 시안을 낼 때도 위 크기 가운데 걸리는 것을 함께 띄워 보임(`shared/conventions/web-mockup-real-screen.md`)
