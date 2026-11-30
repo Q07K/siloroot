@@ -29,6 +29,7 @@ import { pendingMigrations } from '../lib/migrations/index.mjs';
 import { planRefresh, applyRefresh } from '../lib/workspace-sync.mjs';
 import { createBackup, sealBackup, listBackups, restoreBackup, pruneBackups } from '../lib/backup.mjs';
 import { forgetRestored } from '../lib/import-docs.mjs';
+import { forgetAdopted } from '../lib/adopt-docs.mjs';
 import { timeScript } from '../lib/metrics.mjs';
 import { isOlder, ensureServer } from '../lib/servers.mjs';
 import { readUser } from '../lib/user.mjs';
@@ -387,9 +388,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     } else if (args.includes('--restore')) {
       try {
         const name = flag('--restore');
+        // 백업의 종류는 되돌리기 전에 manifest에서 읽는다(되돌리면 폴더 이름이 바뀐다)
+        const kind = (listBackups(target).find((b) => b.name === name) || {}).kind;
         res = restoreBackup(target, name, { force: args.includes('--force') });
+        const done = res.restored.length || res.removed.length;
         // 기존 문서 가져오기 백업이면 지운 문서를 가져온 기록에서 빼서 다음 init이 다시 묻게 한다
-        if (/-import(-d+)?$/.test(name) && res.removed.length) res.forgot = forgetRestored(target, res.removed);
+        if (kind === 'import' && res.removed.length) res.forgot = forgetRestored(target, res.removed);
+        // 팀에 들이기 백업이면 되살아난 원본과 지운 안내를 기록에서 뺀다
+        if (kind === 'adopt' && done) res.forgot = forgetAdopted(target, res);
       } catch (e) {
         if (e.message !== 'not-latest') throw e;
         res = { error: 'not-latest', latest: (listBackups(target)[0] || {}).name || null };
