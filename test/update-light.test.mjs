@@ -10,7 +10,7 @@ import { loadConfig, writeConfig, updateConfig, pluginVersion } from '../lib/con
 import { checkUpdate } from '../lib/update-check.mjs';
 import { isOlder } from '../lib/servers.mjs';
 import { initProject } from '../scripts/init.mjs';
-import { pickInstall, latestIn, changesBetween, planRefreshOnly, applyRefreshOnly, isDevCopy, planUpdate } from '../scripts/update.mjs';
+import { pickInstall, latestIn, changesBetween, planRefreshOnly, applyRefreshOnly, isDevCopy, planUpdate, installsFromFile, marketsFromFile } from '../scripts/update.mjs';
 import { userDir } from '../lib/user.mjs';
 import { makeProject, write } from './fixtures.mjs';
 
@@ -175,4 +175,49 @@ test('설치된 플러그인처럼 돌면 --versions가 설치 버전과 최신 
   const v = JSON.parse(out);
   assert.equal(v.installed, '0.8.1'); assert.equal(v.latest, '99.0.0'); assert.equal(v.newer, true);
   assert.equal(v.id, 'siloroot@siloroot'); assert.equal(v.scope, 'project'); assert.equal(v.market, 'siloroot');
+});
+
+test('installsFromFile, marketsFromFile은 Claude Code 파일을 claude 명령 결과 모양으로 바꾼다', () => {
+  const installs = installsFromFile({ version: 2, plugins: {
+    'siloroot@siloroot': [{ scope: 'user', installPath: '/x/0.8.6', version: '0.8.6' }, null],
+    'other@x': [{ scope: 'project', projectPath: '/p', version: '1.0.0' }],
+    'broken@x': 'not-an-array',
+  } });
+  assert.deepEqual(installs.map((p) => [p.id, p.version]), [['siloroot@siloroot', '0.8.6'], ['other@x', '1.0.0']]);
+  assert.equal(pickInstall(installs, '/nowhere').version, '0.8.6');
+  assert.deepEqual(installsFromFile(null), []);
+  const markets = marketsFromFile({ siloroot: { installLocation: '/m', lastUpdated: '2026-11-26T00:00:00.000Z' }, bad: null });
+  assert.deepEqual(markets, [{ name: 'siloroot', installLocation: '/m', lastUpdated: '2026-11-26T00:00:00.000Z' }]);
+  assert.deepEqual(marketsFromFile(undefined), []);
+});
+
+test('--versions --from-files는 claude 명령 없이 Claude Code 파일을 읽고, state/의 옛 결과는 보지 않는다', async () => {
+  const root = await v4Project();
+  const conf = tmp();
+  const loc = tmp();
+  write(loc, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'siloroot', plugins: [{ name: 'siloroot', source: './' }] }));
+  write(loc, '.claude-plugin/plugin.json', JSON.stringify({ name: 'siloroot', version: '0.8.6' }));
+  write(conf, 'plugins/installed_plugins.json', JSON.stringify({ version: 2, plugins: { 'siloroot@siloroot': [{ scope: 'user', installPath: '/x/0.8.6', version: '0.8.6' }] } }));
+  write(conf, 'plugins/known_marketplaces.json', JSON.stringify({ siloroot: { source: { source: 'github', repo: 'o/r' }, installLocation: loc, lastUpdated: '2026-11-26T00:00:00.000Z' } }));
+  // 예전에 claude 명령으로 남긴 결과가 있어도 읽지 않는다
+  const st = loadConfig(root).stateDir;
+  fs.mkdirSync(st, { recursive: true });
+  fs.writeFileSync(path.join(st, 'plugin-list.json'), JSON.stringify([{ id: 'siloroot@siloroot', version: '0.1.0', scope: 'user' }]));
+  const run = (env) => JSON.parse(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'update.mjs'), root, '--versions', '--from-files'], { encoding: 'utf8', env: { ...process.env, SILOROOT_DEV_COPY: '0', CLAUDE_CONFIG_DIR: conf, ...env } }));
+  const v = run();
+  assert.equal(v.source, 'files');
+  assert.equal(v.installed, '0.8.6'); assert.equal(v.scope, 'user'); assert.equal(v.market, 'siloroot');
+  assert.equal(v.latest, '0.8.6'); assert.equal(v.newer, false);
+  assert.equal(v.marketUpdated, '2026-11-26T00:00:00.000Z');
+  assert.equal(v.autoUpdate, null);
+  assert.deepEqual(v.marketSource, { source: 'github', repo: 'o/r' });
+  // 자동 업데이트를 켠 마켓플레이스, 받아 둔 사본이 더 새것
+  write(loc, '.claude-plugin/plugin.json', JSON.stringify({ name: 'siloroot', version: '0.8.13' }));
+  write(conf, 'plugins/known_marketplaces.json', JSON.stringify({ siloroot: { installLocation: loc, lastUpdated: '2026-11-29T00:00:00.000Z', autoUpdate: true } }));
+  const w = run();
+  assert.equal(w.latest, '0.8.13'); assert.equal(w.newer, true); assert.equal(w.autoUpdate, true);
+  // 설치 기록이 없으면 not-installed
+  fs.rmSync(path.join(conf, 'plugins', 'installed_plugins.json'));
+  const n = run();
+  assert.equal(n.error, 'not-installed'); assert.equal(n.source, 'files');
 });

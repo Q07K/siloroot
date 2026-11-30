@@ -13,6 +13,10 @@ description: SiloRoot 플러그인을 새 버전으로 올리고, 작업 공간�
 
 ## 새 버전 보기와 올리기
 
+0. 이 셸에 `claude` 명령이 있는지 본다: `command -v claude`. 데스크톱 앱만 깐 PC에서는 없다.
+   - 있으면 1단계로 간다.
+   - 없으면 아래 "claude 명령이 없을 때"를 따르고 "맞추기"로 간다.
+
 1. 설치 목록을 저장하고 이 프로젝트의 설치를 본다.
 
    ```bash
@@ -33,6 +37,7 @@ description: SiloRoot 플러그인을 새 버전으로 올리고, 작업 공간�
    ```
 
    `newer`가 false면 "플러그인은 최신(`installed`)입니다"를 알리고 "맞추기"로 간다. `latest`가 null이면 최신 버전을 알 수 없다고 알리고, 올려 볼지 묻는다.
+   `autoUpdate`가 `true`가 아니면 마치기(10단계)에서 "자동 업데이트 켜기"(아래)를 한 번 안내한다.
 
 3. `newer`면 "`installed` → `latest`로 올릴까요?"를 묻는다. 승인하면 올린다.
 
@@ -49,6 +54,40 @@ description: SiloRoot 플러그인을 새 버전으로 올리고, 작업 공간�
    ```
 
    그 뒤로 `<S>`는 새 `installPath`다.
+
+### claude 명령이 없을 때
+
+이 셸에서는 플러그인을 올릴 수 없다. Claude Code가 남긴 파일로 설치 버전과, 마켓플레이스 사본에 받아 둔 버전만 본다.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/update.mjs" "<프로젝트 폴더>" --versions --from-files
+```
+
+- `dev`, `not-installed`는 1단계와 같다.
+- `latest`는 마켓플레이스 사본을 마지막으로 받은 때(`marketUpdated`)의 버전이다. 그 뒤에 나온 버전은 모른다. 그래서 "최신입니다"라고 말하지 않는다.
+  - `newer`면: "받아 둔 목록에 `latest`가 있습니다(지금 `installed`)."
+  - 아니면: "`marketUpdated`에 받은 목록으로는 `installed`가 마지막 버전입니다. 그 뒤 새 버전이 나왔는지는 이 셸에서 알 수 없습니다."
+- 올리는 길을 함께 알린다.
+  - `claude` 명령이 있는 터미널에서: `claude plugin marketplace update <market>` 다음 `claude plugin update <id> --scope <scope>`. 새 세션을 열고 `/siloroot:update`를 다시 돌린다.
+  - 또는 "자동 업데이트 켜기"(아래). 켜 두면 Claude Code가 마켓플레이스와 플러그인을 스스로 올린다.
+- 플러그인은 지금 버전 그대로 두고 "맞추기"로 간다(`<S>`는 `${CLAUDE_PLUGIN_ROOT}`).
+
+### 자동 업데이트 켜기
+
+직접 추가한 마켓플레이스(SiloRoot 포함)는 Claude Code의 자동 업데이트가 기본으로 꺼져 있다. 꺼져 있으면 마켓플레이스 사본이 낡아 새 버전을 모른다. 마켓플레이스 작성자는 켜 줄 수 없고 사용자가 켠다.
+
+- 사용자 설정(`~/.claude/settings.json`, `CLAUDE_CONFIG_DIR`가 있으면 그 폴더)의 `extraKnownMarketplaces`에 마켓플레이스 항목을 두고 `autoUpdate`를 `true`로 둔다. `<market>`과 `source`는 `--versions` 출력의 `market`, `marketSource`다.
+
+  ```json
+  {
+    "extraKnownMarketplaces": {
+      "<market>": { "source": <marketSource>, "autoUpdate": true }
+    }
+  }
+  ```
+
+- 사용자가 허락하면 Claude가 더한다. 파일의 다른 값은 그대로 두고 이 항목만 더한다. 이미 그 이름의 항목이 있으면 `autoUpdate`만 바꾼다. 파일이 JSON이 아니면 고치지 않고 알린다.
+- 켜면 그 뒤 세션에서 Claude Code가 백그라운드로 마켓플레이스와 플러그인을 올린다. 올라간 플러그인은 다음 세션부터 쓰인다. 그때 `/siloroot:update`로 맞춘다.
 
 ## 맞추기
 
@@ -97,6 +136,7 @@ description: SiloRoot 플러그인을 새 버전으로 올리고, 작업 공간�
 10. 결과를 알린다: 플러그인 버전(올렸으면 전 → 후), 맞춘 것과 백업 이름(없으면 파일을 바꾸지 않은 것), Codex 전역 지침(맞추기 출력의 `codex`가 `created`, `updated`면 그 파일), 서버, 바뀐 것, 점검 결과(`check.warnings` 속성 경고 수, `check.broken` 끊어진 `related`).
     - 맞추기 출력의 `migration`이 있고 `held`가 아니면 "작업 공간 모양 `from` → `to`로 옮길 것이 있습니다. `/siloroot:migrate`로 미리 보고 옮길 수 있습니다"를 알린다. `held`면 "모양 `from`에 머물고 있습니다"만 알린다.
     - 플러그인을 올렸으면 "새 스킬과 훅은 새 세션부터 적용됩니다"를 알린다.
+    - `--versions` 출력의 `autoUpdate`가 `true`가 아니면 "자동 업데이트 켜기"를 짧게 안내하고 켤지 묻는다. `claude` 명령이 없었으면 올리는 길도 다시 알린다.
     - 맞춘 것을 되돌리려면 `/siloroot:migrate`의 되돌리기를 쓴다고 알린다.
 
 11. 작업 기록에 한 줄을 남긴다. 예: `SiloRoot 업데이트: 플러그인 0.8.1 → 0.8.2, 관리 블록 1개 (백업 <이름>)`. 모양 4는 그날 작업 일지(`private/worklog/YYYY-MM-DD.md`, 홈은 `worklog/`), 모양 3은 `private/log/changelog.md`.
