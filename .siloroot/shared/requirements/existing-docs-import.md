@@ -44,7 +44,7 @@ related: [shared/ideas/existing-docs-import.md, shared/design/existing-docs-impo
 | 결정 | 아이디어 문서의 정한 것 표 |
 | 설계 | `shared/design/existing-docs-import.md`(1단계), `shared/design/existing-docs-adoption.md`(2단계) |
 | 구현 계획 | 설계 문서의 바꾸는 곳 |
-| PR | #59(1단계), 0.8.15로 내보냄. #61(2단계) |
+| PR | #59(1단계), 0.8.15로 내보냄. #61(2단계), 0.8.16으로 내보냄 |
 | 이슈 | |
 
 ## 결과
@@ -52,7 +52,7 @@ related: [shared/ideas/existing-docs-import.md, shared/design/existing-docs-impo
 - 1단계(혼자 써 보기): main에 머지(PR #59), 0.8.15로 내보냄
   - 혼자 쓰기(`--solo`), 기존 마크다운 복사해 오기(`--import-plan`, `--import`), 다시 돌리면 남은 문서만 묻기, 되돌리기
   - 테스트 20개 더함. 실제 세션에서 스킬 흐름은 아직 확인 전
-- 2단계(팀에 들이기): PR #61 올림, 머지 전
+- 2단계(팀에 들이기): main에 머지(PR #61), 0.8.16으로 내보냄
   - `--adopt-plan`, `--adopt`(원본 지움, 폴더 안내, 저장소 안 링크 고침, 혼자 쓰기 풂), `--team`, 되돌리기
   - 하위 폴더 작업 공간은 혼자 쓰기를 풀지 않음(`shared/issues/subfolder-git-exclude.md`)
   - 테스트 14개 더함. 실제 세션에서 스킬 흐름은 아직 확인 전
