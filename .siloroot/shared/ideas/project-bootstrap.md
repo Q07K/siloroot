@@ -2,7 +2,7 @@
 type: idea
 status: 아이디어
 created: 2026-11-26
-related: [shared/ideas/existing-project-adoption.md, shared/ideas/architecture-view.md, shared/ideas/implementation-check.md, shared/ideas/session-handoff.md, shared/architecture.md]
+related: [shared/ideas/existing-project-adoption.md, shared/ideas/existing-docs-import.md, shared/ideas/architecture-view.md, shared/ideas/implementation-check.md, shared/ideas/session-handoff.md, shared/architecture.md]
 tags: [초기화, 이탈]
 ---
 

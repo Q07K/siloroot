@@ -2,7 +2,7 @@
 type: roadmap
 status: 사용 중
 created: 2026-11-25
-related: [shared/requirements/doc-slots.md, shared/requirements/connection-graph-areas.md, shared/ideas/architecture-view.md, shared/requirements/codex-support.md, shared/requirements/home-graph-and-workspace-jump.md, shared/requirements/unified-doc-view.md, shared/requirements/metrics-doc-slots.md, shared/requirements/conventions-on-session-start.md, shared/requirements/persistent-new-marks.md]
+related: [shared/requirements/doc-slots.md, shared/requirements/connection-graph-areas.md, shared/ideas/architecture-view.md, shared/requirements/codex-support.md, shared/requirements/home-graph-and-workspace-jump.md, shared/requirements/unified-doc-view.md, shared/requirements/metrics-doc-slots.md, shared/requirements/conventions-on-session-start.md, shared/requirements/persistent-new-marks.md, shared/ideas/existing-docs-import.md]
 ---
 
 # 로드맵
@@ -30,6 +30,7 @@ related: [shared/requirements/doc-slots.md, shared/requirements/connection-graph
 
 | 기능 | 아이디어 |
 | --- | --- |
+| 기존 문서를 SiloRoot 자리로 옮기기(init 안에서) | `shared/ideas/existing-docs-import.md` |
 
 ## 나중
 
