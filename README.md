@@ -57,7 +57,7 @@ Codex does not read `CLAUDE.local.md`, so the SiloRoot workspace rules (`.siloro
 
 | Skill | When |
 | --- | --- |
-| `/siloroot:init` | Turns the folder into a workspace. Creates only missing files and opens the viewer. Offers to copy the project's existing Markdown into the right places. You can try it alone in a team repository first |
+| `/siloroot:init` | Turns the folder into a workspace. Creates only missing files and opens the viewer. Offers to copy the project's existing Markdown into the right places. You can try it alone in a team repository first, then bring it to the team |
 | `/siloroot:note` | Learn a technical concept through Q&A. Creates and extends study notes. When questions drift to a neighboring topic, splits it into its own note and links the two |
 | `/siloroot:verify` | Say "검증해 줘" (verify me). Claude asks questions, grades your answers, and updates the verification log and understanding level |
 | `/siloroot:feedback` | Processes comments and web edits left in the viewer, and records user-profile candidates (work habits and preferences Claude noticed). When you say "from now on, always …", Claude still writes a candidate first, takes your words as approval, and adds it to your profile (`profile.md` in your home). The hooks tell you when there is something to process, including candidates waiting in your home |
@@ -99,6 +99,16 @@ Init looks for Markdown files already in the project, even when they are scatter
 - It guesses a place for each folder and file (decisions, design, requirements, plans, issues, ideas, conventions), shows them in a table, and copies them as you adjust. Files that look personal, such as meeting notes or drafts, are left where they are by default
 - The originals and the team's files are not touched. Each copy gets `type`, `status`, `created` and its original path as `origin`, and links between copied files point to their new places
 - Running init again asks only about files not yet copied or left. To undo, say "undo" with `/siloroot:migrate`
+
+#### Bringing it to the team
+
+When solo use has gone well, say "bring it to the team" while running init. It shows a plan first and changes nothing until you agree.
+
+- The originals of copied files are removed, so the copies in `shared/` become the only version. Each folder that held moved files gets one notice (a new `README.md`, or a section at the top of an existing one) with a table from old name to new place. Files at the top of the repository get no notice, so the team's main README is not edited
+- Paths that pointed to the originals inside the repository are fixed: Markdown links, backtick paths, and full project paths in code and config. Bare file names and rule sentences such as "decisions live in docs/" are only listed for you
+- An original that changed after it was copied is left in place by default, because the copy does not have the team's edits
+- Solo use is turned off, so `shared/` shows up in `git status`. Commits are up to you. To only turn off solo use without moving anything, run init with `--team`
+- To undo, say "undo" with `/siloroot:migrate`. The originals, solo use and the git exclude list come back as they were
 
 ### Home
 

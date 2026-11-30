@@ -2,7 +2,7 @@
 type: idea
 status: 진행 중
 created: 2026-11-30
-related: [shared/roadmap.md, shared/requirements/existing-docs-import.md, shared/design/existing-docs-import.md, shared/ideas/existing-project-adoption.md, shared/ideas/project-bootstrap.md, shared/ideas/update-migration.md]
+related: [shared/roadmap.md, shared/requirements/existing-docs-import.md, shared/design/existing-docs-import.md, shared/design/existing-docs-adoption.md, shared/ideas/existing-project-adoption.md, shared/ideas/project-bootstrap.md, shared/ideas/update-migration.md]
 tags: [초기화, 도입, 마이그레이션]
 ---
 
@@ -65,6 +65,11 @@ tags: [초기화, 도입, 마이그레이션]
 | 혼자 쓰기의 shared | 혼자 쓸 때는 `.siloroot/` 전체를 git에서 숨김 | 2026-11-30, 사용자 |
 | 팀 작업 공간에서 | 혼자 쓰기가 아니어도 가져오기를 물음. 복사본이 git에 보이는 `shared/`에 생겨 두 벌이 될 수 있다고 알림 | 2026-11-30, 사용자 |
 | 찾는 범위 | 정해진 문서 폴더가 아니라 저장소 곳곳에 흩어진 마크다운을 찾음. 한 프로젝트가 아니라 다른 사용자도 쓸 수 있게 | 2026-11-30, 사용자 |
+| 2단계 시작 | 바로 만듦(PR #61). 설계 `shared/design/existing-docs-adoption.md` | 2026-11-30, 사용자 |
+| 안내 이름과 내용 | 폴더에 README가 있으면 맨 위에 절, 없으면 새 `README.md`. 옮긴 날, 원래 이름 → 새 자리 표, 남은 문서 한 줄. 맨 위 폴더는 안내 없음 | 2026-11-30, AI(확인 전) |
+| 코드 주석 경로 | 코드·설정·본문은 프로젝트 기준 경로 전체가 맞을 때만 고침. 파일 이름만 맞는 것은 목록으로 | 2026-11-30, AI(확인 전) |
+| 원본이 바뀐 문서 | 가져온 뒤 원본이 바뀌면 기본으로 남김. 답에서 옮길 수 있음 | 2026-11-30, AI(확인 전) |
+| 남은 문서 | 2단계는 가져온 문서만 옮김. 아직 가져오지 않은 문서는 1단계 가져오기를 먼저 함 | 2026-11-30, AI(확인 전) |
 
 - 까닭: 팀 저장소의 문서를 git에서 빠진 개인 영역(private)으로 옮기면 팀원에게서 사라지고, 안내와 링크도 끊김
 
