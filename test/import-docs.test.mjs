@@ -117,7 +117,7 @@ test('가져오기: 복사만 하고 원본과 팀 파일은 그대로, 속성�
   assert.deepEqual(status(root), before);
 
   const d1 = read(root, '.siloroot/shared/decisions/0001-use-db.md');
-  assert.match(d1, /^---\ntype: decision\nstatus: 확정\ncreated: \d{4}-\d{2}-\d{2}\nsource: docs\/adr\/0001-use-db.md\n---\n\n# DB를 쓴다/);
+  assert.match(d1, /^---\ntype: decision\nstatus: 확정\ncreated: \d{4}-\d{2}-\d{2}\norigin: docs\/adr\/0001-use-db.md\n---\n\n# DB를 쓴다/);
   assert.match(d1, /\[다음 결정\]\(0002-cache\.md\)/); // 같이 가져온 문서끼리는 새 자리 기준
   assert.match(d1, /\[설계\]\(\.\.\/design\/overview\.md\)/);
   assert.match(d1, /!\[\]\(\.\.\/\.\.\/\.\.\/docs\/adr\/img\/a\.png\)/); // 그림은 원래 자리를 가리킨다
@@ -125,7 +125,7 @@ test('가져오기: 복사만 하고 원본과 팀 파일은 그대로, 속성�
   assert.match(d1, /`src\/app\.js`/); // 문서가 아닌 백틱은 그대로
 
   const d2 = read(root, '.siloroot/shared/decisions/0002-cache.md');
-  assert.match(d2, /^---\ntype: decision\nstatus: 바뀜\ntitle: 캐시\ncreated: 2024-01-02\nsource: docs\/adr\/0002-cache.md\n---\n/);
+  assert.match(d2, /^---\ntype: decision\nstatus: 바뀜\ntitle: 캐시\ncreated: 2024-01-02\norigin: docs\/adr\/0002-cache.md\n---\n/);
 
   // BOM과 CRLF를 지킨다
   const ov = read(root, '.siloroot/shared/design/overview.md');
@@ -234,4 +234,92 @@ test('git이 아닌 폴더도 찾는다(점 폴더와 node_modules는 뺀다)', 
   write(root, '.cache/design.md', '# C\n');
   await initProject(root, { home: HOME(), solo: true });
   assert.deepEqual(planImport(root).docs.map((d) => d.from), ['design/a.md']);
+});
+
+test('저장소·도구 파일(README.ko.md, 어디의 CHANGELOG, SKILL.md, 추적되는 vendor)은 찾지 않고, 틀·테스트 폴더는 남긴다', async () => {
+  const root = makeProject('건너뛰기');
+  git(root, ['init', '-q']);
+  write(root, 'README.ko.md', '# 안내\n');
+  write(root, 'pkg/CHANGELOG.md', '# 바뀐 것\n');
+  write(root, 'skills/a/SKILL.md', '# 스킬\n');
+  write(root, 'vendor/lib/design.md', '# 남의 설계\n');
+  write(root, 'templates/design.md', '# 설계 틀\n');
+  write(root, 'test/fixtures/adr.md', '# 시험\n');
+  write(root, 'docs/design.md', '# 설계\n');
+  git(root, ['add', '-A']);
+  await initProject(root, { home: HOME(), solo: true });
+  const plan = planImport(root);
+  const by = Object.fromEntries(plan.docs.map((d) => [d.from, d]));
+  assert.deepEqual(Object.keys(by).sort(), ['docs/design.md', 'templates/design.md', 'test/fixtures/adr.md']);
+  assert.equal(by['templates/design.md'].to, 'keep');
+  assert.equal(by['test/fixtures/adr.md'].to, 'keep');
+  assert.ok(!by['templates/design.md'].review);
+  assert.equal(by['docs/design.md'].to, 'shared/design');
+});
+
+test('대소문자만 다른 이름도 겹침으로 보고, 자리의 README.md를 덮어쓰지 않는다', async () => {
+  const root = makeProject('대소문자');
+  write(root, 'a/design/Overview.md', '# A\n');
+  write(root, 'b/design/overview.md', '# B\n');
+  write(root, 'adr/readme.md', '---\ntype: decision\n---\n# 결정 목록\n');
+  await initProject(root, { home: HOME(), solo: true });
+  const guide = read(root, '.siloroot/shared/decisions/README.md');
+  const res = applyImport(root, { files: { 'adr/readme.md': 'shared/decisions' } });
+  assert.ok(!res.error, JSON.stringify(res));
+  const tos = res.copied.map((c) => c.to.toLowerCase());
+  assert.equal(new Set(tos).size, tos.length);
+  assert.ok(!tos.includes('shared/decisions/readme.md'));
+  assert.equal(read(root, '.siloroot/shared/decisions/README.md'), guide);
+});
+
+test('%로 적은 링크는 다시 %로, 공백 이름도 링크가 끊기지 않는다', async () => {
+  const root = makeProject('인코딩');
+  write(root, 'docs/adr/my doc.md', '# 공백 이름\n');
+  write(root, 'docs/adr/a.md', '# A\n\n[하나](my%20doc.md) [둘](<my doc.md>) [그림](../img/a%20b.png)\n');
+  write(root, 'docs/img/a b.png', 'png');
+  await initProject(root, { home: HOME(), solo: true });
+  applyImport(root, {});
+  const a = read(root, '.siloroot/shared/decisions/a.md');
+  assert.match(a, /\[하나\]\(my%20doc\.md\)/);
+  assert.match(a, /\[그림\]\(\.\.\/\.\.\/\.\.\/docs\/img\/a%20b\.png\)/);
+});
+
+test('혼자 쓰기는 /siloroot:update의 맞추기 뒤에도 남는다', async () => {
+  const root = teamRepo();
+  await initProject(root, { home: HOME(), solo: true });
+  const exclude = read(root, '.git/info/exclude');
+  const block = read(root, '.siloroot/CLAUDE.md');
+  execFileSync(process.execPath, [UPDATE, root, '--refresh'], { encoding: 'utf8' });
+  assert.equal(loadConfig(root).solo, true);
+  assert.equal(read(root, '.git/info/exclude'), exclude);
+  assert.equal(read(root, '.siloroot/CLAUDE.md'), block);
+  assert.ok(!status(root).some((l) => l.includes('.siloroot/')));
+});
+
+test('저장소의 하위 폴더 작업 공간도 혼자 쓰기면 git status가 그대로다', async () => {
+  const repo = makeProject('큰 저장소');
+  git(repo, ['init', '-q']);
+  write(repo, 'apps/web/docs/adr-1.md', '# 결정\n');
+  write(repo, 'apps/api/notes.md', '# 다른 앱\n');
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-q', '-m', 'init']);
+  const root = path.join(repo, 'apps', 'web');
+  const before = status(repo);
+  await initProject(root, { home: HOME(), solo: true });
+  assert.deepEqual(planImport(root).docs.map((d) => d.from), ['docs/adr-1.md']);
+  applyImport(root, {});
+  assert.deepEqual(status(repo), before);
+});
+
+test('전에 남긴 문서를 답의 files에 적으면 가져온다', async () => {
+  const root = teamRepo();
+  await initProject(root, { home: HOME(), solo: true });
+  applyImport(root, {});
+  assert.ok(readImportState(root).kept.includes('misc/thoughts.md'));
+  const res = applyImport(root, { files: { 'misc/thoughts.md': 'shared/ideas' } });
+  assert.ok(!res.error, JSON.stringify(res));
+  assert.equal(res.copied[0].to, 'shared/ideas/thoughts.md');
+  assert.ok(!readImportState(root).kept.includes('misc/thoughts.md'));
+  // 다른 남긴 문서는 그대로 남는다
+  assert.ok(readImportState(root).kept.includes('notes/meeting-2024.md'));
 });

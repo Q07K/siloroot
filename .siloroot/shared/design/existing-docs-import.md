@@ -22,10 +22,13 @@ related: [shared/requirements/existing-docs-import.md, shared/ideas/existing-doc
 
 - 프로젝트 폴더 안의 마크다운(`.md`, `.markdown`)
   - git 저장소: `git ls-files --cached --others --exclude-standard`. 무시된 파일은 안 봄
-  - git이 아니면: 폴더를 돌며 점 폴더, `node_modules`, `dist`, `build`, `vendor`, `target`을 뺌
+  - git이 아니면: 폴더를 돌며 찾음
 - 뺄 것
-  - `.siloroot/` 안, `CLAUDE.local.md`
-  - 맨 위의 저장소 안내 파일: `README`, `CHANGELOG`, `LICENSE`, `CONTRIBUTING`, `CODE_OF_CONDUCT`, `SECURITY`, `AGENTS`, `CLAUDE`, `GEMINI`
+  - `.siloroot/` 안
+  - 점 폴더, `node_modules`, `dist`, `build`, `vendor`, `target` 같은 폴더(git이 추적해도)
+  - 어느 깊이에 있어도: `CHANGELOG`, `LICENSE`, `CODE_OF_CONDUCT`, `SECURITY`, `AGENTS`, `CLAUDE`, `CLAUDE.local`, `GEMINI`, `SKILL`
+  - 맨 위에 있을 때만: `README`, `HISTORY`, `CONTRIBUTING`, `SUPPORT`, `AUTHORS`
+  - 언어 표시가 붙은 이름(`README.ko.md`)도 같음
   - 이미 가져왔거나 "남김"으로 고른 문서(`state/import.json`)
 
 ## 갈 자리 추정
@@ -42,6 +45,7 @@ related: [shared/requirements/existing-docs-import.md, shared/ideas/existing-doc
 | `convention`, `guideline`, `style`, 컨벤션, 규칙 | `shared/conventions/` |
 | `note`, `meeting`, `memo`, `draft`, `journal`, 회의, 메모 | 남김(개인 문서) |
 | 하위 폴더의 `README.md` | 남김(폴더 안내) |
+| `templates`, `test`, `fixtures`, `examples` 같은 폴더 안 | 남김(틀·테스트·예시) |
 | 나머지 | 남김, 확인 표시 |
 
 - 낱말은 경로 조각을 `-`, `_`, `.`, 공백으로 나눈 단어와 견줌
@@ -59,19 +63,24 @@ related: [shared/requirements/existing-docs-import.md, shared/ideas/existing-doc
 ## 복사
 
 - 순서: 백업 → 새 자리에 씀 → `state/import.json` 기록 → 백업 봉인
+- 팀과 나누는 작업 공간(혼자 쓰기가 아님)에서도 물음. 스킬이 복사본이 git에 보이는 `shared/`에 생겨 두 벌이 될 수 있다고 알림(2026-11-30, 사용자)
+- 이름 겹침은 대소문자를 가리지 않음(Windows, macOS)
 - 속성: 원래 머리말이 있으면 키를 남기고 `type`, `status`를 맞춤. 없으면 `type`, `status`, `created`를 새로 씀
   - `created`: git의 첫 커밋 날짜, 없으면 파일 수정 날짜
-  - `source`: 원래 경로(프로젝트 기준). 다시 돌릴 때와 2단계 옮기기가 씀
+  - `origin`: 원래 경로(프로젝트 기준). 다시 돌릴 때와 2단계 옮기기가 씀
 - 링크
   - 마크다운 링크: 원래 자리 기준으로 풀어서, 가져온 문서면 새 자리 사이의 상대 경로로. 저장소의 다른 파일이면 새 자리에서 그 파일까지의 상대 경로로
   - 백틱 경로: 가져온 문서의 경로와 똑같을 때만 SiloRoot 경로(`shared/decisions/x.md`)로
   - 찾은 자리만 바꿈. BOM과 줄바꿈(CRLF)은 그대로
   - 파일 이름만 같은 것은 바꾸지 않음(`lib/links.mjs` `resolveTarget`에 이름 맞추기를 끄는 선택을 더함)
+  - 원래 링크가 `%`로 적혀 있었으면 새 경로도 `%`로, 아니면 공백만 `%20`으로
+  - 참조식 링크(`[글][이름]`)와 HTML `<img>`는 고치지 않음
 
 ## 다시 돌릴 때
 
 - `state/import.json`: `{ copied: { <원래 경로>: { to, hash } }, kept: [<원래 경로>] }`
 - 남은 문서 = 찾은 문서 − copied − kept
+- 전에 남긴 문서를 답의 `files`에 적으면 계획에 다시 넣어 가져옴
 - copied인데 원본 해시가 달라졌으면 계획의 `changed`에 보임(다시 가져오지는 않음)
 
 ## 백업과 되돌리기

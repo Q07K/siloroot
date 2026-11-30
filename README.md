@@ -97,7 +97,7 @@ To try SiloRoot before your team uses it, choose solo use when you run init (`--
 Init looks for Markdown files already in the project, even when they are scattered around rather than gathered in `docs/`. It skips repository files at the top such as `README` and `AGENTS.md`, dot folders, and files git ignores. If any are left, it asks whether to copy them into SiloRoot's places.
 
 - It guesses a place for each folder and file (decisions, design, requirements, plans, issues, ideas, conventions), shows them in a table, and copies them as you adjust. Files that look personal, such as meeting notes or drafts, are left where they are by default
-- The originals and the team's files are not touched. Each copy gets `type`, `status`, `created` and its original path as `source`, and links between copied files point to their new places
+- The originals and the team's files are not touched. Each copy gets `type`, `status`, `created` and its original path as `origin`, and links between copied files point to their new places
 - Running init again asks only about files not yet copied or left. To undo, say "undo" with `/siloroot:migrate`
 
 ### Home
