@@ -2,7 +2,7 @@
 type: idea
 status: 아이디어
 created: 2026-11-27
-related: [shared/ideas/project-bootstrap.md, shared/ideas/workspace-modes.md, shared/ideas/project-unit.md, shared/ideas/home-workspace.md, shared/ideas/live-reading-graph.md, shared/issues/subfolder-git-exclude.md]
+related: [shared/ideas/project-bootstrap.md, shared/ideas/existing-docs-import.md, shared/ideas/workspace-modes.md, shared/ideas/project-unit.md, shared/ideas/home-workspace.md, shared/ideas/live-reading-graph.md, shared/issues/subfolder-git-exclude.md]
 tags: [초기화, 도입]
 ---
 
