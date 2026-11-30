@@ -57,7 +57,7 @@ Codex does not read `CLAUDE.local.md`, so the SiloRoot workspace rules (`.siloro
 
 | Skill | When |
 | --- | --- |
-| `/siloroot:init` | Turns the folder into a workspace. Creates only missing files and opens the viewer |
+| `/siloroot:init` | Turns the folder into a workspace. Creates only missing files and opens the viewer. Offers to copy the project's existing Markdown into the right places. You can try it alone in a team repository first |
 | `/siloroot:note` | Learn a technical concept through Q&A. Creates and extends study notes. When questions drift to a neighboring topic, splits it into its own note and links the two |
 | `/siloroot:verify` | Say "검증해 줘" (verify me). Claude asks questions, grades your answers, and updates the verification log and understanding level |
 | `/siloroot:feedback` | Processes comments and web edits left in the viewer, and records user-profile candidates (work habits and preferences Claude noticed). When you say "from now on, always …", Claude still writes a candidate first, takes your words as approval, and adds it to your profile (`profile.md` in your home). The hooks tell you when there is something to process, including candidates waiting in your home |
@@ -87,6 +87,18 @@ The home location and the list of projects are kept in `~/.siloroot/user.json`. 
 | `CLAUDE.local.md` | Loads the SiloRoot rules with one line, `@.siloroot/CLAUDE.md`. If the file exists, only the marked block is appended |
 | `.ignore` | Lets Claude's search (ripgrep) find `.siloroot/` even though git ignores it (`!.siloroot/`). Viewer output stays out of search |
 | Git exclude list (`.git/info/exclude`) | Keeps `.siloroot/` except `shared/`, plus `.ignore` and `CLAUDE.local.md`, out of commits in this clone only. Written only in a git repository |
+
+#### Trying it alone in a team repository
+
+To try SiloRoot before your team uses it, choose solo use when you run init (`--solo`). All of `.siloroot/`, including `shared/`, goes into this clone's git exclude list, so the team's files and `git status` stay as they were before init.
+
+#### Bringing in existing documents
+
+Init looks for Markdown files already in the project, even when they are scattered around rather than gathered in `docs/`. It skips repository files at the top such as `README` and `AGENTS.md`, dot folders, and files git ignores. If any are left, it asks whether to copy them into SiloRoot's places.
+
+- It guesses a place for each folder and file (decisions, design, requirements, plans, issues, ideas, conventions), shows them in a table, and copies them as you adjust. Files that look personal, such as meeting notes or drafts, are left where they are by default
+- The originals and the team's files are not touched. Each copy gets `type`, `status`, `created` and its original path as `origin`, and links between copied files point to their new places
+- Running init again asks only about files not yet copied or left. To undo, say "undo" with `/siloroot:migrate`
 
 ### Home
 

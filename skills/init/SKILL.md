@@ -27,11 +27,20 @@ description: 지금 프로젝트 폴더를 SiloRoot 작업 공간으로 초기�
 
 `shared/`는 `git status`에 보인다. 올릴지는 사용자가 커밋할 때 고른다. 팀이 같이 쓰는 `.gitignore`와 `CLAUDE.md`는 고치지 않는다. 팀원이 받은 저장소에 `shared/`가 이미 있으면 그대로 쓰고 나머지만 만든다.
 
-이미 초기화된 폴더는 그 모양을 그대로 따르고 맞추기만 한다. 예전 모양을 옮기는 것은 `/siloroot:migrate`가 한다. init은 옮기지 않는다. 출력의 `warnings`에 모양 안내가 있으면 `/siloroot:migrate`를 권한다.
+이미 초기화된 폴더는 그 모양을 그대로 따르고 맞추기만 한다. SiloRoot의 예전 모양을 옮기는 것은 `/siloroot:migrate`가 한다. 출력의 `warnings`에 모양 안내가 있으면 `/siloroot:migrate`를 권한다.
+
+## 혼자 쓰기
+
+팀 저장소에서 팀이 SiloRoot를 쓰기 전에 혼자 먼저 써 볼 때 쓴다. `--solo`를 붙이면 `shared/`까지 `.siloroot/` 전체를 이 PC의 git 제외 목록에 넣는다. 팀 파일도 `git status`도 그대로다. 규칙 블록의 git 안내도 혼자 쓰기 문장으로 바뀐다. 이미 초기화한 프로젝트에 `--solo`를 붙여 다시 실행해도 혼자 쓰기로 바뀐다.
+
+## 기존 문서 가져오기
+
+프로젝트에 이미 있는 마크다운(정해진 폴더가 아니라 곳곳에 흩어진 것도)을 SiloRoot 자리로 복사해 온다. 원본과 팀 파일은 건드리지 않는다. 복사본에는 `type`, `status`, `created`와 원래 경로 `origin`이 붙고, 같이 가져온 문서끼리의 링크는 새 자리로 고친다. 맨 위의 `README`, `AGENTS.md` 같은 저장소 안내 파일, 점 폴더, git이 무시하는 파일은 찾지 않는다. 회의 메모나 초안처럼 개인 문서로 보이는 것과 자리를 가를 근거가 없는 것은 기본으로 남긴다(`keep`).
 
 ## 순서
 
 0. 처음 초기화하는 폴더면(`.siloroot/config.json`이 없으면) 실행하기 전에 위 표를 짧게 보여 주고 진행할지 묻는다. 다시 실행하는 것이면 묻지 않는다.
+   - git 저장소면 같은 질문에서 "혼자 쓰기(팀에 들이기 전, `.siloroot/` 전체를 git에서 숨김)"와 "팀과 나누기(`shared/`가 git에 보임)" 가운데 고르게 한다. 혼자 쓰기를 고르면 1단계 명령에 `--solo`를 붙인다.
 
 1. 초기화 스크립트를 실행한다.
 
@@ -69,7 +78,33 @@ description: 지금 프로젝트 폴더를 SiloRoot 작업 공간으로 초기�
    - 다음에 할 수 있는 것: 기술 질문을 하면 홈에 공부 노트가 생긴다(`/siloroot:note`), "검증해 줘"라고 하면 Claude가 질문한다(`/siloroot:verify`)
    - 다음 세션부터는 세션을 열 때 뷰어가 자동으로 켜진다
 
-이미 초기화된 폴더에서 다시 실행해도 된다. 그때는 `created`와 `updated`가 비어 있다. 다시 실행할 때 홈 쓰기 허락을 더하려면 `--home-access add`를 붙인다.
+4. 출력에 `importable`이 있으면 기존 마크다운을 가져올지 묻는다. 없으면 이 단계를 건너뛴다.
+   - 물을 때 함께 말한다: 남은 문서 수(`count`), 그 가운데 자리를 추정한 수(`take`), 복사라 원본과 팀 파일은 그대로라는 것
+   - `importable.solo`가 없으면(팀과 나누는 작업 공간이면) 복사본이 git에 보이는 `shared/`에 생겨, 커밋하면 팀 저장소에 같은 문서가 두 벌 올라간다고 함께 알린다. 혼자 먼저 써 보려면 `--solo`로 다시 실행해 혼자 쓰기로 바꾼 뒤 가져올 수 있다
+   - 자리를 가르지 못한 문서(`review`)가 많으면 하나씩 늘어놓지 말고 폴더별로 묶어 보인다
+   - `changed`가 0보다 크면 전에 가져온 문서 가운데 원본이 바뀐 것이 있다고 알린다(다시 가져오지는 않는다). 목록은 계획의 `changed`에 있다
+   - 가져오기로 하면 계획을 본다. 파일을 바꾸지 않는다.
+
+     ```bash
+     node "${CLAUDE_PLUGIN_ROOT}/scripts/init.mjs" "<프로젝트 폴더>" --import-plan
+     ```
+
+   - 폴더별 묶음(`folders`: 폴더, 문서 수, 기본 갈 곳, 섞였는지)을 표로 보이고, 섞인 폴더와 확인 표시(`review`)가 붙은 문서(`docs`)를 따로 보인다. 문서마다 갈 곳, 종류, 상태, 까닭이 있다. 갈 곳은 `slots`의 자리 폴더나 `keep`(남김)이다
+   - 사용자가 고친 것을 답 파일로 쓴다. 문서 줄이 폴더 줄보다 먼저이고, 답에 없는 문서는 계획의 기본값을 따른다. 답 파일은 `.siloroot/state/import-answers.json`에 둔다
+
+     ```json
+     { "folders": { "docs/adr": "shared/decisions", "misc": "keep" }, "files": { "misc/bug-login.md": "shared/issues", "docs/x.md": { "to": "shared/decisions", "status": "제안" } } }
+     ```
+
+     ```bash
+     node "${CLAUDE_PLUGIN_ROOT}/scripts/init.mjs" "<프로젝트 폴더>" --import "<프로젝트 폴더>/.siloroot/state/import-answers.json"
+     ```
+
+   - `error`가 `bad-answers`면 아무것도 쓰지 않았다. `bad`의 문서와 까닭(자리가 아님, 그 종류에 없는 status)을 보이고 고쳐 다시 실행한다
+   - 결과를 알린다: 가져온 문서(`copied`: 원래 경로 → 새 경로), 남긴 문서 수(`kept`), 고친 링크 수(`links`), 백업 이름(`backup`)
+   - 되돌리려면 "되돌려 줘"라고 하면 된다고 알린다(`/siloroot:migrate`의 되돌리기, 최신 백업부터만). 남긴 문서는 init을 다시 돌려도 묻지 않고, 다시 보려면 `--import-plan --include-kept`로 본다. 전에 남긴 문서를 답의 `files`에 적으면 그대로 가져온다
+
+이미 초기화된 폴더에서 다시 실행해도 된다. 그때는 `created`와 `updated`가 비어 있다. 다시 실행할 때 홈 쓰기 허락을 더하려면 `--home-access add`를 붙인다. 아직 가져오지도 남기지도 않은 마크다운이 있으면 4단계처럼 다시 묻는다.
 
 ## 홈만 만들기
 
