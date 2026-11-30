@@ -290,22 +290,21 @@ test('남기기로 고른 원본의 링크를 고쳐도 다음 계획에서 바�
   assert.deepEqual(planAdopt(root).docs.map((d) => [d.from, d.state]), [['docs/adr/0002-cache.md', 'same']]);
 });
 
-test('git 저장소의 하위 폴더 작업 공간은 혼자 쓰기를 풀지 않는다', async () => {
+test('git 저장소의 하위 폴더 작업 공간도 팀에 들이면 shared/만 git에 보인다', async () => {
   const repo = makeProject('상위 저장소');
   git(repo, ['init', '-q']);
-  write(repo, 'app/docs/adr/0001-use-db.md', '# DB\n');
+  write(repo, 'app 폴더/docs/adr/0001-use-db.md', '# DB\n');
+  write(repo, 'app 폴더/README.md', '[DB](docs/adr/0001-use-db.md)\n');
   git(repo, ['add', '-A']);
   git(repo, ['commit', '-q', '-m', 'init']);
-  const root = path.join(repo, 'app');
+  const root = path.join(repo, 'app 폴더');
   await initProject(root, { home: HOME(), solo: true });
   applyImport(root, { folders: { 'docs/adr': 'shared/decisions' } });
-  const res = await initProject(root, { team: true });
-  assert.ok(res.warnings.some((w) => w.includes('하위 폴더')));
-  assert.equal(loadConfig(root).solo, true);
-  assert.match(read(repo, '.git/info/exclude'), /^\.siloroot\/$/m);
   const p = planAdopt(root);
-  assert.equal(p.blocked, 'subfolder-solo');
-  assert.equal(applyAdopt(root, { token: p.token }).error, 'subfolder-solo');
-  assert.ok(exists(root, 'docs/adr/0001-use-db.md'));
-  assert.deepEqual(status(repo), []);
+  const r = applyAdopt(root, { token: p.token });
+  assert.equal(r.leftSolo, true);
+  const st = status(repo);
+  assert.ok(st.some((l) => l.includes('.siloroot/shared/decisions/0001-use-db.md')));
+  assert.ok(!st.some((l) => l.includes('.siloroot/') && !l.includes('.siloroot/shared/')), st.join('\n'));
+  assert.ok(st.some((l) => l.startsWith(' D ') && l.includes('docs/adr/0001-use-db.md')));
 });
