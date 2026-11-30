@@ -27,12 +27,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig, writeConfig, findFreePort, SCHEMA, pluginVersion, updateConfig } from '../lib/config.mjs';
 import { pendingMigrations } from '../lib/migrations/index.mjs';
 import { timeScript } from '../lib/metrics.mjs';
-import { applyRefresh, ensureLines, gitExcludeFile, EXCLUDE_HEAD } from '../lib/workspace-sync.mjs';
+import { applyRefresh, ensureLines, gitExcludeFile, gitPrefix, excludeLines, EXCLUDE_HEAD } from '../lib/workspace-sync.mjs';
 import { readUser, setHome, registerProject, usedPorts, userDir, userFile, importPath, overlaps } from '../lib/user.mjs';
 import { addAdditionalDirectory } from '../lib/claude-settings.mjs';
 import { applyCodex } from '../lib/codex.mjs';
 import { planImport, applyImport, importableOf } from '../lib/import-docs.mjs';
-import { planAdopt, applyAdopt, leaveSolo, canLeaveSolo, SUBFOLDER_SOLO } from '../lib/adopt-docs.mjs';
+import { planAdopt, applyAdopt, leaveSolo } from '../lib/adopt-docs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BUILD = path.join(here, '..', 'viewer', 'build.mjs');
@@ -91,7 +91,7 @@ function grantHomeAccess(root, home, answer) {
   if (answer !== 'add') return 'not-asked';
   const state = addAdditionalDirectory(root, home);
   const exclude = gitExcludeFile(root);
-  if (state !== 'invalid' && exclude) ensureLines(exclude, EXCLUDE_HEAD, ['.claude/settings.local.json']);
+  if (state !== 'invalid' && exclude) ensureLines(exclude, EXCLUDE_HEAD, excludeLines(gitPrefix(root), ['.claude/settings.local.json']));
   return state;
 }
 
@@ -117,12 +117,8 @@ export async function initProject(rootArg, { home, homeAccess, solo = false, tea
       u = readUser();
     }
     if (solo && !existing.solo && existing.mode === 'project') { updateConfig(root, { solo: true }); existing.solo = true; }
-    let teamBlocked = false;
-    if (team && existing.solo && existing.mode === 'project') {
-      if (canLeaveSolo(root)) { leaveSolo(root); existing.solo = false; } else teamBlocked = true;
-    }
+    if (team && existing.solo && existing.mode === 'project') { leaveSolo(root); existing.solo = false; }
     const { created, updated, skipped, warnings, notes } = applyRefresh(root, existing);
-    if (teamBlocked) warnings.push(SUBFOLDER_SOLO);
     skipped.push(rel(cfgFile));
     // init은 옮기지 않는다. 옮기는 것은 /siloroot:migrate가 한다(scripts/update.mjs).
     if (pendingMigrations(existing.schema, SCHEMA).length) warnings.push(`작업 공간 모양이 예전 버전입니다(모양 ${existing.schema}). /siloroot:migrate로 옮기세요.`);
