@@ -248,3 +248,64 @@ test('나중에 따로 가져온 문서를 가리키던 SiloRoot 문서의 링�
   applyAdopt(root, { token: p.token });
   assert.match(read(root, '.siloroot/shared/decisions/0001-use-db.md'), /\[다음 결정\]\(0002-cache\.md\)/);
 });
+
+test('참조식 링크 정의, HTML href, 본문과 코드 펜스의 프로젝트 경로도 고친다', async () => {
+  const root = teamRepo();
+  write(root, 'CONTRIBUTING.md', '[adr]: docs/adr/0001-use-db.md\n\n<a href="docs/adr/0002-cache.md">캐시</a>\n\n본문의 docs/design/overview.md 경로\n\n```sh\ncat docs/adr/0001-use-db.md\n```\n');
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-q', '-m', 'contrib']);
+  await initProject(root, { home: HOME(), solo: true });
+  applyImport(root, IMPORT);
+  const p = planAdopt(root);
+  assert.deepEqual(p.edits.filter((e) => e.file === 'CONTRIBUTING.md').map((e) => [e.kind, e.line]), [['link', 1], ['link', 3], ['path', 5], ['path', 8]]);
+  applyAdopt(root, { token: p.token });
+  const c = read(root, 'CONTRIBUTING.md');
+  assert.match(c, /^\[adr\]: \.siloroot\/shared\/decisions\/0001-use-db\.md$/m);
+  assert.match(c, /href="\.siloroot\/shared\/decisions\/0002-cache\.md"/);
+  assert.match(c, /본문의 \.siloroot\/shared\/design\/overview\.md 경로/);
+  assert.match(c, /cat \.siloroot\/shared\/decisions\/0001-use-db\.md/);
+});
+
+test('UTF-8이 아닌 폴더 README는 건드리지 않고 알린다', async () => {
+  const root = teamRepo();
+  const cp949 = Buffer.from([0xb0, 0xe1, 0xc1, 0xa4, 0x0a]); // "결정" (CP949)
+  fs.writeFileSync(path.join(root, 'docs/adr/README.md'), cp949);
+  git(root, ['add', '-A']);
+  git(root, ['commit', '-q', '-m', 'cp949']);
+  await initProject(root, { home: HOME(), solo: true });
+  applyImport(root, { ...IMPORT, files: { ...IMPORT.files, 'docs/adr/README.md': 'keep' } });
+  const p = planAdopt(root);
+  assert.equal(p.notices.find((n) => n.folder === 'docs/adr').mode, 'unreadable');
+  const r = applyAdopt(root, { token: p.token });
+  assert.deepEqual(r.unreadable, ['docs/adr/README.md']);
+  assert.ok(fs.readFileSync(path.join(root, 'docs/adr/README.md')).equals(cp949));
+  assert.ok(!readImportState(root).notices.includes('docs/adr/README.md'));
+});
+
+test('남기기로 고른 원본의 링크를 고쳐도 다음 계획에서 바뀐 것으로 보지 않는다', async () => {
+  const root = await soloImported();
+  const p = planAdopt(root);
+  applyAdopt(root, { token: p.token, files: { 'docs/adr/0002-cache.md': 'skip' } });
+  assert.match(read(root, 'docs/adr/0002-cache.md'), /\.siloroot\/shared\/decisions\/0001-use-db\.md/);
+  assert.deepEqual(planAdopt(root).docs.map((d) => [d.from, d.state]), [['docs/adr/0002-cache.md', 'same']]);
+});
+
+test('git 저장소의 하위 폴더 작업 공간은 혼자 쓰기를 풀지 않는다', async () => {
+  const repo = makeProject('상위 저장소');
+  git(repo, ['init', '-q']);
+  write(repo, 'app/docs/adr/0001-use-db.md', '# DB\n');
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-q', '-m', 'init']);
+  const root = path.join(repo, 'app');
+  await initProject(root, { home: HOME(), solo: true });
+  applyImport(root, { folders: { 'docs/adr': 'shared/decisions' } });
+  const res = await initProject(root, { team: true });
+  assert.ok(res.warnings.some((w) => w.includes('하위 폴더')));
+  assert.equal(loadConfig(root).solo, true);
+  assert.match(read(repo, '.git/info/exclude'), /^\.siloroot\/$/m);
+  const p = planAdopt(root);
+  assert.equal(p.blocked, 'subfolder-solo');
+  assert.equal(applyAdopt(root, { token: p.token }).error, 'subfolder-solo');
+  assert.ok(exists(root, 'docs/adr/0001-use-db.md'));
+  assert.deepEqual(status(repo), []);
+});

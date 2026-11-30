@@ -32,7 +32,7 @@ import { readUser, setHome, registerProject, usedPorts, userDir, userFile, impor
 import { addAdditionalDirectory } from '../lib/claude-settings.mjs';
 import { applyCodex } from '../lib/codex.mjs';
 import { planImport, applyImport, importableOf } from '../lib/import-docs.mjs';
-import { planAdopt, applyAdopt, leaveSolo } from '../lib/adopt-docs.mjs';
+import { planAdopt, applyAdopt, leaveSolo, canLeaveSolo, SUBFOLDER_SOLO } from '../lib/adopt-docs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BUILD = path.join(here, '..', 'viewer', 'build.mjs');
@@ -117,8 +117,12 @@ export async function initProject(rootArg, { home, homeAccess, solo = false, tea
       u = readUser();
     }
     if (solo && !existing.solo && existing.mode === 'project') { updateConfig(root, { solo: true }); existing.solo = true; }
-    if (team && existing.solo && existing.mode === 'project') { leaveSolo(root); existing.solo = false; }
+    let teamBlocked = false;
+    if (team && existing.solo && existing.mode === 'project') {
+      if (canLeaveSolo(root)) { leaveSolo(root); existing.solo = false; } else teamBlocked = true;
+    }
     const { created, updated, skipped, warnings, notes } = applyRefresh(root, existing);
+    if (teamBlocked) warnings.push(SUBFOLDER_SOLO);
     skipped.push(rel(cfgFile));
     // init은 옮기지 않는다. 옮기는 것은 /siloroot:migrate가 한다(scripts/update.mjs).
     if (pendingMigrations(existing.schema, SCHEMA).length) warnings.push(`작업 공간 모양이 예전 버전입니다(모양 ${existing.schema}). /siloroot:migrate로 옮기세요.`);
