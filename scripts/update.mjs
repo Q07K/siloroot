@@ -28,6 +28,7 @@ import { loadConfig, updateConfig, pluginVersion, SCHEMA, SUPPORTED_SCHEMAS } fr
 import { pendingMigrations } from '../lib/migrations/index.mjs';
 import { planRefresh, applyRefresh } from '../lib/workspace-sync.mjs';
 import { createBackup, sealBackup, listBackups, restoreBackup, pruneBackups } from '../lib/backup.mjs';
+import { forgetRestored } from '../lib/import-docs.mjs';
 import { timeScript } from '../lib/metrics.mjs';
 import { isOlder, ensureServer } from '../lib/servers.mjs';
 import { readUser } from '../lib/user.mjs';
@@ -384,7 +385,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       const file = flag('--answers');
       res = applyUpdate(target, file ? JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')) : {});
     } else if (args.includes('--restore')) {
-      try { res = restoreBackup(target, flag('--restore'), { force: args.includes('--force') }); } catch (e) {
+      try {
+        const name = flag('--restore');
+        res = restoreBackup(target, name, { force: args.includes('--force') });
+        // 기존 문서 가져오기 백업이면 지운 문서를 가져온 기록에서 빼서 다음 init이 다시 묻게 한다
+        if (/-import(-d+)?$/.test(name) && res.removed.length) res.forgot = forgetRestored(target, res.removed);
+      } catch (e) {
         if (e.message !== 'not-latest') throw e;
         res = { error: 'not-latest', latest: (listBackups(target)[0] || {}).name || null };
       }
