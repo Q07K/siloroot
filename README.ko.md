@@ -113,6 +113,18 @@ SiloRoot의 작업 공간은 두 가지다(모양 4, 0.8.0부터).
 
 평소 업데이트는 `/siloroot:update` 하나다. 마켓플레이스에서 더 새 SiloRoot가 있는지 보고, 이 프로젝트의 플러그인을 올릴지 묻고, 작업 공간과 홈의 관리 블록과 안내 문서를 맞추고, 옛 버전으로 떠 있는 뷰어 서버를 새 버전으로 바꾸고(열린 뷰어 탭은 스스로 새로 읽는다), `CHANGELOG.md`에서 바뀐 것을 보인다. 새 스킬과 훅은 다음 세션부터 적용된다. 작업 공간 모양이 바뀌는 버전이면 `/siloroot:migrate`가 옮긴다. 부 버전(0.x.0)은 모양이 바뀔 때만 오르고, 나머지는 모두 패치(0.x.y)로 나온다.
 
+SiloRoot 마켓플레이스는 직접 추가한 마켓플레이스라 Claude Code의 자동 업데이트가 기본으로 꺼져 있다. 꺼져 있으면 Claude Code가 마켓플레이스를 새로 받지 않아 새 버전을 모른다. 사용자 설정(`~/.claude/settings.json`)에 아래 항목을 두면 켜진다. `/siloroot:update`도 꺼져 있으면 알리고, 허락하면 더한다.
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "siloroot": { "source": { "source": "github", "repo": "Q07K/siloroot" }, "autoUpdate": true }
+  }
+}
+```
+
+`claude` 명령이 없는 셸(데스크톱 앱만 깐 PC)에서는 `/siloroot:update`가 플러그인을 올리지 못한다. 설치 버전과 받아 둔 목록의 버전만 보이고 작업 공간을 맞춘다. 올리려면 `claude` 명령이 있는 터미널에서 `claude plugin marketplace update siloroot`와 `claude plugin update siloroot@siloroot --scope <범위>`를 돌리거나, 위처럼 자동 업데이트를 켠다.
+
 세션을 시작할 때 모양이 뒤처졌으면(`/siloroot:migrate`) 또는 맞출 것이 있으면(`/siloroot:update`) 훅이 한 번 알린다. 버전 번호만 다르고 맞출 것이 없으면 알리지 않고 새 번호만 적는다. 작업 공간이 뒤처졌으면 세션을 시작할 때 훅이 한 번 알린다. 메시지마다 붙지는 않는다.
 
 - 작업 공간은 `.siloroot/config.json`에 자기 모양 번호(`schema`)와 마지막으로 맞춘 플러그인 버전(`plugin`)을 적어 둔다.

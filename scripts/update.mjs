@@ -2,6 +2,7 @@
 // SiloRoot 작업 공간을 설치된 플러그인 버전에 맞춘다. 스킬 둘이 실행한다.
 // /siloroot:update(가벼움, 버전이 오를 때마다): 새 버전 확인, 관리 블록 맞추기, 뷰어 서버 바꾸기, 바뀐 것 보이기. 마이그레이션은 돌리지 않는다.
 //   node scripts/update.mjs <프로젝트 폴더> --versions          설치 목록과 마켓플레이스 목록(state/의 plugin-list.json, plugin-markets.json)으로 이 프로젝트의 설치 버전과 최신 버전
+//   node scripts/update.mjs <프로젝트 폴더> --versions --from-files  claude 명령이 없을 때. Claude Code의 installed_plugins.json, known_marketplaces.json을 직접 읽는다
 //   node scripts/update.mjs <폴더> --refresh-plan               맞출 것을 미리 본다. 옮길 모양이 있으면 migration에 적는다
 //   node scripts/update.mjs <폴더> --refresh [--answers <파일>] 마이그레이션 없이 맞춘다. 그 폴더가 더 새 플러그인으로 맞춰져 있으면 건너뛴다
 //   node scripts/update.mjs <프로젝트 폴더> --servers           프로젝트와 홈의 뷰어 서버를 이 플러그인 버전으로 바꾼다(옛 버전일 때만)
@@ -19,6 +20,7 @@
 // 뒤 마이그레이션은 앞 것이 옮긴 뒤의 모양을 보고 계획해야 해서다.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -215,9 +217,11 @@ export function pickInstall(list, root) {
   return all.find((p) => p.projectPath && norm(p.projectPath) === norm(root)) || all.find((p) => p.scope === 'user') || null;
 }
 
+const marketOf = (markets, name) => (Array.isArray(markets) ? markets : (markets && markets.marketplaces) || []).find((x) => x && x.name === name) || null;
+
 // claude plugin marketplace list --json 결과와 마켓플레이스 이름으로, 그 마켓플레이스가 받아 둔 siloroot의 버전. 모르면 null
 export function latestIn(markets, name) {
-  const m = (Array.isArray(markets) ? markets : (markets && markets.marketplaces) || []).find((x) => x && x.name === name);
+  const m = marketOf(markets, name);
   if (!m || !m.installLocation) return null;
   try {
     const cat = JSON.parse(fs.readFileSync(path.join(m.installLocation, '.claude-plugin', 'marketplace.json'), 'utf8').replace(/^﻿/, ''));
@@ -229,22 +233,53 @@ export function latestIn(markets, name) {
   } catch { return null; }
 }
 
-export function versionsOf(rootArg) {
+// claude 명령이 없는 셸(데스크톱 앱만 깐 PC)에서는 Claude Code가 남긴 파일을 직접 읽는다.
+// 문서가 보장하는 API가 아니라 경로 약속에 기댄다: <설정 폴더>/plugins/installed_plugins.json, known_marketplaces.json
+export const claudePluginsDir = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'plugins');
+// installed_plugins.json({ plugins: { "<이름>@<마켓>": [설치, …] } }) → claude plugin list --json 모양([{ id, scope, projectPath, installPath, version }])
+export function installsFromFile(data) {
+  const map = (data && typeof data.plugins === 'object' && data.plugins) || {};
+  return Object.entries(map).flatMap(([id, arr]) => (Array.isArray(arr) ? arr : []).filter((x) => x && typeof x === 'object').map((x) => ({ ...x, id })));
+}
+// known_marketplaces.json({ "<이름>": { installLocation, lastUpdated, autoUpdate? } }) → claude plugin marketplace list --json 모양([{ name, installLocation, … }])
+export function marketsFromFile(data) {
+  return Object.entries(data && typeof data === 'object' ? data : {}).filter(([, m]) => m && typeof m === 'object').map(([name, m]) => ({ ...m, name }));
+}
+
+// fromFiles: claude 명령 결과(state/의 plugin-list.json, plugin-markets.json) 대신 Claude Code의 파일을 읽는다.
+// 이때 latest는 마켓플레이스 사본을 마지막으로 받은 때(marketUpdated)의 버전이다. 그 뒤 나온 버전은 모른다
+export function versionsOf(rootArg, { fromFiles = false } = {}) {
   const o = open(rootArg);
   if (o.error) return o;
   const { root, cfg } = o;
-  const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(cfg.stateDir, f), 'utf8').replace(/^﻿/, '')); } catch { return null; } };
+  const readAbs = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); } catch { return null; } };
+  const read = (f) => readAbs(path.join(cfg.stateDir, f));
   const running = pluginVersion();
   if (isDevCopy()) return { dev: true, running, note: '저장소에서 불러온 개발 플러그인이라 플러그인을 올리지 않습니다.' };
-  const list = read('plugin-list.json'), markets = read('plugin-markets.json');
-  if (!list) return { error: 'no-plugin-list', detail: 'claude plugin list --json 결과를 ' + path.join(cfg.stateDir, 'plugin-list.json') + '에 먼저 저장하세요.' };
+  const source = fromFiles ? 'files' : 'cli';
+  let list, markets;
+  if (fromFiles) {
+    const dir = claudePluginsDir();
+    list = installsFromFile(readAbs(path.join(dir, 'installed_plugins.json')));
+    markets = marketsFromFile(readAbs(path.join(dir, 'known_marketplaces.json')));
+  } else {
+    list = read('plugin-list.json'); markets = read('plugin-markets.json');
+    if (!list) return { error: 'no-plugin-list', detail: 'claude plugin list --json 결과를 ' + path.join(cfg.stateDir, 'plugin-list.json') + '에 먼저 저장하세요.' };
+  }
   const inst = pickInstall(list, root);
-  if (!inst) return { error: 'not-installed', running };
+  if (!inst) return { error: 'not-installed', running, source };
   const market = inst.id.split('@')[1] || null;
   const latest = markets ? latestIn(markets, market) : null;
+  const m = markets ? marketOf(markets, market) : null;
   return {
     running, installed: inst.version, id: inst.id, scope: inst.scope, installPath: inst.installPath, market, latest,
     newer: !!(latest && isOlder(inst.version, latest)),
+    source,
+    // 마켓플레이스 사본을 마지막으로 받은 때와 자동 업데이트. 값이 없으면 null(autoUpdate가 없으면 기본값을 따르므로 꺼짐이 아니라 모름)
+    marketUpdated: (m && m.lastUpdated) || null,
+    autoUpdate: m && typeof m.autoUpdate === 'boolean' ? m.autoUpdate : null,
+    // 마켓플레이스를 어디서 받는지. 설정의 extraKnownMarketplaces에 자동 업데이트를 켜 둘 때 쓴다
+    marketSource: (m && m.source && typeof m.source === 'object' && m.source) || null,
   };
 }
 
@@ -337,7 +372,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   timeScript(target, 'script', 'script:update');
   let res;
   try {
-    if (args.includes('--versions')) res = versionsOf(target);
+    if (args.includes('--versions')) res = versionsOf(target, { fromFiles: args.includes('--from-files') });
     else if (args.includes('--refresh-plan')) res = planRefreshOnly(target);
     else if (args.includes('--refresh')) {
       const file = flag('--answers');
@@ -354,7 +389,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         res = { error: 'not-latest', latest: (listBackups(target)[0] || {}).name || null };
       }
     } else if (args.includes('--backups')) res = listBackups(target);
-    else res = { error: 'usage', usage: 'update.mjs <폴더> --versions | --refresh-plan | --refresh [--answers <파일>] | --servers | --changes <옛 버전> | --plan | --apply [--answers <파일>] | --restore <이름> [--force] | --backups' };
+    else res = { error: 'usage', usage: 'update.mjs <폴더> --versions [--from-files] | --refresh-plan | --refresh [--answers <파일>] | --servers | --changes <옛 버전> | --plan | --apply [--answers <파일>] | --restore <이름> [--force] | --backups' };
   } catch (e) {
     console.error('업데이트하지 못했습니다: ' + e.message);
     process.exit(1);

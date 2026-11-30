@@ -113,6 +113,18 @@ The templates and skill text are currently in Korean only.
 
 `/siloroot:update` is the everyday update. It checks the marketplace for a newer SiloRoot, asks before upgrading the plugin for this project, refreshes the managed block and guide documents in the workspace and the home, restarts any viewer server still running an older version (open viewer tabs reload by themselves), and lists what changed from `CHANGELOG.md`. New skills and hooks still take effect from the next session. When a version changes the workspace layout, `/siloroot:migrate` moves it. The minor version (0.x.0) goes up only for layout changes; everything else ships as a patch (0.x.y).
 
+The SiloRoot marketplace is one you add yourself, so Claude Code's auto-update is off for it by default. While it is off, Claude Code never refreshes the marketplace and does not see new versions. Add this entry to your user settings (`~/.claude/settings.json`) to turn it on. `/siloroot:update` also tells you when it is off and adds the entry if you agree.
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "siloroot": { "source": { "source": "github", "repo": "Q07K/siloroot" }, "autoUpdate": true }
+  }
+}
+```
+
+In a shell without the `claude` command (a PC with only the desktop app), `/siloroot:update` cannot upgrade the plugin. It shows the installed version and the version in the last fetched marketplace copy, then refreshes the workspace. To upgrade, run `claude plugin marketplace update siloroot` and `claude plugin update siloroot@siloroot --scope <scope>` in a terminal that has `claude`, or turn on auto-update as above.
+
 At session start a hook says so once if the layout is behind (`/siloroot:migrate`) or there is something to refresh (`/siloroot:update`). If only the version number differs and nothing needs refreshing, it just records the new number without a notice. It is not added to every message.
 
 - The workspace records its layout number (`schema`) and the plugin version it was last brought up to (`plugin`) in `.siloroot/config.json`.
