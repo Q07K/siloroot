@@ -42,9 +42,7 @@ related: [shared/requirements/existing-docs-import.md, shared/ideas/existing-doc
 - 설정 `solo`를 지우고, git 제외 목록의 `.siloroot/` 줄을 빼고, 맞추기로 팀 줄(`.siloroot/*`, `!.siloroot/shared/`)과 규칙 블록을 맞춤
 - 계획에 `shared/` 파일 수를 보임. 가져온 문서만이 아니라 `shared/` 전체가 `git status`에 보이게 됨
 - 옮기지 않고 혼자 쓰기만 풀 때: `init.mjs <폴더> --team`. 복사본과 원본이 두 벌 남는다고 알림
-- git 저장소의 하위 폴더 작업 공간은 풀지 않음(`subfolder-solo`)
-  - 팀 줄은 가운데 `/`가 있어 저장소 맨 위에만 맞음. 풀면 하위 폴더의 `private/`와 설정이 git에 보임(실제로 확인함)
-  - 옮기기도 하지 않음. 고치는 것은 `shared/issues/subfolder-git-exclude.md`
+- git 저장소의 하위 폴더 작업 공간: 0.8.16에서는 풀지 않았음(팀 줄이 저장소 맨 위에만 맞아 `private/`가 보였음). 0.8.17에서 제외 줄을 작업 공간 자리로 고정해 막음을 뺌(`shared/issues/subfolder-git-exclude.md`)
 
 ## 폴더 안내 한 장
 

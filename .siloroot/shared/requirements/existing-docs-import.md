@@ -45,7 +45,7 @@ related: [shared/ideas/existing-docs-import.md, shared/design/existing-docs-impo
 | 설계 | `shared/design/existing-docs-import.md`(1단계), `shared/design/existing-docs-adoption.md`(2단계) |
 | 구현 계획 | 설계 문서의 바꾸는 곳 |
 | PR | #59(1단계), 0.8.15로 내보냄. #61(2단계), 0.8.16으로 내보냄 |
-| 이슈 | |
+| 이슈 | `shared/issues/subfolder-git-exclude.md` |
 
 ## 결과
 
@@ -54,5 +54,5 @@ related: [shared/ideas/existing-docs-import.md, shared/design/existing-docs-impo
   - 테스트 20개 더함. 실제 세션에서 스킬 흐름은 아직 확인 전
 - 2단계(팀에 들이기): main에 머지(PR #61), 0.8.16으로 내보냄
   - `--adopt-plan`, `--adopt`(원본 지움, 폴더 안내, 저장소 안 링크 고침, 혼자 쓰기 풂), `--team`, 되돌리기
-  - 하위 폴더 작업 공간은 혼자 쓰기를 풀지 않음(`shared/issues/subfolder-git-exclude.md`)
+  - 하위 폴더 작업 공간은 0.8.16에서 막았다가 0.8.17에서 풂(`shared/issues/subfolder-git-exclude.md`)
   - 테스트 14개 더함. 실제 세션에서 스킬 흐름은 아직 확인 전
