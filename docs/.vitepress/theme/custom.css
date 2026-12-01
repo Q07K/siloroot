@@ -1,0 +1,46 @@
+/* 한글이 읽히도록 기본 테마를 조금 고친다. 웹 글꼴은 받지 않고 PC에 있는 글꼴을 쓴다. */
+
+:root {
+  --vp-font-family-base: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Apple SD Gothic Neo',
+    'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif, 'Apple Color Emoji',
+    'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+/* 한글 낱말 가운데서 줄이 바뀌지 않게 한다. 한 줄에 다 안 들어가는 긴 낱말만 끊는다. */
+body {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 본문 글줄 */
+.vp-doc p,
+.vp-doc li {
+  line-height: 1.8;
+}
+
+.vp-doc li + li {
+  margin-top: 6px;
+}
+
+/* 표: 칸 안에서도 줄 간격을 둔다. */
+.vp-doc table {
+  font-size: 14.5px;
+}
+
+.vp-doc th,
+.vp-doc td {
+  line-height: 1.65;
+  vertical-align: top;
+}
+
+/* 표 안의 긴 경로는 / 앞뒤에서 끊길 수 있게 한다. */
+.vp-doc td code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 단계 목록의 번호와 글을 조금 띄운다. */
+.vp-doc ol > li::marker {
+  font-weight: 600;
+  color: var(--vp-c-brand-1);
+}
