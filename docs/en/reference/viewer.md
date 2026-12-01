@@ -4,7 +4,7 @@ The viewer shows the workspace's documents in your browser. You read documents, 
 
 The address is `http://127.0.0.1:<port>`. The port is in `port` in `.siloroot/config.json`. The viewer opens only on this PC and makes no outside network requests.
 
-## Starting and stopping
+## When the viewer starts
 
 When you open a session, a hook starts the viewer server and opens it in the browser. If a viewer tab is already open, or the session restarted after the conversation was compacted, it doesn't open the browser again.
 
@@ -35,14 +35,14 @@ The `related` property of a document and backtick paths in the body become lines
 
 If a document is created or deleted while you are looking, nodes and lines are added and removed without a reload.
 
-### Folders and areas
+### Folders and territories
 
 Documents gather by folder into one circle. This circle is called a cluster. Within a folder, documents with more connections sit nearer the center of the circle.
 
-In a layout 3 or later project, the folder circles are grouped again into three areas: shared, private and home. An area is drawn as a lightly tinted shape with an icon (open lock, lock, house) and a name. Hover the name to see who can see that area.
+In a layout 3 or later project, the folder circles are grouped again into three territories: shared, private and home. A territory is drawn as a lightly tinted shape with an icon (open lock, lock, house) and a name. Hover the name to see who can see that area. Territories don't overlap.
 
-- The home area draws only the home notes that this project's documents point to. Each note shows how many project documents point to it (`← 4`).
-- Lines going to another folder or another area are not drawn one by one but gathered into bundles. At an area's border they gather at a gate and run on as a band side by side.
+- The home territory draws only the home notes that this project's documents point to. Each note shows how many project documents point to it (`← 4`).
+- Lines going to another folder or another territory are not drawn one by one but gathered into bundles. At a territory's border they gather at a gate and run on as a band side by side.
 - Lines don't cross other nodes; they curve around them.
 
 ### Controls
@@ -64,7 +64,7 @@ Select or hover a document, and its lines are highlighted.
 A connection that points to another workspace, such as `home:…` or `<name>:…`, is drawn as a dim "outside node" for each document it points to, grouped by workspace. The viewer reads only the documents pointed to, and no other documents in that workspace.
 
 - Click an outside node, and that document appears in the side panel. Documents in other workspaces are read-only.
-- Click the area title or the button in the panel, and that workspace's viewer opens in a new tab. If that viewer is off, it tells you.
+- Click the territory title or the button in the panel, and that workspace's viewer opens in a new tab. If that viewer is off, it tells you.
 
 ## Trail: the documents Claude went through
 
@@ -166,8 +166,8 @@ If an item is wrong, press "이건 아니에요" (that's not right) to leave a c
 
 The home viewer's graph is drawn the same way.
 
-- The home folders and the documents at the top of the home gather in one green home area.
-- Each project that home notes point to gets its own gray area. That area draws only the documents pointed to, as nodes.
+- The home folders and the documents at the top of the home gather in one green home territory.
+- Each project that home notes point to gets its own gray territory. That territory draws only the documents pointed to, as nodes.
 - In the legend, each project has one row under "projects".
 
 ## Details

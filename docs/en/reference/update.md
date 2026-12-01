@@ -41,7 +41,7 @@ To turn it on, add this entry to your user settings file (`~/.claude/settings.js
 
 You don't have to edit it yourself. When `/siloroot:update` sees that auto-update is off, it tells you and adds this entry if you allow it.
 
-With it on, Claude Code upgrades the marketplace and the plugin by itself when a session starts. The upgraded plugin is used from the next session. Run `/siloroot:update` then to bring the workspace up to date.
+With it on, Claude Code upgrades the marketplace and the plugin in the background in later sessions. The upgraded plugin is used from the next session. Run `/siloroot:update` then to bring the workspace up to date.
 
 ## When there is no `claude` command
 

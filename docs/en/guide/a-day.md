@@ -80,7 +80,7 @@ Open the "연결" (Connections) screen in the viewer to see the documents and li
 
 Here is what you can see in the graph:
 
-- Documents gather by folder, and folders are grouped again into three areas: shared, private and home.
+- Documents gather by folder, and folders are grouped again into three territories: shared, private and home.
 - **Hook**: the documents Claude read and edited in its latest answer are numbered in order. This is called the trail. It clears when you send a new message.
 - Documents and links created since your last message stay marked until you send the next one.
 
