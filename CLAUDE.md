@@ -17,7 +17,7 @@
 - 버전은 PR마다 올리지 않고 내보낼 때 올린다. 아래 "버전과 내보내기"를 따르고, PR 본문에 버전을 올렸는지(올렸으면 몇으로) 적는다.
 - 폴더 배치, 문서 위치, 속성 값, 설정 모양이 바뀌면 `SCHEMA`(`lib/config.mjs`)를 올리고 `lib/migrations/`에 마이그레이션과 테스트를 함께 낸다.
 - 관리 블록이나 안내 문서 템플릿만 바뀌면 `SCHEMA`는 그대로 둔다. `/siloroot:update`의 맞추기가 맡는다. 마이그레이션은 `/siloroot:migrate`가 돌린다.
-- README는 영어(`README.md`)와 한국어(`README.ko.md`) 두 벌이다. 한쪽을 고치면 다른 쪽도 고친다.
+- README와 `docs/`의 문서는 영어(`README.md`, `docs/<이름>.md`)와 한국어(`README.ko.md`, `docs/<이름>.ko.md`) 두 벌이다. 한쪽을 고치면 다른 쪽도 고친다. README 맨 위는 처음 보는 사람용 소개이고, 자세한 설명은 `docs/`에 둔다.
 
 ## 버전과 내보내기
 
