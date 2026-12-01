@@ -39,7 +39,7 @@ related: [shared/ideas/newcomer-guide.md, shared/roadmap.md]
 
 ## 결과
 
-- PR #67(`docs/readme-landing`), 머지 전
+- PR #67(`docs/readme-landing`) main에 머지(2026-12-01). 문서는 PR #68. 0.8.18로 내보냄(PR #69)
   - README 두 벌 맨 위: 한 줄 소개(AI 초안), 데모 그림, 무엇을 해 주나, 맞는 사람·안 맞는 사람, 처음 써 보기, 더 읽기 표
   - `docs/`로 옮긴 문서 5개 × 두 벌: workspace, update, viewer, metrics, codex. 옛 줄이 모두 남았는지 스크립트로 비교(일부러 고친 4줄만 다름)
   - README 241줄 → 126줄
