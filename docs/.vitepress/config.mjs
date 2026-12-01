@@ -9,6 +9,7 @@ const sidebarKo = [
     text: '가이드',
     items: [
       { text: '처음 써 보기', link: '/guide/getting-started' },
+      { text: 'SiloRoot가 일하는 방식', link: '/guide/how-it-works' },
       { text: '하루 써 보기', link: '/guide/a-day' },
       { text: '문서 자리', link: '/guide/doc-places' },
       { text: '자주 묻는 것', link: '/guide/faq' },
@@ -31,6 +32,7 @@ const sidebarEn = [
     text: 'Guide',
     items: [
       { text: 'Getting started', link: '/en/guide/getting-started' },
+      { text: 'How SiloRoot works', link: '/en/guide/how-it-works' },
       { text: 'A day with SiloRoot', link: '/en/guide/a-day' },
       { text: 'Where documents go', link: '/en/guide/doc-places' },
       { text: 'FAQ', link: '/en/guide/faq' },
