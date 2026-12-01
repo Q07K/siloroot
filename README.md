@@ -6,7 +6,7 @@ A Claude Code plugin that keeps what you decided, the problems you hit, and what
 
 It gathers notes scattered across tools (silos) into one folder of Markdown files (the root). The Markdown files are the source of truth: people read them in a local viewer, and the AI reads and writes the files directly. This is an early version (v0).
 
-![The connection graph in the SiloRoot viewer. Documents are grouped into shared, private and home areas and by folder, and the documents Claude read and edited are numbered 1 to 7](docs/images/viewer-graph.png)
+![The connection graph in the SiloRoot viewer. Documents are grouped into shared, private and home areas and by folder, and the documents Claude read and edited are numbered 1 to 7](docs/public/images/viewer-graph.png)
 
 The connection graph of a sample workspace. Documents gather by folder, and the numbers show the order in which Claude read and edited them during its last answer.
 
@@ -24,7 +24,7 @@ The connection graph of a sample workspace. Documents gather by folder, and the 
   - You work on a project with Claude Code over a long time and want to keep decisions and context
   - You want your documents as Markdown files, next to the code repository
 - Not a good fit
-  - You want to spend as few tokens as possible. Putting rules and conventions in context every time and writing records costs extra tokens. You can measure how much with the [usage log](docs/metrics.md)
+  - You want to spend as few tokens as possible. Putting rules and conventions in context every time and writing records costs extra tokens. You can measure how much with the [usage log](docs/en/reference/metrics.md)
   - You only use tools other than Claude Code or Codex (a local LLM, another chat app)
   - You need English templates. Templates and skill text are Korean only for now
 
@@ -59,7 +59,7 @@ Install the SiloRoot plugin in this project. The marketplace is Q07K/siloroot.
 
 ### Use from Codex
 
-SiloRoot also works from Codex. Install and hook trust are in [Use from Codex](docs/codex.md).
+SiloRoot also works from Codex. Install and hook trust are in [Use from Codex](docs/en/reference/codex.md).
 
 ## First steps
 
@@ -71,7 +71,7 @@ SiloRoot also works from Codex. Install and hook trust are in [Use from Codex](d
    - "Write up this meeting as a document" → a document in the right place, using that folder's template
 3. Open "연결" (Connections) in the viewer. New documents and links are marked, and the documents Claude read and edited are numbered in order.
 
-If the project already has Markdown documents, init offers to copy them into the right places. In a team repository you can try it alone first and bring it to the team later ([Created files](docs/workspace.md)).
+If the project already has Markdown documents, init offers to copy them into the right places. In a team repository you can try it alone first and bring it to the team later ([Created files](docs/en/reference/workspace.md)).
 
 ## Skills
 
@@ -88,17 +88,17 @@ One conversation can move freely between study, ideas, decisions, and projects. 
 
 ## Updating
 
-When a new version is out, run `/siloroot:update`. It asks before upgrading the plugin, refreshes the workspace and shows what changed. Turning on auto-update, moving the workspace layout (migration) and rolling back are in [Updating](docs/update.md).
+When a new version is out, run `/siloroot:update`. It asks before upgrading the plugin, refreshes the workspace and shows what changed. Turning on auto-update, moving the workspace layout (migration) and rolling back are in [Updating](docs/en/reference/update.md).
 
 ## More
 
 | Document | What's in it |
 | --- | --- |
-| [Created files](docs/workspace.md) | Project and home folders, bringing in existing documents, trying it alone in a team repository and bringing it to the team |
-| [Updating](docs/update.md) | The update flow, auto-update, migrations and rollback |
-| [Viewer](docs/viewer.md) | Screens, the connection graph, the trail, the document view, what the hooks do |
-| [Usage log](docs/metrics.md) | Time and token records for each step, and how to see the summary |
-| [Use from Codex](docs/codex.md) | Installing in Codex, trusting hooks, the two ways rules get in |
+| [Created files](docs/en/reference/workspace.md) | Project and home folders, bringing in existing documents, trying it alone in a team repository and bringing it to the team |
+| [Updating](docs/en/reference/update.md) | The update flow, auto-update, migrations and rollback |
+| [Viewer](docs/en/reference/viewer.md) | Screens, the connection graph, the trail, the document view, what the hooks do |
+| [Usage log](docs/en/reference/metrics.md) | Time and token records for each step, and how to see the summary |
+| [Use from Codex](docs/en/reference/codex.md) | Installing in Codex, trusting hooks, the two ways rules get in |
 
 ## Development
 

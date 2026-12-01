@@ -1,7 +1,5 @@
 # Viewer
 
-**English** | [한국어](viewer.ko.md) · [Back to README](../README.md)
-
 `http://127.0.0.1:<port from config.json>`. It is reachable only from this machine and makes no external network requests.
 
 - On wide screens, the left sidebar (search and screen list) shares the background color and only the content sits on a rounded panel. The button at the top of the sidebar collapses it to an icon strip; hovering an icon shows its name. The magnifier in the collapsed strip expands the sidebar and puts the cursor in the search box. The collapsed state is remembered in the browser. At 760px wide or less, a top bar is used instead.

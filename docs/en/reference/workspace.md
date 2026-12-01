@@ -1,7 +1,5 @@
 # Created files
 
-**English** | [한국어](workspace.ko.md) · [Back to README](../README.md)
-
 SiloRoot keeps two kinds of workspace (layout 4, from 0.8.0):
 
 - **Project**: inside each project's `.siloroot/` folder. A shared area (`shared/`) holds what the team can see; a private area (`private/`) holds what only you see.
