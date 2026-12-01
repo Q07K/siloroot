@@ -44,4 +44,5 @@ related: [shared/ideas/newcomer-guide.md, shared/roadmap.md]
   - `docs/`로 옮긴 문서 5개 × 두 벌: workspace, update, viewer, metrics, codex. 옛 줄이 모두 남았는지 스크립트로 비교(일부러 고친 4줄만 다름)
   - README 241줄 → 126줄
   - 테스트: 금지어 검사가 `docs/`도 봄, 두 벌 짝·README 링크·상대 링크 검사
-- 남은 것: GitHub에서 보이는 모습 확인, 첫 줄 포지션 정하기
+- GitHub에서 README 그림과 링크가 보이는 것 확인(2026-12-01)
+- 남은 것: 첫 줄 포지션 정하기
