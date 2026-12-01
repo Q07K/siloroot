@@ -2,7 +2,7 @@
 type: roadmap
 status: 사용 중
 created: 2026-11-25
-related: [shared/requirements/doc-slots.md, shared/requirements/connection-graph-areas.md, shared/ideas/architecture-view.md, shared/requirements/codex-support.md, shared/requirements/home-graph-and-workspace-jump.md, shared/requirements/unified-doc-view.md, shared/requirements/metrics-doc-slots.md, shared/requirements/conventions-on-session-start.md, shared/requirements/persistent-new-marks.md, shared/ideas/existing-docs-import.md, shared/requirements/existing-docs-import.md]
+related: [shared/requirements/newcomer-readme.md, shared/requirements/doc-slots.md, shared/requirements/connection-graph-areas.md, shared/ideas/architecture-view.md, shared/requirements/codex-support.md, shared/requirements/home-graph-and-workspace-jump.md, shared/requirements/unified-doc-view.md, shared/requirements/metrics-doc-slots.md, shared/requirements/conventions-on-session-start.md, shared/requirements/persistent-new-marks.md, shared/ideas/existing-docs-import.md, shared/requirements/existing-docs-import.md]
 ---
 
 # 로드맵
@@ -24,6 +24,7 @@ related: [shared/requirements/doc-slots.md, shared/requirements/connection-graph
 | 세션을 시작할 때 컨벤션을 맥락에 넣기 | `shared/requirements/conventions-on-session-start.md` | 0.8.9로 내보냄(PR #47, #49). 받은 뒤 실제 세션과 압축 뒤, Codex 확인이 남음 |
 | 새 점과 새 선을 다음 메시지까지 남기기 | `shared/requirements/persistent-new-marks.md` | 0.8.11로 내보냄(PR #52). 받은 뒤 실제 세션 확인과 AI가 정한 기본값 확인이 남음 |
 | 기존 문서를 SiloRoot로 가져오기(혼자 쓰기와 복사, init 안에서) | `shared/requirements/existing-docs-import.md` | 1단계(혼자 써 보기: 혼자 쓰기, 복사해 오기) main에 머지(PR #59), 0.8.15로 내보냄. 2단계(팀에 들이기: 옮기고 안내, 링크 고침, 혼자 쓰기 풂) main에 머지(PR #61), 0.8.16으로 내보냄. 받은 뒤 실제 세션 확인이 남음 |
+| 처음 보는 사람을 위한 README(맨 위 소개, 데모 그림, 참고 설명은 `docs/`로) | `shared/requirements/newcomer-readme.md` | PR #67로 올림, 머지 전 |
 
 ## 다음
 
