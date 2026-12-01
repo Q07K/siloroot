@@ -1,7 +1,5 @@
 # Usage log
 
-**English** | [한국어](metrics.ko.md) · [Back to README](../README.md)
-
 To find where SiloRoot is slow or uses many tokens, the plugin writes one JSON line per step to `.siloroot/state/metrics.jsonl`. It is on by default, stays on this machine, and is kept out of git with the rest of `state/`.
 
 | Stage | What is measured |

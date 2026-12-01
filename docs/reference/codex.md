@@ -1,7 +1,5 @@
 # Codex에서 쓰기
 
-[English](codex.md) | **한국어** · [README로 돌아가기](../README.ko.md)
-
 이미 초기화한 SiloRoot 작업 공간에서 Codex도 SiloRoot 작업 규칙을 따르고, Codex의 셸 읽기와 `apply_patch` 편집을 연결 그래프의 흔적으로 볼 수 있다.
 
 ```powershell
@@ -13,7 +11,7 @@ codex plugin add siloroot@siloroot
 
 뷰어가 꺼져 있으면 `node "<SiloRoot 플러그인 폴더>/viewer/serve.mjs" "<작업 공간 폴더>"`로 켠다. 파일 흔적은 현재 Codex 세션에서 새 메시지를 보내면 비워진다.
 
-모양 3 이상 프로젝트에서는 Codex 세션도 시작할 때 Claude Code와 같은 방식으로 프로젝트 컨벤션을 받는다([뷰어](viewer.ko.md)의 훅 설명). Codex는 훅 출력을 약 2,500토큰으로 제한하므로, 3,000자를 넘으면 본문 대신 컨벤션 문서 목록을 넣는다.
+모양 3 이상 프로젝트에서는 Codex 세션도 시작할 때 Claude Code와 같은 방식으로 프로젝트 컨벤션을 받는다([뷰어](viewer.md)의 훅 설명). Codex는 훅 출력을 약 2,500토큰으로 제한하므로, 3,000자를 넘으면 본문 대신 컨벤션 문서 목록을 넣는다.
 
 Codex는 `CLAUDE.local.md`를 읽지 않아서, SiloRoot 작업 규칙(`.siloroot/CLAUDE.md`, 홈은 `CLAUDE.md`)을 두 길로 넣는다.
 

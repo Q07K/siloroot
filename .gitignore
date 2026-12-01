@@ -1,3 +1,5 @@
 .superpowers/
 node_modules/
 test/banned-words.local.txt
+docs/.vitepress/dist/
+docs/.vitepress/cache/

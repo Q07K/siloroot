@@ -1,7 +1,5 @@
 # Updating
 
-**English** | [한국어](update.ko.md) · [Back to README](../README.md)
-
 `/siloroot:update` is the everyday update. It checks the marketplace for a newer SiloRoot, asks before upgrading the plugin for this project, refreshes the managed block and guide documents in the workspace and the home, restarts any viewer server still running an older version (open viewer tabs reload by themselves), and lists what changed from `CHANGELOG.md`. New skills and hooks still take effect from the next session. When a version changes the workspace layout, `/siloroot:migrate` moves it. The minor version (0.x.0) goes up only for layout changes; everything else ships as a patch (0.x.y).
 
 The SiloRoot marketplace is one you add yourself, so Claude Code's auto-update is off for it by default. While it is off, Claude Code never refreshes the marketplace and does not see new versions. Add this entry to your user settings (`~/.claude/settings.json`) to turn it on. `/siloroot:update` also tells you when it is off and adds the entry if you agree.

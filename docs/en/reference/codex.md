@@ -1,7 +1,5 @@
 # Use from Codex
 
-**English** | [한국어](codex.ko.md) · [Back to README](../README.md)
-
 In an existing SiloRoot workspace, Codex follows the SiloRoot workspace rules too, and the connection graph can show document activity from Codex shell reads and `apply_patch` edits.
 
 ```powershell

@@ -1,7 +1,5 @@
 # 사용 기록
 
-[English](metrics.md) | **한국어** · [README로 돌아가기](../README.ko.md)
-
 SiloRoot가 어디서 느리고 토큰을 많이 쓰는지 보려고, 플러그인이 단계마다 JSON 한 줄을 `.siloroot/state/metrics.jsonl`에 남긴다. 기본으로 켜져 있고, 이 PC에만 남으며, `state/`의 다른 파일처럼 git에서 빠진다.
 
 | 단계 | 재는 것 |

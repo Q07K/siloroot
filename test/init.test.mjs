@@ -265,9 +265,8 @@ test('템플릿, 스킬, README와 docs/에 개인 정보 금지어가 없다', 
     const abs = path.join(REPO, dir);
     if (fs.existsSync(abs)) for (const f of fs.readdirSync(abs, { recursive: true })) if (fs.statSync(path.join(abs, f)).isFile()) files.push(path.join(abs, f));
   }
-  // README에서 옮긴 참고 문서(docs/의 마크다운)도 README처럼 본다.
-  const docsDir = path.join(REPO, 'docs');
-  const docs = fs.existsSync(docsDir) ? fs.readdirSync(docsDir).filter((f) => f.endsWith('.md')).map((f) => path.join(docsDir, f)) : [];
+  // 사용자 가이드 사이트(docs/의 마크다운)도 README처럼 본다.
+  const docs = docsPages().map((f) => path.join(REPO, 'docs', f));
   const READMES = ['README.md', 'README.ko.md'].map((f) => path.join(REPO, f)).filter((f) => fs.existsSync(f)).concat(docs);
   files.push(...READMES);
   assert.ok(files.length > 0);
@@ -292,22 +291,33 @@ test('영어, 한국어 README가 둘 다 있고 서로를 가리킨다', () => 
   assert.equal(headings(en), headings(ko), '두 README의 ## 절 개수가 같아야 한다');
 });
 
-test('docs/의 문서는 영어, 한국어 두 벌이고 README가 가리킨다', () => {
+// 사용자 가이드 사이트(VitePress)의 쪽. docs/ 기준 '/' 경로. 한국어가 맨 위(루트), 영어는 en/ 아래. 빌드 폴더와 의존성은 뺀다
+function docsPages() {
   const dir = path.join(REPO, 'docs');
-  const md = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
-  const ko = md.filter((f) => f.endsWith('.ko.md'));
-  const en = md.filter((f) => !f.endsWith('.ko.md'));
-  assert.deepEqual(ko.map((f) => f.replace(/\.ko\.md$/, '.md')).sort(), en.sort(), '영어와 한국어 문서가 짝을 이뤄야 한다');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { recursive: true }).map((f) => f.split(path.sep).join('/'))
+    .filter((f) => f.endsWith('.md') && !/(^|\/)(node_modules|\.vitepress|public)\//.test(f));
+}
+
+test('docs/의 쪽은 한국어, 영어 두 벌이고 README가 가리킨다', () => {
+  const pages = docsPages();
+  const en = pages.filter((f) => f.startsWith('en/')).map((f) => f.slice(3));
+  const ko = pages.filter((f) => !f.startsWith('en/'));
+  assert.ok(ko.length > 0);
+  assert.deepEqual(ko.slice().sort(), en.slice().sort(), '한국어 쪽과 영어 쪽(en/)이 짝을 이뤄야 한다');
   const readmeEn = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8');
   const readmeKo = fs.readFileSync(path.join(REPO, 'README.ko.md'), 'utf8');
-  for (const f of en) assert.ok(readmeEn.includes(`(docs/${f})`), `README.md가 docs/${f}를 가리켜야 한다`);
-  for (const f of ko) assert.ok(readmeKo.includes(`(docs/${f})`), `README.ko.md가 docs/${f}를 가리켜야 한다`);
-  // 상대 링크가 가리키는 파일이 있다
-  for (const f of [...md.map((x) => path.join('docs', x)), 'README.md', 'README.ko.md']) {
+  for (const f of ko.filter((x) => x !== 'index.md')) {
+    assert.ok(readmeKo.includes(`(docs/${f})`), `README.ko.md가 docs/${f}를 가리켜야 한다`);
+    assert.ok(readmeEn.includes(`(docs/en/${f})`), `README.md가 docs/en/${f}를 가리켜야 한다`);
+  }
+  // 링크는 상대 경로로 쓰고, 가리키는 파일이 있다. '/'로 시작하면 docs/public/의 파일이다
+  for (const f of [...pages.map((x) => 'docs/' + x), 'README.md', 'README.ko.md']) {
     const text = fs.readFileSync(path.join(REPO, f), 'utf8');
     for (const [, href] of text.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
       if (/^[a-z]+:/i.test(href)) continue;
-      assert.ok(fs.existsSync(path.join(REPO, path.dirname(f), href)), `${f}의 링크 ${href}가 없는 파일을 가리킨다`);
+      const target = href.startsWith('/') ? path.join(REPO, 'docs', 'public', href) : path.join(REPO, path.dirname(f), href);
+      assert.ok(fs.existsSync(target), `${f}의 링크 ${href}가 없는 파일을 가리킨다`);
     }
   }
 });

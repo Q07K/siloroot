@@ -6,7 +6,7 @@ AI와 일하면서 정한 것, 겪은 문제, 공부한 것을 마크다운 폴�
 
 도구마다 흩어진 기록(사일로)을 마크다운 폴더 하나(뿌리)로 모은다. 폴더의 마크다운 파일이 원본이고, 사람은 로컬 뷰어 화면으로, AI는 파일로 같은 내용을 본다. 아직 초기 버전(v0)이다.
 
-![SiloRoot 뷰어의 연결 그래프. 문서가 shared, private, home 영역과 폴더별로 모여 있고, Claude가 읽고 고친 문서에 1부터 7까지 번호가 붙어 있다](docs/images/viewer-graph.png)
+![SiloRoot 뷰어의 연결 그래프. 문서가 shared, private, home 영역과 폴더별로 모여 있고, Claude가 읽고 고친 문서에 1부터 7까지 번호가 붙어 있다](docs/public/images/viewer-graph.png)
 
 예시 작업 공간의 연결 그래프다. 문서가 폴더별로 모이고, 번호는 Claude가 이번 답에서 읽고 고친 차례다.
 
@@ -24,7 +24,7 @@ AI와 일하면서 정한 것, 겪은 문제, 공부한 것을 마크다운 폴�
   - Claude Code로 프로젝트를 오래 끌고 가며 결정과 맥락을 남기고 싶은 사람
   - 문서를 마크다운 파일로, 코드 저장소 옆에 두고 싶은 사람
 - 안 맞는 사람
-  - 토큰을 최대한 아끼려는 사람. 규칙과 컨벤션을 매번 맥락에 넣고 기록을 적느라 토큰을 더 쓴다. 얼마나 쓰는지는 [사용 기록](docs/metrics.ko.md)으로 잴 수 있다
+  - 토큰을 최대한 아끼려는 사람. 규칙과 컨벤션을 매번 맥락에 넣고 기록을 적느라 토큰을 더 쓴다. 얼마나 쓰는지는 [사용 기록](docs/reference/metrics.md)으로 잴 수 있다
   - Claude Code나 Codex 밖의 도구(로컬 LLM, 다른 채팅 앱)만 쓰는 사람
   - 영어 템플릿이 필요한 사람. 템플릿과 스킬 문구는 지금 한국어뿐이다
 
@@ -59,7 +59,7 @@ claude plugin install siloroot@siloroot --scope project
 
 ### Codex에서 쓰기
 
-Codex에서도 쓸 수 있다. 설치와 훅 신뢰는 [Codex에서 쓰기](docs/codex.ko.md)에 있다.
+Codex에서도 쓸 수 있다. 설치와 훅 신뢰는 [Codex에서 쓰기](docs/reference/codex.md)에 있다.
 
 ## 처음 써 보기
 
@@ -71,7 +71,7 @@ Codex에서도 쓸 수 있다. 설치와 훅 신뢰는 [Codex에서 쓰기](docs
    - "이 회의 내용 문서로 써 줘" → 맞는 자리의 틀대로 만든 문서
 3. 뷰어의 "연결" 화면을 본다. 새로 생긴 문서와 연결이 표시되고, Claude가 읽고 고친 문서에 차례 번호가 붙는다.
 
-이미 마크다운 문서가 있는 프로젝트라면 init이 그 문서를 자리로 복사해 올지 묻는다. 팀 저장소에서는 혼자 먼저 써 보고 나중에 팀에 들일 수 있다([만들어지는 폴더](docs/workspace.ko.md)).
+이미 마크다운 문서가 있는 프로젝트라면 init이 그 문서를 자리로 복사해 올지 묻는다. 팀 저장소에서는 혼자 먼저 써 보고 나중에 팀에 들일 수 있다([만들어지는 폴더](docs/reference/workspace.md)).
 
 ## 스킬
 
@@ -88,17 +88,23 @@ Codex에서도 쓸 수 있다. 설치와 훅 신뢰는 [Codex에서 쓰기](docs
 
 ## 업데이트
 
-새 버전이 나오면 `/siloroot:update`를 실행한다. 플러그인을 올릴지 묻고, 작업 공간을 맞추고, 바뀐 것을 보인다. 자동 업데이트 켜기, 작업 공간 모양 옮기기(마이그레이션), 되돌리기는 [업데이트](docs/update.ko.md)에 있다.
+새 버전이 나오면 `/siloroot:update`를 실행한다. 플러그인을 올릴지 묻고, 작업 공간을 맞추고, 바뀐 것을 보인다. 자동 업데이트 켜기, 작업 공간 모양 옮기기(마이그레이션), 되돌리기는 [업데이트](docs/reference/update.md)에 있다.
 
 ## 더 읽기
 
+사용자 가이드 사이트: <https://q07k.github.io/siloroot/>. 같은 글이 이 저장소의 `docs/`에 마크다운으로 있다.
+
 | 문서 | 내용 |
 | --- | --- |
-| [만들어지는 폴더](docs/workspace.ko.md) | 프로젝트와 홈의 폴더, 기존 문서 가져오기, 팀 저장소에서 혼자 써 보기와 팀에 들이기 |
-| [업데이트](docs/update.ko.md) | 업데이트 흐름, 자동 업데이트, 마이그레이션과 되돌리기 |
-| [뷰어](docs/viewer.ko.md) | 화면, 연결 그래프, 흔적, 문서 뷰, 훅이 하는 일 |
-| [사용 기록](docs/metrics.ko.md) | 단계마다 남는 시간과 토큰 기록, 요약 보기 |
-| [Codex에서 쓰기](docs/codex.ko.md) | Codex 설치, 훅 신뢰, 규칙을 넣는 두 길 |
+| [처음 써 보기](docs/guide/getting-started.md) | 설치, init이 묻는 것, 첫 세션 |
+| [하루 써 보기](docs/guide/a-day.md) | 어떤 말을 하면 어떤 문서가 생기는지, 훅이 하는 일과 규칙이 시키는 일 |
+| [문서 자리](docs/guide/doc-places.md) | 프로젝트와 홈의 자리, 대화에서 생기는 일마다 갈 문서 |
+| [자주 묻는 것](docs/guide/faq.md) | 토큰, 다른 도구, 팀과 쓰기, 개인 문서, 업데이트 |
+| [만들어지는 폴더](docs/reference/workspace.md) | 프로젝트와 홈의 폴더, 기존 문서 가져오기, 팀 저장소에서 혼자 써 보기와 팀에 들이기 |
+| [업데이트](docs/reference/update.md) | 업데이트 흐름, 자동 업데이트, 마이그레이션과 되돌리기 |
+| [뷰어](docs/reference/viewer.md) | 화면, 연결 그래프, 흔적, 문서 뷰, 훅이 하는 일 |
+| [사용 기록](docs/reference/metrics.md) | 단계마다 남는 시간과 토큰 기록, 요약 보기 |
+| [Codex에서 쓰기](docs/reference/codex.md) | Codex 설치, 훅 신뢰, 규칙을 넣는 두 길 |
 
 ## 개발
 
@@ -117,7 +123,7 @@ claude --plugin-dir <내려받은 경로>
 
 개인 정보 검사 테스트는 git에 올리지 않는 `test/banned-words.local.txt`(한 줄에 낱말 하나)에서 금지어를 읽는다. 파일이 없으면 금지어 없이 지나간다.
 
-README와 `docs/`의 문서는 영어(`README.md`, `docs/<이름>.md`)와 한국어(`README.ko.md`, `docs/<이름>.ko.md`) 두 벌이다. 한쪽을 고치면 다른 쪽도 같이 고친다.
+README와 사용자 가이드(`docs/`, VitePress)는 영어(`README.md`, `docs/en/…`)와 한국어(`README.ko.md`, `docs/…`) 두 벌이다. 한쪽을 고치면 다른 쪽도 같이 고친다. 가이드는 `docs/`에서 `npm install` 뒤 `npm run dev`로 띄워 보고, `main`에 올라가면 GitHub Actions가 GitHub Pages에 낸다.
 
 ## 라이선스
 
