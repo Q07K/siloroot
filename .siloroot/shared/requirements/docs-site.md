@@ -1,0 +1,46 @@
+---
+type: requirement
+status: 완료
+created: 2026-12-01
+related: [shared/ideas/newcomer-guide.md, shared/decisions/docs-site-vitepress.md, shared/requirements/newcomer-readme.md, shared/roadmap.md]
+---
+
+# 사용자 가이드 사이트(GitHub Pages)
+
+## 문제
+
+- README는 첫 소개와 설치까지만 다룸. 써 보면서 생기는 "무슨 말을 하면 어디에 무엇이 생기나", "토큰은", "팀과는" 같은 물음에 답할 곳이 없음
+- `docs/`의 참고 문서는 동작을 자세히 적은 설명서라 처음 쓰는 사람이 따라가기 어려움
+
+## 목표와 비목표
+
+- 목표
+  - GitHub Pages 주소 하나로 사용자 가이드를 줄 수 있음
+  - 가이드 장: 처음 써 보기, 하루 써 보기(말 → 생기는 문서), 문서 자리 안내, 자주 묻는 것
+  - 참고 장: 지금 `docs/`의 5개 문서
+  - 한국어, 영어 두 벌. 왼쪽 목차와 검색
+  - `main`에 올라가면 자동으로 다시 냄
+- 비목표
+  - 플러그인 쪽에 의존성 더하기
+  - 참고 문서 내용 고치기
+- 성공 기준
+  - 로컬에서 빌드가 깨지지 않고, 두 언어 모든 쪽이 열림
+  - 금지어 검사와 두 벌 짝 검사가 새 구조에서도 돎
+
+## 거쳐 온 길
+
+| 종류 | 문서 |
+| --- | --- |
+| 아이디어 | `shared/ideas/newcomer-guide.md` |
+| 결정 | `shared/decisions/docs-site-vitepress.md` |
+| 설계 | |
+| 구현 계획 | |
+| 이슈 | |
+
+## 결과
+
+- PR #73(`feat/docs-site`) main에 머지(2026-12-01). GitHub Pages(Source: GitHub Actions)를 켜고 첫 배포 성공. 주소는 README "더 읽기"에 있음
+  - VitePress 1.6.4, 한국어 루트, 영어 `/en/`. 가이드 4장 × 두 벌, 참고 5장 × 두 벌
+  - 로컬 빌드·미리보기에서 두 언어 모든 쪽, 그림, 한국어 검색 확인
+- 실제 주소에서 한국어 첫 화면, 영어 가이드, 참고 쪽, 그림, 한국어 검색 확인
+- 남은 것: 첫 화면 문구(README 첫 줄과 함께), 워크플로의 Node 20 액션 경고(configure-pages, upload-artifact)

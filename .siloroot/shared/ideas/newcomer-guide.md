@@ -2,7 +2,7 @@
 type: idea
 status: 진행 중
 created: 2026-12-01
-related: [shared/ideas/publish-copy.md, shared/ideas/dev-project-use.md, shared/requirements/newcomer-readme.md]
+related: [shared/ideas/publish-copy.md, shared/ideas/dev-project-use.md, shared/requirements/newcomer-readme.md, shared/requirements/docs-site.md, shared/decisions/docs-site-vitepress.md]
 tags: [소개, 문서]
 ---
 
@@ -33,6 +33,7 @@ SiloRoot를 다른 개발자에게 소개하다 나온 이야기. 논의 과정�
 ## 정한 것
 
 - **2026-12-01, 사용자:** A(README 맨 위 바꾸기)부터 함. 요구사항 `shared/requirements/newcomer-readme.md`
+- **2026-12-01, 사용자:** B(GitHub Pages 사이트)도 함. VitePress로, 사용자 가이드를 새로 쓰고 참고 문서를 함께 둠. 결정 `shared/decisions/docs-site-vitepress.md`, 요구사항 `shared/requirements/docs-site.md`
 
 ## 열린 질문
 
