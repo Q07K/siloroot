@@ -43,4 +43,5 @@ related: [shared/ideas/newcomer-guide.md, shared/decisions/docs-site-vitepress.m
   - VitePress 1.6.4, 한국어 루트, 영어 `/en/`. 가이드 4장 × 두 벌, 참고 5장 × 두 벌
   - 로컬 빌드·미리보기에서 두 언어 모든 쪽, 그림, 한국어 검색 확인
 - 실제 주소에서 한국어 첫 화면, 영어 가이드, 참고 쪽, 그림, 한국어 검색 확인
-- 남은 것: 첫 화면 문구(README 첫 줄과 함께), 워크플로의 Node 20 액션 경고(configure-pages, upload-artifact)
+- PR #75: 워크플로 액션을 Node 24 버전으로 올림(2026-12-01). 머지 뒤 배포에서 Node 20 경고가 사라지고 배포 성공
+- 남은 것: 첫 화면 문구(README 첫 줄과 함께)
