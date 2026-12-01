@@ -1,8 +1,35 @@
 # Updating
 
-`/siloroot:update` is the everyday update. It checks the marketplace for a newer SiloRoot, asks before upgrading the plugin for this project, refreshes the managed block and guide documents in the workspace and the home, restarts any viewer server still running an older version (open viewer tabs reload by themselves), and lists what changed from `CHANGELOG.md`. New skills and hooks still take effect from the next session. When a version changes the workspace layout, `/siloroot:migrate` moves it. The minor version (0.x.0) goes up only for layout changes; everything else ships as a patch (0.x.y).
+When a new version is out, all you need to run is `/siloroot:update`. This page explains what that command does, how to turn on auto-update, and what changes in a version that changes the workspace layout.
 
-The SiloRoot marketplace is one you add yourself, so Claude Code's auto-update is off for it by default. While it is off, Claude Code never refreshes the marketplace and does not see new versions. Add this entry to your user settings (`~/.claude/settings.json`) to turn it on. `/siloroot:update` also tells you when it is off and adds the entry if you agree.
+## What `/siloroot:update` does
+
+It does these things in order.
+
+1. Checks the marketplace for a newer SiloRoot.
+2. If there is one, asks whether to upgrade the plugin for this project. It never upgrades without asking.
+3. Brings the rules blocks and the place guide documents in the workspace and the home up to the new version. It makes a backup before changing anything.
+4. Replaces a viewer server still running an older version with the new one. Viewer tabs that were open reload by themselves.
+5. Shows what changed this time, from `CHANGELOG.md`.
+
+New skills and hooks take effect from the next session. When the update finishes, open a new session.
+
+### Reading version numbers
+
+SiloRoot is still before 1.0, so its numbers work like this.
+
+| The part that goes up | Meaning |
+| --- | --- |
+| Minor version (`0.x.0`) | A version that changes the workspace layout, so documents have to be moved |
+| Patch version (`0.x.y`) | Every other version. New features, screen redesigns, bug fixes |
+
+If the minor version went up, also see [Moving to a new workspace layout](#moving-to-a-new-workspace-layout).
+
+## Turning on auto-update
+
+The SiloRoot marketplace is one you added yourself, so Claude Code's auto-update is off for it by default. While it is off, Claude Code never fetches the marketplace list again, so it doesn't know a new version is out.
+
+To turn it on, add this entry to your user settings file (`~/.claude/settings.json`).
 
 ```json
 {
@@ -12,16 +39,87 @@ The SiloRoot marketplace is one you add yourself, so Claude Code's auto-update i
 }
 ```
 
-In a shell without the `claude` command (a PC with only the desktop app), `/siloroot:update` cannot upgrade the plugin. It shows the installed version and the version in the last fetched marketplace copy, then refreshes the workspace. To upgrade, run `claude plugin marketplace update siloroot` and `claude plugin update siloroot@siloroot --scope <scope>` in a terminal that has `claude`, or turn on auto-update as above.
+You don't have to edit it yourself. When `/siloroot:update` sees that auto-update is off, it tells you and adds this entry if you allow it.
 
-At session start a hook says so once if the layout is behind (`/siloroot:migrate`) or there is something to refresh (`/siloroot:update`). If only the version number differs and nothing needs refreshing, it just records the new number without a notice. It is not added to every message.
+With it on, Claude Code upgrades the marketplace and the plugin in the background in later sessions. The upgraded plugin is used from the next session. Run `/siloroot:update` then to bring the workspace up to date.
 
-- The workspace records its layout number (`schema`) and the plugin version it was last brought up to (`plugin`) in `.siloroot/config.json`.
-- When a version changes the layout, `/siloroot:migrate` moves things, one layout step at a time (after one step, the update previews the next). There are three:
-  - Layout 1 (the old style, documents at the project root) to layout 2 (documents wrapped in `.siloroot/`).
-  - Layout 2 to layout 3 (0.7.0). Project documents are split into `shared/` and `private/`, and study notes, your profile, writing rules and writing-rule and profile candidates move to the home. If you have no home yet, it is created where you choose. The update shows where each document will go and asks you to approve the list once. Ideas cannot be sorted by rule, so they default to `shared/ideas/`; move personal ones to `home:ideas/`, and their decision documents and images follow them. Paths inside the moved documents are rewritten to the new places (`home:…` and `<name>:…` across workspaces). If the home already has `profile.md`, `writing-guide.md` or `study/README.md`, table rows are merged instead of overwritten, and a study note with the same name as one in the home is asked about. Nothing is committed: you choose what in `shared/` to commit. The update then brings the home up to date with the same script.
-  - Layout 3 to layout 4 (0.8.0). The work log (`changelog.md`) is split at each date heading into `private/worklog/YYYY-MM-DD.md`, and the open questions move to `private/open-questions.md`. Documents in the old `shared/roadmap/` are per-feature implementation plans, so they move to `shared/plans/`; a one-page roadmap (`shared/roadmap.md`), a system overview (`shared/architecture.md`) and a README in every place folder are created. Decision, design and plan documents inside the ideas folder move to their own places after you approve the list once. Issue statuses `원인 찾음` become `열림` and `안 함` becomes `안 고침`. Paths that pointed at moved documents are rewritten, including in the home and in registered projects. The home turns `log/` into `worklog/` and `open-questions.md`.
-- The session-start notice in a layout 3 or later project also says when the home is behind.
-- The changes are shown first, and anything that needs a person's choice (content outside the block in the team `CLAUDE.md`, the top-level `.gitignore`, documents already committed to git, and so on) is asked one by one. Defaults are never picked without an answer.
-- You can stay on the current layout instead. You then get only the managed-block refresh, and the notice for that layout stops (`hold` in `config.json`).
-- Before changing anything it makes a backup in `.siloroot/state/backups/`. Say "되돌려 줘" (roll it back) to restore, newest backup first (`/siloroot:migrate`, which also rolls back refreshes made by `/siloroot:update`). If you edited files after the update, it stops and asks. Backups that changed the layout are never removed automatically; refresh-only backups keep the latest 5.
+## When there is no `claude` command
+
+On a PC with only the desktop app installed, the shell has no `claude` command. In that case `/siloroot:update` can't upgrade the plugin. It only shows the installed version and the version in the last fetched list, and brings the workspace up to date.
+
+There are two ways to upgrade the plugin.
+
+- Turn on auto-update (the section above).
+- Upgrade it yourself in a terminal that has the `claude` command.
+
+```powershell
+claude plugin marketplace update siloroot
+claude plugin update siloroot@siloroot --scope <scope>
+```
+
+`<scope>` is the scope you chose when you installed. If you followed Getting started, it is `project`.
+
+## The notice when a session opens
+
+If the workspace is behind the installed plugin, a hook tells you once when a session opens. It isn't added to every message.
+
+- If there is something to bring up to date, it suggests `/siloroot:update`.
+- If the workspace layout is behind, it suggests `/siloroot:migrate`.
+- If only the version number differs and there is nothing to bring up to date, it says nothing and just records the new number.
+
+In a layout 3 or later project, it also tells you when the home is behind.
+
+The workspace records its own layout number (`schema`) and the plugin version it was last brought up to (`plugin`) in `.siloroot/config.json`. The notice is decided from these two values.
+
+## Moving to a new workspace layout
+
+Now and then a version comes out that changes how the workspace's folders are laid out. This is called a layout change, and moving documents from the old layout to the new one is called a migration. `/siloroot:migrate` does migrations.
+
+### How it goes
+
+- It goes up one step at a time. After one step, it previews the next step again.
+- It shows what will change first.
+- Anything a person has to choose (content outside the block in the team `CLAUDE.md`, the top-level `.gitignore`, documents committed to git, and so on) is asked one by one. It never picks a default without an answer.
+- It doesn't commit. You choose what in `shared/` to push.
+
+### Staying without moving
+
+You can stay on the current layout. You then get only the rules block refresh, and the notice for that layout doesn't come back. It is recorded as `hold` in `config.json`.
+
+### List of migrations
+
+There are three migrations so far.
+
+#### Layout 1 → 2
+
+Moves from the old style, which kept documents at the top of the project, to wrapping them in a `.siloroot/` folder.
+
+#### Layout 2 → 3 (0.7.0)
+
+Splits project documents into `shared/` and `private/`, and creates the home.
+
+- Study notes, the profile, writing rules, and writing-rule and profile candidates move to the home. If there is no home, it is created where you choose.
+- It shows where each document will go and asks you to approve the list once.
+- Ideas can't be sorted by rule, so they default to `shared/ideas/`. If you change a personal idea to `home:ideas/`, its decision documents and images follow it.
+- Paths inside the moved documents are changed to the new places. Across workspaces they are written `home:…` and `<name>:…`.
+- If the home already has `profile.md`, `writing-guide.md` or `study/README.md`, they are not overwritten; their table rows are merged. If the home has a study note with the same name, it asks.
+- Then it brings the home up to date with the same script.
+
+#### Layout 3 → 4 (0.8.0)
+
+Splits the record and planning documents into their own places.
+
+- The work record (`changelog.md`) is split by date into `private/worklog/YYYY-MM-DD.md`, and the open questions move to `private/open-questions.md`.
+- Documents in the old `shared/roadmap/` are per-feature implementation plans, so they move to `shared/plans/`. Then a one-page roadmap (`shared/roadmap.md`), a system overview (`shared/architecture.md`) and a README for each place are created.
+- Decision, design and plan documents inside the ideas folder move to their own places. That list is approved once.
+- The issue status `원인 찾음` (cause found) becomes `열림` (open), and `안 함` (won't do) becomes `안 고침` (won't fix).
+- Paths that pointed to the moved documents are fixed, including in the home and in other registered projects' documents.
+- In the home, `log/` becomes `worklog/` and `open-questions.md`.
+
+## Backups and rolling back
+
+The refresh in `/siloroot:update` and the move in `/siloroot:migrate` leave a backup in `.siloroot/state/backups/` before changing anything.
+
+To roll back, say "되돌려 줘" (roll it back). `/siloroot:migrate` rolls back starting from the newest backup. If you edited files yourself after the update, it stops and asks.
+
+Backups from layout changes are never removed automatically. Refresh-only backups keep only the latest 5.

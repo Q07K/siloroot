@@ -1,66 +1,85 @@
 # Where documents go
 
-A SiloRoot workspace has a set place for each kind of document. When something new comes up, Claude looks at what kind it is and writes it in the matching place.
+A SiloRoot workspace has a set folder for each kind of document. These folders are called "places".
 
-## Two kinds of workspace
+Having set places helps in two ways. When something new comes up, Claude doesn't have to work out where to write it, and when it looks something up later, it knows where to look. You only need to know that decisions are in the decisions folder and issues are in the issues folder.
 
-| Workspace | Where | What's in it |
-| --- | --- | --- |
-| Project | `.siloroot/` in the project folder | That project's roadmap, decisions, issues and work log |
-| Home | One per person. Default `<user folder>/siloroot-home` | Study notes, personal ideas, your profile and writing rules across projects |
+## Where each kind of talk goes
 
-A project is split again in two.
+Start with where things end up when something happens in a conversation. When something new comes up, Claude first works out what kind it is, then creates a document in that kind's place.
 
-- `shared/`: the area you can share with the team. It shows in `git status`, and you choose what to commit. Claude does not commit without asking
-- `private/`: only for you. It is in this PC's git exclude list and is never committed
-
-Shared documents don't point to `private/` or home documents that teammates can't see. The viewer's property check warns about it.
-
-## What happens in a conversation and where it goes
-
-| When this happens | Document |
+| When this happens in a conversation | Where it goes |
 | --- | --- |
-| You decided something | One decision record per decision (`shared/decisions/`). Small decisions go in the "decided" table of that idea or design |
-| Something broke or was slow and the cause was found | One issue (`shared/issues/`) |
-| You measured or experimented | The evidence in the decision record that used the numbers. Concepts go to a home study note |
-| Something you want to build came up | One idea (`shared/ideas/`) |
-| You decided to build it | A roadmap column (now, next, later). If "now", a requirement document (`shared/requirements/`) |
-| The topic changed | A new discussion record (`private/discussions/`) |
-| You defined a term | The glossary (`shared/conventions/glossary.md`) |
-| You asked about a concept ("What is X?") | A study note in your home (`study/`) |
+| You decided something | Decision record |
+| Something broke or was slow and the cause was found | Issue |
+| Something you want to build came up | Idea |
+| You decided to build it | Roadmap, requirement |
+| You asked about a concept | Study note in your home |
+| You defined what a term means | Glossary |
+| The topic changed | New discussion record |
+
+A few of these need more detail.
+
+- **Decisions**: one document per decision. A small decision inside an idea or a design goes as one row in that document's "정한 것" (decided) table.
+- **Measurements and experiments**: no separate document. They go in the evidence of the decision record that was decided using those numbers.
+- **Decided to build**: it goes into one of the roadmap's "지금" (now), "다음" (next) or "나중" (later) columns. If it is "지금", a requirement document is created too.
+- **Concept questions**: a "What is X?" that comes up in the middle of project work is study too. It goes to a study note in your home.
 
 ## Places in a project
 
-| Place | Path | What's in it |
+These are the places in a project workspace (`.siloroot/`). What you can share with the team is in `shared/`, and what only you see is in `private/`.
+
+### shared: documents you can share with the team
+
+| Place | Path | What goes in |
 | --- | --- | --- |
-| Roadmap | `shared/roadmap.md` | One page of what you decided to build: now, next, later |
-| System overview | `shared/architecture.md` | One page of the current structure: parts, flows, what to check together when changing |
-| Requirements | `shared/requirements/` | One per feature: problem, goals, the path so far, results |
-| Product ideas | `shared/ideas/` | Things to build in this project. One file per idea |
-| Decisions | `shared/decisions/` | One file per decision, with whether it is reflected yet |
+| Roadmap | `shared/roadmap.md` | One page of what you decided to build, split into now, next and later |
+| System overview | `shared/architecture.md` | One page describing the current structure |
+| Requirements | `shared/requirements/` | One document per feature. Problem, goals, results |
+| Ideas | `shared/ideas/` | Things to build in this project |
+| Decisions | `shared/decisions/` | One document per decision. Also records whether it is reflected in the code |
 | Design | `shared/design/` | How to build a feature |
-| Implementation plans | `shared/plans/` | The steps for one feature |
-| Issues | `shared/issues/` | Problems hit, cause and fix. One file per issue |
-| Conventions, glossary | `shared/conventions/` | The team's agreements and policies, and what words mean. A hook puts their text into Claude's context at session start |
-| Work log | `private/worklog/` | One line per finished request from Claude. One document a day |
-| Open questions | `private/open-questions.md` | Things that need your confirmation. One page |
-| Sources | `private/sources/` | Material you received, meeting notes and other originals other documents rely on |
-| Notes, discussions | `private/notes/`, `private/discussions/` | Personal notes and records of discussions with Claude |
+| Implementation plans | `shared/plans/` | The steps to build one feature |
+| Issues | `shared/issues/` | Problems you hit, their cause and fix |
+| Conventions | `shared/conventions/` | Agreements the team follows. The glossary, `glossary.md`, is here too |
+
+Conventions are a special place. When a session opens, a hook puts the text of the documents in this folder into Claude's context, so Claude keeps the agreements without reading them separately.
+
+### private: documents only you see
+
+| Place | Path | What goes in |
+| --- | --- | --- |
+| Work log | `private/worklog/` | One line Claude writes each time it finishes a request. One document a day |
+| Open questions | `private/open-questions.md` | Things you need to confirm or decide |
+| Sources | `private/sources/` | Originals that other documents rely on, such as material you received and meeting notes |
+| Notes | `private/notes/` | Personal notes |
+| Discussions | `private/discussions/` | Records of exchanging opinions with Claude |
 | Viewer comments | `private/feedback/` | Comments left in the viewer |
 
 ## Places in your home
 
-| Place | Path | What's in it |
+The home is a folder outside the project, one per person. Things collect here whichever project they came from.
+
+| Place | Path | What goes in |
 | --- | --- | --- |
 | Study notes | `study/` | Concepts learned through Q&A, with an understanding level |
 | Personal ideas | `ideas/` | Ideas you called personal |
-| Candidates | `feedback/` | Writing-rule candidates and profile candidates |
-| Profile | `profile.md` | Work habits and preferences you approved. Goes into every project's sessions |
-| Writing rules | `writing-guide.md` | Writing rules you approved |
+| Profile | `profile.md` | Work habits and preferences you approved. Goes into the sessions of every project |
+| Writing rules | `writing-guide.md` | Rules for phrasing that you approved |
+| Candidates | `feedback/` | Profile candidates and writing-rule candidates not yet approved |
+
+## Linking documents
+
+Documents connect by pointing to each other. The viewer draws these connections as lines in the graph.
+
+- Write another document's path in backticks in the body, and it becomes a link. For example: `shared/decisions/sqlite-local-store.md`
+- You can also put the path in the `related` property at the top of the document.
+- Home documents get a name in front, like `home:study/crdt.md`, and another project's documents like `<project name>:shared/issues/x.md`.
+
+`shared/` documents, which you share with the team, don't point to `private/` or home documents, because your teammates can't see those. If one does, the viewer's property check warns about it.
 
 ## What a document looks like
 
-- Every document starts with properties (`type`, `status`). The values are in the workspace's `metadata-guide.md`
-- Each place has a `README.md` that says what goes in and what doesn't, file names, statuses and a template
-- Documents point to each other with backticked paths (`shared/decisions/x.md`) or the `related` property. The viewer draws these as links
-- Home documents are written `home:study/x.md`, and another project's documents `<name>:shared/issues/x.md`
+Every document has properties at the top. At minimum it has a kind (`type`) and a status (`status`). The values you can use are in the workspace's `metadata-guide.md`.
+
+Each place folder has a `README.md`. It says what goes in that place and what doesn't, how to name files, and which template to write with. Claude follows that template when it creates a document.

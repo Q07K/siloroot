@@ -4,11 +4,30 @@ import { defineConfig } from 'vitepress';
 // GitHub Pages 주소가 https://q07k.github.io/siloroot/ 라서 base는 /siloroot/.
 const REPO = 'https://github.com/Q07K/siloroot';
 
+// 제목 id. VitePress 기본은 NFKD로 풀어 한글이 자모로 쪼개진 id를 만들어서,
+// 본문에서 `[...](faq.md#홈-경로에...)`처럼 건 링크가 그 제목으로 가지 못한다.
+// 기본과 같게 만들되 끝에 한글을 다시 모은다(NFC).
+const rControl = /[\u0000-\u001f]/g;
+const rSpecial = /[\s~`!@#$%^&*()\-_+=[\]{}|\\;:"'“”‘’<>,.?/]+/g;
+const rCombining = /[̀-ͯ]/g;
+const slugify = (str) =>
+  str
+    .normalize('NFKD')
+    .replace(rCombining, '')
+    .normalize('NFC')
+    .replace(rControl, '')
+    .replace(rSpecial, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/^(\d)/, '_$1')
+    .toLowerCase();
+
 const sidebarKo = [
   {
     text: '가이드',
     items: [
       { text: '처음 써 보기', link: '/guide/getting-started' },
+      { text: 'SiloRoot가 일하는 방식', link: '/guide/how-it-works' },
       { text: '하루 써 보기', link: '/guide/a-day' },
       { text: '문서 자리', link: '/guide/doc-places' },
       { text: '자주 묻는 것', link: '/guide/faq' },
@@ -31,6 +50,7 @@ const sidebarEn = [
     text: 'Guide',
     items: [
       { text: 'Getting started', link: '/en/guide/getting-started' },
+      { text: 'How SiloRoot works', link: '/en/guide/how-it-works' },
       { text: 'A day with SiloRoot', link: '/en/guide/a-day' },
       { text: 'Where documents go', link: '/en/guide/doc-places' },
       { text: 'FAQ', link: '/en/guide/faq' },
@@ -54,6 +74,11 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: false,
   head: [['link', { rel: 'icon', type: 'image/png', href: '/siloroot/icon.png' }]],
+  markdown: {
+    anchor: { slugify },
+    headers: { slugify },
+    toc: { slugify },
+  },
   themeConfig: {
     logo: '/icon.png',
     socialLinks: [{ icon: 'github', link: REPO }],

@@ -97,6 +97,7 @@ Codex에서도 쓸 수 있다. 설치와 훅 신뢰는 [Codex에서 쓰기](docs
 | 문서 | 내용 |
 | --- | --- |
 | [처음 써 보기](docs/guide/getting-started.md) | 설치, init이 묻는 것, 첫 세션 |
+| [SiloRoot가 일하는 방식](docs/guide/how-it-works.md) | 작업 공간과 홈, 규칙과 훅, 뷰어, 스킬 |
 | [하루 써 보기](docs/guide/a-day.md) | 어떤 말을 하면 어떤 문서가 생기는지, 훅이 하는 일과 규칙이 시키는 일 |
 | [문서 자리](docs/guide/doc-places.md) | 프로젝트와 홈의 자리, 대화에서 생기는 일마다 갈 문서 |
 | [자주 묻는 것](docs/guide/faq.md) | 토큰, 다른 도구, 팀과 쓰기, 개인 문서, 업데이트 |
