@@ -177,6 +177,38 @@ test('설치된 플러그인처럼 돌면 --versions가 설치 버전과 최신 
   assert.equal(v.id, 'siloroot@siloroot'); assert.equal(v.scope, 'project'); assert.equal(v.market, 'siloroot');
 });
 
+test('--versions는 claude 명령 결과에 없는 자동 업데이트, 받은 때, source를 Claude Code 파일에서 채운다', async () => {
+  const root = await v4Project();
+  const conf = tmp();
+  const loc = tmp();
+  write(loc, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'siloroot', plugins: [{ name: 'siloroot', source: './' }] }));
+  write(loc, '.claude-plugin/plugin.json', JSON.stringify({ name: 'siloroot', version: '0.8.18' }));
+  const st = loadConfig(root).stateDir;
+  fs.mkdirSync(st, { recursive: true });
+  fs.writeFileSync(path.join(st, 'plugin-list.json'), JSON.stringify([{ id: 'siloroot@siloroot', version: '0.8.18', scope: 'project', projectPath: root, installPath: '/x/0.8.18' }]));
+  // claude plugin marketplace list --json의 실제 모양: source는 글자, repo나 url이 따로 있고 autoUpdate, lastUpdated는 없다
+  fs.writeFileSync(path.join(st, 'plugin-markets.json'), JSON.stringify([
+    { name: 'other', source: 'git', url: 'https://example.com/other.git', installLocation: tmp() },
+    { name: 'siloroot', source: 'github', repo: 'o/r', installLocation: loc },
+  ]));
+  const run = () => JSON.parse(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'update.mjs'), root, '--versions'], { encoding: 'utf8', env: { ...process.env, SILOROOT_DEV_COPY: '0', CLAUDE_CONFIG_DIR: conf } }));
+  // Claude Code 파일이 없으면 자동 업데이트와 받은 때는 모르고, source는 claude 명령 결과로 묶는다
+  const a = run();
+  assert.equal(a.source, 'cli');
+  assert.equal(a.autoUpdate, null); assert.equal(a.marketUpdated, null);
+  assert.deepEqual(a.marketSource, { source: 'github', repo: 'o/r' });
+  // 자동 업데이트를 켜 둔 마켓플레이스
+  write(conf, 'plugins/known_marketplaces.json', JSON.stringify({
+    other: { source: { source: 'git', url: 'https://example.com/other.git' }, installLocation: '/o', autoUpdate: false },
+    siloroot: { source: { source: 'github', repo: 'o/r' }, installLocation: loc, lastUpdated: '2026-12-01T04:58:30.926Z', autoUpdate: true },
+  }));
+  const b = run();
+  assert.equal(b.autoUpdate, true);
+  assert.equal(b.marketUpdated, '2026-12-01T04:58:30.926Z');
+  assert.deepEqual(b.marketSource, { source: 'github', repo: 'o/r' });
+  assert.equal(b.latest, '0.8.18'); assert.equal(b.newer, false);
+});
+
 test('installsFromFile, marketsFromFile은 Claude Code 파일을 claude 명령 결과 모양으로 바꾼다', () => {
   const installs = installsFromFile({ version: 2, plugins: {
     'siloroot@siloroot': [{ scope: 'user', installPath: '/x/0.8.6', version: '0.8.6' }, null],

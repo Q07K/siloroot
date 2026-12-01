@@ -247,6 +247,24 @@ export function installsFromFile(data) {
 export function marketsFromFile(data) {
   return Object.entries(data && typeof data === 'object' ? data : {}).filter(([, m]) => m && typeof m === 'object').map(([name, m]) => ({ ...m, name }));
 }
+// claude plugin marketplace list --json에는 autoUpdate, lastUpdated가 없고 source가 글자다({ source: 'github', repo }).
+// 같은 이름의 known_marketplaces.json 항목으로 빈 값을 채우고, source는 설정에 적는 객체 모양으로 묶는다.
+export function withKnownMarkets(markets, known) {
+  const byName = new Map(marketsFromFile(known).map((k) => [k.name, k]));
+  return (Array.isArray(markets) ? markets : []).map((m) => {
+    if (!m || typeof m !== 'object') return m;
+    const k = byName.get(m.name) || {};
+    const own = typeof m.source === 'string'
+      ? Object.fromEntries([['source', m.source], ...['repo', 'url', 'path', 'ref'].filter((f) => typeof m[f] === 'string').map((f) => [f, m[f]])])
+      : (m.source && typeof m.source === 'object' ? m.source : null);
+    return {
+      ...m,
+      lastUpdated: m.lastUpdated || k.lastUpdated,
+      autoUpdate: typeof m.autoUpdate === 'boolean' ? m.autoUpdate : k.autoUpdate,
+      source: (k.source && typeof k.source === 'object' ? k.source : null) || own,
+    };
+  });
+}
 
 // fromFiles: claude 명령 결과(state/의 plugin-list.json, plugin-markets.json) 대신 Claude Code의 파일을 읽는다.
 // 이때 latest는 마켓플레이스 사본을 마지막으로 받은 때(marketUpdated)의 버전이다. 그 뒤 나온 버전은 모른다
@@ -266,6 +284,7 @@ export function versionsOf(rootArg, { fromFiles = false } = {}) {
     markets = marketsFromFile(readAbs(path.join(dir, 'known_marketplaces.json')));
   } else {
     list = read('plugin-list.json'); markets = read('plugin-markets.json');
+    if (markets) markets = withKnownMarkets(markets, readAbs(path.join(claudePluginsDir(), 'known_marketplaces.json')));
     if (!list) return { error: 'no-plugin-list', detail: 'claude plugin list --json 결과를 ' + path.join(cfg.stateDir, 'plugin-list.json') + '에 먼저 저장하세요.' };
   }
   const inst = pickInstall(list, root);
