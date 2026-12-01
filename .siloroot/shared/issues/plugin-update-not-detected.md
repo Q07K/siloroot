@@ -29,7 +29,7 @@ related: [shared/ideas/update-migration.md, shared/design/update-split-design.md
 
 ## 해결
 
-일부 고침(2026-11-30, 사용자가 "파일 읽기 + 안내"를 고름). 브랜치 `fix/update-without-cli`.
+일부 고침(2026-11-30, 사용자가 "파일 읽기 + 안내"를 고름). PR #58로 머지, 0.8.14로 내보냄.
 
 - `/siloroot:update`가 `claude` 명령이 없으면 `--versions --from-files`로 Claude Code 파일(`installed_plugins.json`, `known_marketplaces.json`)을 읽음(`scripts/update.mjs` `versionsOf`)
   - 받아 둔 목록이 언제 것인지(`marketUpdated`) 보이고 "최신"이라고 말하지 않음

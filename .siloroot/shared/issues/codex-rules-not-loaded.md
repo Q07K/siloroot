@@ -1,6 +1,6 @@
 ---
 type: issue
-status: 열림
+status: 해결
 created: 2026-11-29
 related: [shared/requirements/codex-support.md, shared/issues/codex-support-missing.md]
 ---
@@ -40,7 +40,7 @@ related: [shared/requirements/codex-support.md, shared/issues/codex-support-miss
 
 ## 해결
 
-- 2026-11-29 사용자가 A+B를 고름. 작업 브랜치 `fix/codex-rules`에서 고침
+- 2026-11-29 사용자가 A+B를 고름. `0.8.12`로 `main`에 합침. [PR #54](https://github.com/Q07K/siloroot/pull/54)
 - A: Codex 세션 시작 훅에 규칙 훅(`scripts/rules.mjs`, `lib/rules.mjs`)을 더함
   - 문서 뿌리의 `CLAUDE.md` 본문을 넣음. 속성과 관리 표시는 떼고, 한 줄짜리 `@경로`는 그 파일 본문으로 펼침(사용자 정보)
   - `additionalContextLimit` 12000. 이 저장소 기준 약 7천 자
