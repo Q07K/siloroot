@@ -92,8 +92,14 @@ Codex에서도 쓸 수 있다. 설치와 훅 신뢰는 [Codex에서 쓰기](docs
 
 ## 더 읽기
 
+사용자 가이드 사이트: <https://q07k.github.io/siloroot/>. 같은 글이 이 저장소의 `docs/`에 마크다운으로 있다.
+
 | 문서 | 내용 |
 | --- | --- |
+| [처음 써 보기](docs/guide/getting-started.md) | 설치, init이 묻는 것, 첫 세션 |
+| [하루 써 보기](docs/guide/a-day.md) | 어떤 말을 하면 어떤 문서가 생기는지, 훅이 하는 일과 규칙이 시키는 일 |
+| [문서 자리](docs/guide/doc-places.md) | 프로젝트와 홈의 자리, 대화에서 생기는 일마다 갈 문서 |
+| [자주 묻는 것](docs/guide/faq.md) | 토큰, 다른 도구, 팀과 쓰기, 개인 문서, 업데이트 |
 | [만들어지는 폴더](docs/reference/workspace.md) | 프로젝트와 홈의 폴더, 기존 문서 가져오기, 팀 저장소에서 혼자 써 보기와 팀에 들이기 |
 | [업데이트](docs/reference/update.md) | 업데이트 흐름, 자동 업데이트, 마이그레이션과 되돌리기 |
 | [뷰어](docs/reference/viewer.md) | 화면, 연결 그래프, 흔적, 문서 뷰, 훅이 하는 일 |
@@ -117,7 +123,7 @@ claude --plugin-dir <내려받은 경로>
 
 개인 정보 검사 테스트는 git에 올리지 않는 `test/banned-words.local.txt`(한 줄에 낱말 하나)에서 금지어를 읽는다. 파일이 없으면 금지어 없이 지나간다.
 
-README와 `docs/`의 문서는 영어(`README.md`, `docs/<이름>.md`)와 한국어(`README.ko.md`, `docs/<이름>.ko.md`) 두 벌이다. 한쪽을 고치면 다른 쪽도 같이 고친다.
+README와 사용자 가이드(`docs/`, VitePress)는 영어(`README.md`, `docs/en/…`)와 한국어(`README.ko.md`, `docs/…`) 두 벌이다. 한쪽을 고치면 다른 쪽도 같이 고친다. 가이드는 `docs/`에서 `npm install` 뒤 `npm run dev`로 띄워 보고, `main`에 올라가면 GitHub Actions가 GitHub Pages에 낸다.
 
 ## 라이선스
 

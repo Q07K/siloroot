@@ -92,8 +92,14 @@ When a new version is out, run `/siloroot:update`. It asks before upgrading the 
 
 ## More
 
+User guide site: <https://q07k.github.io/siloroot/en/>. The same text is in this repository's `docs/` as Markdown.
+
 | Document | What's in it |
 | --- | --- |
+| [Getting started](docs/en/guide/getting-started.md) | Installing, what init asks, the first session |
+| [A day with SiloRoot](docs/en/guide/a-day.md) | Which documents appear for what you say, what hooks do and what the rules direct |
+| [Where documents go](docs/en/guide/doc-places.md) | Places in a project and in your home, and where each event in a conversation goes |
+| [FAQ](docs/en/guide/faq.md) | Tokens, other tools, working with a team, personal documents, updates |
 | [Created files](docs/en/reference/workspace.md) | Project and home folders, bringing in existing documents, trying it alone in a team repository and bringing it to the team |
 | [Updating](docs/en/reference/update.md) | The update flow, auto-update, migrations and rollback |
 | [Viewer](docs/en/reference/viewer.md) | Screens, the connection graph, the trail, the document view, what the hooks do |
@@ -117,7 +123,7 @@ This applies only to that session. While you do this, turn off the installed Sil
 
 The privacy test reads banned words from `test/banned-words.local.txt` (one word per line), which is not committed. Without that file the test runs with no banned words.
 
-The README and the documents in `docs/` exist in English (`README.md`, `docs/<name>.md`) and Korean (`README.ko.md`, `docs/<name>.ko.md`). When you change one, change the other too.
+The README and the user guide (`docs/`, VitePress) exist in English (`README.md`, `docs/en/…`) and Korean (`README.ko.md`, `docs/…`). When you change one, change the other too. To preview the guide, run `npm install` and then `npm run dev` in `docs/`; GitHub Actions publishes it to GitHub Pages when it lands on `main`.
 
 ## License
 
