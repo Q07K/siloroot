@@ -25,7 +25,7 @@ related: [shared/requirements/docs-site.md, shared/requirements/newcomer-readme.
 | 새 점과 새 선을 다음 메시지까지 남기기 | `shared/requirements/persistent-new-marks.md` | 0.8.11로 내보냄(PR #52). 받은 뒤 실제 세션 확인과 AI가 정한 기본값 확인이 남음 |
 | 기존 문서를 SiloRoot로 가져오기(혼자 쓰기와 복사, init 안에서) | `shared/requirements/existing-docs-import.md` | 1단계(혼자 써 보기: 혼자 쓰기, 복사해 오기) main에 머지(PR #59), 0.8.15로 내보냄. 2단계(팀에 들이기: 옮기고 안내, 링크 고침, 혼자 쓰기 풂) main에 머지(PR #61), 0.8.16으로 내보냄. 받은 뒤 실제 세션 확인이 남음 |
 | 처음 보는 사람을 위한 README(맨 위 소개, 데모 그림, 참고 설명은 `docs/`로) | `shared/requirements/newcomer-readme.md` | main에 머지(PR #67, 문서 #68), 0.8.18로 내보냄(PR #69). 첫 줄 포지션과 GitHub 화면 확인이 남음 |
-| 사용자 가이드 사이트(GitHub Pages, VitePress, 한국어·영어) | `shared/requirements/docs-site.md` | main에 머지(PR #73), Pages 배포 확인. 내보내기 전(사이트는 main에서 바로 나감). 첫 화면 문구가 남음 |
+| 사용자 가이드 사이트(GitHub Pages, VitePress, 한국어·영어) | `shared/requirements/docs-site.md` | main에 머지(PR #73), Pages 배포 확인. 읽기 어렵다는 말에 합니다체로 다시 씀(PR #77 머지, 배포 확인). 첫 화면 문구가 남음 |
 
 ## 다음
 
