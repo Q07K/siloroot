@@ -97,6 +97,7 @@ User guide site: <https://q07k.github.io/siloroot/en/>. The same text is in this
 | Document | What's in it |
 | --- | --- |
 | [Getting started](docs/en/guide/getting-started.md) | Installing, what init asks, the first session |
+| [How SiloRoot works](docs/en/guide/how-it-works.md) | The workspace and home, rules and hooks, the viewer, skills |
 | [A day with SiloRoot](docs/en/guide/a-day.md) | Which documents appear for what you say, what hooks do and what the rules direct |
 | [Where documents go](docs/en/guide/doc-places.md) | Places in a project and in your home, and where each event in a conversation goes |
 | [FAQ](docs/en/guide/faq.md) | Tokens, other tools, working with a team, personal documents, updates |

@@ -1,64 +1,118 @@
 # Created files
 
-SiloRoot keeps two kinds of workspace (layout 4, from 0.8.0):
+This page goes through the files and folders `/siloroot:init` creates, one by one. The current workspace layout is "layout 4", and it has been this layout since 0.8.0.
 
-- **Project**: inside each project's `.siloroot/` folder. A shared area (`shared/`) holds what the team can see; a private area (`private/`) holds what only you see.
-- **Home**: one per person, by default `<user folder>/siloroot-home`. It holds what spans projects: study notes, personal ideas, your profile and writing rules. The first `/siloroot:init` in a project asks where to put it and creates it.
+SiloRoot has two kinds of workspace.
 
-The home location and the list of projects are kept in `~/.siloroot/user.json`. The team's shared `CLAUDE.md` and `.gitignore` are left alone.
+- **Project**: one per project, in `.siloroot/` inside the project folder.
+- **Home**: one folder per person. The default location is `<user folder>/siloroot-home`. The first time you run init, it asks where to put it and creates it.
 
-## Project
+Where your home is and the list of registered projects are written in `~/.siloroot/user.json`.
 
-| Path | Contents |
+## What appears in a project
+
+### Inside `.siloroot/`
+
+| Path | What it is |
 | --- | --- |
-| `.siloroot/CLAUDE.md` | A SiloRoot block (a table of places and rules). Everything outside the block is yours |
-| `.siloroot/metadata-guide.md` | Document property conventions for the project |
-| `.siloroot/shared/` | `roadmap.md` (what you decided to build: now, next, later), `architecture.md` (the current structure on one page), `requirements/` (one per feature), `ideas/` (product ideas), `decisions/` (decisions and where they are applied), `design/`, `plans/` (implementation plans), `issues/`, `conventions/` (including the glossary, `glossary.md`). Shows in `git status`; you decide what to commit |
-| `.siloroot/private/` | `worklog/` (a work log, one document per day), `open-questions.md` (things to confirm), `sources/`, `notes/`, `discussions/`, `feedback/` (viewer comments) |
-| `.siloroot/config.json`, `state/` | Settings (port, layout) and viewer output |
-| `CLAUDE.local.md` | Loads the SiloRoot rules with one line, `@.siloroot/CLAUDE.md`. If the file exists, only the marked block is appended |
-| `.ignore` | Lets Claude's search (ripgrep) find `.siloroot/` even though git ignores it (`!.siloroot/`). Viewer output stays out of search |
-| Git exclude list (`.git/info/exclude`) | Keeps `.siloroot/` except `shared/`, plus `.ignore` and `CLAUDE.local.md`, out of commits in this clone only. Written only in a git repository |
+| `CLAUDE.md` | The SiloRoot rules. It has the table of places and what Claude should do |
+| `metadata-guide.md` | The values used in the properties at the top of documents (`type`, `status` and so on) |
+| `shared/` | Documents you can share with the team |
+| `private/` | Documents only you see |
+| `config.json` | Settings such as the viewer port |
+| `state/` | Files the viewer creates, the trail, the usage log and backups |
 
-### Trying it alone in a team repository
+The only part of `CLAUDE.md` that SiloRoot manages is one block wrapped in markers. You can write anything you like outside the block, and updates don't touch it.
 
-To try SiloRoot before your team uses it, choose solo use when you run init (`--solo`). All of `.siloroot/`, including `shared/`, goes into this clone's git exclude list, so the team's files and `git status` stay as they were before init.
+The folders inside `shared/` and `private/` are laid out in [Where documents go](../guide/doc-places.md).
 
-### Bringing in existing documents
+### At the top of the project
 
-Init looks for Markdown files already in the project, even when they are scattered around rather than gathered in `docs/`. It skips repository files at the top such as `README` and `AGENTS.md`, dot folders, and files git ignores. If any are left, it asks whether to copy them into SiloRoot's places.
-
-- It guesses a place for each folder and file (decisions, design, requirements, plans, issues, ideas, conventions), shows them in a table, and copies them as you adjust. Files that look personal, such as meeting notes or drafts, are left where they are by default
-- The originals and the team's files are not touched. Each copy gets `type`, `status`, `created` and its original path as `origin`, and links between copied files point to their new places
-- Running init again asks only about files not yet copied or left. To undo, say "undo" with `/siloroot:migrate`
-
-### Bringing it to the team
-
-When solo use has gone well, say "bring it to the team" while running init. It shows a plan first and changes nothing until you agree.
-
-- The originals of copied files are removed, so the copies in `shared/` become the only version. Each folder that held moved files gets one notice (a new `README.md`, or a section at the top of an existing one) with a table from old name to new place. Files at the top of the repository get no notice, so the team's main README is not edited
-- Paths that pointed to the originals inside the repository are fixed: Markdown links, backtick paths, and full project paths in code and config. Bare file names and rule sentences such as "decisions live in docs/" are only listed for you
-- An original that changed after it was copied is left in place by default, because the copy does not have the team's edits
-- Solo use is turned off, so `shared/` shows up in `git status`. Commits are up to you. To only turn off solo use without moving anything, run init with `--team`
-- To undo, say "undo" with `/siloroot:migrate`. The originals, solo use and the git exclude list come back as they were
-
-## Home
-
-| Path | Contents |
+| Path | What it is |
 | --- | --- |
-| `CLAUDE.md`, `metadata-guide.md` | The home's rules block and property conventions |
-| `study/` | Study notes and the topic list (understanding levels). Concepts learned in any project go here; what happened in a project goes to that project's `shared/issues/` |
-| `ideas/` | Personal ideas (ones you called personal), with their decisions, designs and plans next to them |
-| `feedback/` | Writing-rule and user-profile candidates from every project, and comments on home documents |
-| `worklog/`, `open-questions.md` | A work log, one document per day; things to confirm |
-| `profile.md`, `ai-comment.md`, `writing-guide.md` | Approved work habits and preferences (every project's rules block imports this), the "나" (me) page comment, writing rules |
+| `CLAUDE.local.md` | Loads the SiloRoot rules with one line, `@.siloroot/CLAUDE.md`. If the file already exists, only the block is appended at the end |
+| `.ignore` | Lets Claude's search find `.siloroot/` even though git ignores it. Viewer output is kept out of search too |
 
-- Every place folder has a `README.md`: what goes in, what does not (and where it goes instead), file names, statuses and a template. The viewer graph draws places with no documents as faint circles.
-- Each kind of event in a conversation has a document to go to: a decision goes to a decision record, a problem to an issue, measurements to the decision they support, something you decided to build to the roadmap and a requirement, and a new topic to a new discussion. The rules are in the block's "흐름 나누기" (splitting the flow) section.
-- Paths inside documents (`related`, backtick paths) are relative to the workspace's document root (`.siloroot/` in a project). Home documents are written `home:study/a.md`, another project's documents `<name>:shared/issues/x.md`; names come from `user.json`.
-- Shared documents should not point at private or home documents your teammates cannot see. The viewer's property check warns about it.
-- Home access: the home is outside the project, so Claude Code may ask for permission each time it writes there. init offers to add the home folder to the project's `.claude/settings.local.json` (`permissions.additionalDirectories`); the default is to add it. Other settings in that file are kept.
-- `.git/info/exclude` is per clone, so run init again after cloning the project on another machine. A teammate who clones a repository with `shared/` gets the shared documents and init creates the rest.
-- Workspaces from earlier versions (layout 1 or 2, numbered folders such as the study-notes folder) keep working as they are. `/siloroot:update` moves them one step at a time: to layout 3 from 0.7.0, to layout 4 from 0.8.0 (see [Updating](update.md)).
+### Git exclude list
 
-The templates and skill text are currently in Korean only.
+In a git repository, a few lines are added to `.git/info/exclude`. This file does the same job as `.gitignore`, but it applies only to this repository on this PC and is never committed.
+
+It lists `.siloroot/` except `shared/`, plus `.ignore` and `CLAUDE.local.md`. That's why only `shared/` shows up in `git status`.
+
+The `.gitignore` and `CLAUDE.md` your team shares are not changed.
+
+## What appears in your home
+
+| Path | What it is |
+| --- | --- |
+| `CLAUDE.md`, `metadata-guide.md` | The home's rules and property conventions |
+| `study/` | Study notes and the topic list. Each note records an understanding level |
+| `ideas/` | Personal ideas, with the decisions, designs and plans for them |
+| `feedback/` | Writing-rule candidates, profile candidates and comments on home documents |
+| `worklog/`, `open-questions.md` | The work log of what you did in the home, and things to confirm |
+| `profile.md` | Work habits and preferences you approved. Every project's rules load this file |
+| `ai-comment.md` | Claude's comment shown on the viewer's "나" (me) screen |
+| `writing-guide.md` | Writing rules you approved |
+
+Study notes hold concepts. What happened in a project goes in that project's `shared/issues/` and is linked to the note.
+
+## Good to know
+
+- **Each place has a guide.** Each place folder has a `README.md` that tells you what goes in and what doesn't, file names, statuses and the template to write with. The viewer graph draws places that have no documents yet as faint circles.
+- **Paths are relative to the workspace.** Paths you write in documents (`related`, backtick paths) are relative to the top of that workspace, which is `.siloroot/` in a project. Home documents are written `home:study/a.md`, and another project's documents `<name>:shared/issues/x.md`. The names are in `user.json`.
+- **Shared documents don't point to personal documents.** Your teammates can't see `private/` or home documents. If a shared document points to one, the viewer's property check warns about it.
+- **You can grant write access to the home ahead of time.** The home is outside the project, so Claude Code may ask for permission every time it writes there. Init asks whether to add the home folder to the project's `.claude/settings.local.json` (`permissions.additionalDirectories`). The default is to add it, and the other settings in that file are kept.
+- **On another PC, run init once more.** `.git/info/exclude` is separate on each PC. A teammate who gets a repository with `shared/` gets the shared documents as they are, and init creates the rest.
+- **Older layouts keep working.** Workspaces created by older versions keep working as they are. You can move them to the new layout one step at a time with `/siloroot:migrate`. See [Updating](./update.md#moving-to-a-new-workspace-layout).
+- The templates and skill text are currently in Korean only.
+
+## Trying it alone in a team repository
+
+If you want to try SiloRoot alone before your team uses it, choose **solo** (혼자 쓰기) in init (`--solo`).
+
+All of `.siloroot/`, including `shared/`, then goes into this PC's git exclude list. The team's files and `git status` stay exactly as they were before init.
+
+In a project where you already ran init, running it again with `--solo` switches it to solo use.
+
+## Bringing in existing documents
+
+If the project already has Markdown documents, init asks whether to copy them into SiloRoot's places.
+
+### What it looks for
+
+It finds them even when they are scattered around rather than gathered in one folder such as `docs/`. It leaves these out:
+
+- Repository guide files at the top, such as `README` and `AGENTS.md`
+- Folders that start with a dot
+- Files git ignores
+
+### How it brings them in
+
+1. Claude guesses the place each folder and document should go (decisions, design, requirements, implementation plans, issues, ideas, conventions) and shows them in a table. Documents that look personal, such as meeting notes or drafts, are left where they are by default.
+2. Look at the table and say what to change, and it copies them as adjusted.
+3. Each copy gets the properties `type`, `status`, `created`, and `origin` with its original path. Links between documents brought in together are changed to point to the new places.
+
+The originals and the team's files are not touched.
+
+If you run init again, it asks only about documents not yet brought in or left. To undo what was brought in, say "되돌려 줘" (roll it back), which runs `/siloroot:migrate`.
+
+## Bringing it to the team
+
+When solo use has gone well, run init and say "bring it to the team" (팀에 들이자). Claude shows a plan first and changes nothing until you agree.
+
+### What changes
+
+- **The originals are removed.** The originals of the documents brought in are removed, and only the copies in `shared/` remain. The copies are now the originals.
+- **A notice is left where things moved from.** Each folder that held originals gets one notice with a table from the old name to the new place. It creates a new `README.md`, or adds a section at the top if one already exists. Documents that were at the top of the repository get no notice, so the team's main README is not edited.
+- **Paths are fixed.** Inside the repository, Markdown links, backtick paths, and paths written in code and config that pointed to the originals are changed to the new places. Text that only matches a file name, or rule sentences such as "decisions live in docs/", are not changed and are only shown to you as a list.
+- **Solo use is turned off.** `shared/` shows up in `git status`. You choose what to commit.
+
+A document whose original changed after it was brought in is left as it is by default, because the copy doesn't have the edits a teammate made to the original.
+
+### To only turn off solo use without moving anything
+
+Run init with `--team`. In this case both the copies and the originals remain, so if you commit, the team repository gets two copies of the same documents.
+
+### Rolling back
+
+Say "되돌려 줘" (roll it back), which runs `/siloroot:migrate`. The originals, the files that were changed, solo use and the git exclude list all go back to how they were.

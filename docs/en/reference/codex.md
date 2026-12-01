@@ -1,19 +1,48 @@
 # Use from Codex
 
-In an existing SiloRoot workspace, Codex follows the SiloRoot workspace rules too, and the connection graph can show document activity from Codex shell reads and `apply_patch` edits.
+If you already ran init to create a SiloRoot workspace, you can use it from Codex too. Codex also follows the SiloRoot rules, and the documents Codex read and edited show up in the viewer's trail.
+
+## Install
 
 ```powershell
 codex plugin marketplace add Q07K/siloroot
 codex plugin add siloroot@siloroot
 ```
 
-To test a local checkout, use its absolute path in place of the GitHub repository in the first command. Review and trust the SiloRoot hooks in **Settings → Hooks** in the Codex desktop app or with `/hooks` in the CLI. Open a new session in the workspace and select **Connections → Trail** in the running SiloRoot viewer. [Codex hooks documentation](https://developers.openai.com/codex/hooks#review-and-trust-hooks)
+To test a working copy of the repository, put the absolute path of that folder in place of `Q07K/siloroot` in the first line.
 
-If the viewer is stopped, run `node "<SiloRoot plugin folder>/viewer/serve.mjs" "<workspace folder>"`. A new message clears the current Codex session's trail.
+## Trust the hooks
 
-A Codex session in a layout 3 or later project also gets the project's conventions at session start, the same way as in Claude Code (see the hook notes in [Viewer](viewer.md)). Codex caps hook output at about 2,500 tokens, so above 3,000 characters it gets the list of convention documents instead of their text.
+Codex runs a plugin's hooks only after a person has reviewed and trusted them. Putting the SiloRoot rules in is also done by a hook, so you need this step.
 
-Codex does not read `CLAUDE.local.md`, so the SiloRoot workspace rules (`.siloroot/CLAUDE.md`, or `CLAUDE.md` in the home) reach it in two ways.
+- Codex desktop: **Settings → Hooks**
+- Codex CLI: `/hooks`
 
-- A session start hook adds the rules, plus the profile that their `@` line points to, to the context. This hook raises its output limit (`additionalContextLimit`) to 12,000 tokens. It runs only after you trust it.
-- `/siloroot:init` and `/siloroot:update` add a SiloRoot managed block to the Codex global instructions (`~/.codex/AGENTS.md`, following `CODEX_HOME`, or `AGENTS.override.md` if that file is in use). The block is a short note: in a SiloRoot folder, read the rules file first, and "write it up as a document" means a Markdown document. It covers the case where the hooks are not trusted. Text outside the block is left alone, and nothing is created when there is no Codex folder.
+For details, see the [Codex hooks documentation](https://developers.openai.com/codex/hooks#review-and-trust-hooks).
+
+After trusting them, open a new session in the workspace and look at **연결 → 흔적** (Connections → Trail) in the SiloRoot viewer to see the documents Codex went through.
+
+## How the rules get in
+
+Claude Code loads the SiloRoot rules through `CLAUDE.local.md`, but Codex doesn't read that file. So the rules get in two ways.
+
+1. **Session start hook**: it puts the rules text (`.siloroot/CLAUDE.md`, or `CLAUDE.md` in the home) and the profile that its `@` line points to into Codex's context. This hook raises its output limit (`additionalContextLimit`) to 12,000 tokens. It runs only once you trust it.
+2. **Codex global instructions**: `/siloroot:init` and `/siloroot:update` add a SiloRoot block to the Codex global instructions file. It is a short note: "In a SiloRoot folder, read the rules file first, and 'write it up as a document' means a Markdown document." It is a safety net for when you haven't trusted the hooks.
+
+The global instructions file is `~/.codex/AGENTS.md`. If `CODEX_HOME` is set, it follows that folder, and if `AGENTS.override.md` exists, the block goes in that file. Text outside the block is left alone, and if there is no Codex folder, it doesn't create one.
+
+## Conventions
+
+In a layout 3 or later project, a Codex session also gets the project conventions at start, the same way as Claude Code ([Viewer](./viewer.md#adding-conventions)).
+
+However, Codex limits hook output to about 2,500 tokens. So when the conventions are over 3,000 characters, it puts in the list of convention documents instead of their text.
+
+## Viewer and trail
+
+If the viewer is off, start it yourself.
+
+```powershell
+node "<SiloRoot plugin folder>/viewer/serve.mjs" "<workspace folder>"
+```
+
+Codex's shell reads and `apply_patch` edits are recorded in the trail. The trail clears when you send a new message in that Codex session.

@@ -2,44 +2,64 @@
 
 ## Does it use more tokens?
 
-Yes. The rules and conventions go into context every session, and Claude writes the work log and documents for each request. You can measure how much with the [usage log](../reference/metrics.md), which stays on this PC. It records time and tokens per step and the length of the rules loaded every turn.
+Yes. Every session puts the rules and conventions into Claude's context, and every request writes the work log and documents.
 
-## Can I use it with a local LLM or another chat app?
+You can measure how much more yourself. SiloRoot records on this PC the time and tokens for each step, and the length in characters of the rules loaded every turn. How to read it is in [Usage log](../reference/metrics.md).
 
-SiloRoot is a Claude Code plugin. It also works from Codex ([Use from Codex](../reference/codex.md)). In other tools the hooks and skills don't run.
+## Can I use it with tools other than Claude Code?
 
-The workspace documents are plain Markdown files, so you can open, read and edit them in any other editor or notes app.
+You can use it with Codex. See [Use from Codex](../reference/codex.md).
+
+In other tools, such as a local LLM or another chat app, the hooks and skills don't run. The workspace documents are plain Markdown files, though, so you can open, read and edit them in any other editor or notes app.
 
 ## Can I use it in English?
 
-Templates, skill text and the viewer screens are Korean only for now.
+Not yet. The templates it creates in the workspace, the skill text and the viewer screens are Korean only for now.
 
 ## Can I use it with my team?
 
-- The project's `shared/` is the area you share with the team. It shows in `git status`, and you choose what to commit
-- In a team repository you can try it alone first. Choosing solo in init puts all of `.siloroot/` in this PC's git exclude list
-- When you're ready, say "bring it to the team" (팀에 들이자) so `shared/` shows in git
+Yes. The project workspace's `shared/` is the area you share with the team. It shows up in `git status`, and you choose what to push when you commit.
 
-Details are in [Created files](../reference/workspace.md).
+If your team doesn't use SiloRoot yet, you can try it alone first.
+
+1. Choose **solo** (혼자 쓰기) in init. The whole workspace goes into this PC's git exclude list, so nothing shows up in the team repository.
+2. If it works for you, say "bring it to the team" (팀에 들이자). `shared/` then shows up in `git status`.
+
+The detailed steps are in [Created files](../reference/workspace.md#trying-it-alone-in-a-team-repository).
 
 ## Will my personal notes end up in the team repository?
 
-`private/` and the home are never committed. `private/` is in this PC's git exclude list (`.git/info/exclude`), and the home is a folder outside the project. The team's shared `.gitignore` and `CLAUDE.md` are not changed.
+No.
+
+- `private/` is in this PC's git exclude list (`.git/info/exclude`), so it is not something to commit.
+- The home is a folder outside the project, so it has nothing to do with the team repository.
+
+SiloRoot doesn't change the `.gitignore` and `CLAUDE.md` your team shares.
 
 ## Does the viewer send anything out?
 
-No. The viewer only listens on `127.0.0.1` and makes no external network requests. The usage log also stays in `.siloroot/state/` on this PC and records no document content or prompts.
+No. The viewer only opens on `127.0.0.1` and makes no external network requests.
+
+The usage log also stays only in `.siloroot/state/` on this PC. It keeps only values such as step names, time taken and token counts, and never records document content or prompts.
 
 ## What if Claude doesn't follow the rules?
 
-- Splitting documents and the work log come from the rules block, so they can be missed. Say "keep that as a document" or "add it to the work log"
-- Put agreements that must hold in the conventions (`shared/conventions/`). A hook puts their text in at session start and after the conversation is compacted
-- For preferences about you, say "from now on, always …". It goes into `profile.md` in your home and into every project's sessions
+Rules are text that Claude reads and follows, so they can occasionally be missed. Depending on the situation, do this:
+
+- **When it didn't keep a document**: say "keep that as a document" or "add it to the work log".
+- **When it broke a team agreement**: put that agreement as a document in the conventions (`shared/conventions/`). A hook puts the full text of the conventions in when a session opens and after the conversation is compacted, so they are followed more reliably.
+- **When it keeps forgetting your preference**: say "From now on, always …". It goes into the profile in your home and into the sessions of every project.
+
+The difference between rules and hooks is in [How SiloRoot works](./how-it-works.md#rules-and-hooks).
 
 ## How do I get a new version?
 
-When a new version is out, run `/siloroot:update`. It asks before upgrading the plugin, refreshes the workspace and shows what changed. With auto-update on, Claude Code gets new versions by itself. See [Updating](../reference/update.md).
+Run `/siloroot:update`. If there is a new version, it asks whether to upgrade, brings the workspace up to the new version and shows what changed.
+
+If you turn on auto-update, Claude Code gets new versions by itself. How to turn it on is in [Updating](../reference/update.md#turning-on-auto-update).
 
 ## What if my home path has a space?
 
-It can't. The rules block loads your profile from the home with an `@` line, which stops at a space. Init asks for a location without spaces. If the home is under your user folder, only the path after the user folder is checked, so a space in the user folder name itself is fine.
+It won't work. The rules file loads the profile in your home with one `@path` line, and that line stops at a space. If init is given a path with a space, it asks for another location.
+
+If the home is under your user folder, only the path after the user folder is checked. So a space in the name of the user folder itself is fine.

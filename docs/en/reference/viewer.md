@@ -1,18 +1,207 @@
 # Viewer
 
-`http://127.0.0.1:<port from config.json>`. It is reachable only from this machine and makes no external network requests.
+The viewer shows the workspace's documents in your browser. You read documents, edit them, leave comments, and see in a graph how documents connect and which documents Claude went through.
 
-- On wide screens, the left sidebar (search and screen list) shares the background color and only the content sits on a rounded panel. The button at the top of the sidebar collapses it to an icon strip; hovering an icon shows its name. The magnifier in the collapsed strip expands the sidebar and puts the cursor in the search box. The collapsed state is remembered in the browser. At 760px wide or less, a top bar is used instead.
-- When a document changes, the page redraws right away and briefly highlights new documents and new lines in yellow.
-- The "나" (me) page opens with a usage radar computed from your own folder records: study depth (how many study notes passed verification), study breadth (distinct fields in study-note `tags`), follow-through (closed open questions and finished ideas), consistency (days with a record in the last 14), and AI training (rule and profile candidates you decided plus comments you closed in the last 30 days). Click an axis to see its formula, target and evidence. Next to it is an AI comment (`ai-comment.md` in your profile place, Claude's opinion, not approved information). A hook asks Claude to rewrite it in the first session after 9 a.m. each day, and the panel shows when it was last written and when the next update is due. Below that, each axis is compared with a week ago. Further down are the entries Claude currently uses about you, with their evidence: approved entries from your profile (`profile.md`), pending and rejected user-profile candidates, and the writing rules. If an item is wrong, press "이건 아니에요" (that's not right) to leave a comment on it. In a layout 3 project this page lives in the home viewer; the project viewer's "나" shows a link to it (or says the home viewer is off).
-- The connection graph links documents through `related` properties and backticked paths. By default it shows every link type, common documents (guides, indexes, ledgers, logs), archived documents and unlinked documents. Folders are listed in a legend at the bottom left of the graph (click one to hide it), and the other switches sit behind the "필터" (filter) button in the graph header, which shows how many are turned off. If a document is created or deleted while you are looking at the graph, its node and edges are added or removed without a reload. Documents are grouped by folder: each folder is its own small disk inside a circle (repulsion that weakens with distance, gravity that grows with distance, springs that stay loose around hubs, and collision): documents with more links inside the folder sit nearer the center, circles fit their dots tightly and keep apart, and you can drag a circle (or its name) to move the whole folder or drag a dot out to stretch it. Folder names are drawn above the lines. Titles appear from 150% zoom (or on hover), nodes never overlap, and "맞춤" (fit) frames everything visible. Lines curve around other nodes instead of crossing them (one smooth arc, bending at most 22% of the line length, otherwise straight), and the layout pushes nodes away from lines. Links between folders are drawn as bundles: they gather at the edge of the source circle, travel together along a shortest path that avoids other folder circles (grid search, then smoothed), and fan out to each document in the target folder while avoiding the other documents there. Hovering or selecting a document highlights its links along the same bundles. While you drag, the avoidance is skipped and recomputed when you let go, so dragging stays smooth. New links drawn during a live update no longer look cut off once their drawing animation ends.
-- In a shape-3 project the graph groups folders into three territories: shared, private, and home (only the home notes this project links to, each with how many project documents point at it, `← 4`). A territory is a tinted shape drawn around its folder circles and labeled with an icon (open lock, lock, house) and its English name; hovering the label says who can see it. Territories never overlap, and links to another territory gather at a gate on the border and run side by side as a band. Nodes stay inside their own territory and out of other folders' circles and names. Folder names are plain text in the folder color with the document count. The legend is grouped by territory and folds away with the button at its top. "필터" (filter), "흔적" (trail) and "맞춤" (fit) sit in the graph header, and zooming is done with the mouse wheel. "맞춤" fits the graph into the part of the view the legend and side boxes do not cover.
-- The home viewer's graph uses the same territories: every home folder and the home's top-level documents (as plain dots, no circle) sit in one green home territory, and each project the home notes link to gets its own gray territory with a folder icon, holding only the linked documents (their titles appear when zoomed in). The legend lists each project as one entry under "projects". In both viewers, clicking the title of another workspace's territory (home in a project, a project in the home) opens that viewer's graph in a new tab, and clicking one of its dots opens the document in the side panel without leaving the graph (the panel is described below).
-- While Claude answers, the connection graph shows the documents it read or edited, in order. When two documents visited one after the other are already linked, that link fills with color from the first toward the second, the way new links are drawn (reads in the accent color, edits in the yellow color used for changed lines); documents that are not linked get no line, only their numbers, each node gets its visit numbers (`2·6` if it was visited twice), and the latest node pulses. A list right under the "흔적" (trail) button at the top right shows the order: three rows high, scrolling to the newest. It steps left of a right-side document panel and hides while a bottom or full panel is open. Read, Edit, Write, MultiEdit and NotebookEdit count, and so does a Bash command that names a document path; Grep and Glob are left out. Hovering a node a subagent read shows "N번 · 서브에이전트가 읽음" (read by a subagent). The trail clears when you send a new message, and the "흔적" (trail) button next to "맞춤" turns it off. If several sessions work in the same folder, the graph shows the one that moved last.
-- Documents and links created since your last message stay marked in the connection graph until you send the next one. They use the viewer's "added" color so they do not look like the trail (accent and yellow). New links are drawn thick with a soft glow at any zoom level (the glow is turned off above 60 new links), and where the trail runs over a new link the trail color shows on top. New documents get a tinted halo and a "새" (new) tag at the lower right of the node. The trail list marks new documents with "새" and its header shows how many documents and links are new. Everything created in that time counts, not only what Claude made; documents that reappear because you changed a filter do not. Names of trail nodes and new documents show only where they do not overlap other names, and below 150% they still show (along with the selected node) when they do not overlap each other. If the viewer server was off when you sent the message, counting starts from the first view drawn after it starts.
-- Links to another workspace (`home:…`, `<name>:…`) are drawn as one dim "outside" node per linked document, grouped by workspace. The build reads only the linked documents (title and body) and no other document of that workspace. Clicking a node opens the document in the side panel, whose button opens that workspace's viewer in a new tab, or says it is off.
-- Clicking any node (yours or another workspace's) opens the same document view as the document page in a side panel. The document view reads like a tech blog: a header with one line of properties (type · status · dates · tags) and the title, then count buttons for 관련 (related), 가리킴 (links out), 가리켜짐 (links in) and 피드백 (feedback) that open the list. When the header scrolls past, a one-line bar sticks to the top with the status, title › the section you are reading and the counts, plus a reading progress line. The table of contents sits beside the body and marks the current section when the document view is 960px or wider; when it is narrower (the side panel, or the document page in a split screen) it opens from a "목차" button at the bottom right. Your own documents are edited with the pencil in the header, and selecting text in the body opens a small comment box above it (Enter sends, Shift+Enter adds a line, Esc closes and discards the text; select the title to comment on the whole document). Other workspaces' documents are read-only. The clicked node and its neighbours stay highlighted while the panel is open, and the graph shifts so they are not hidden under it. Links inside the panel open in the panel. The panel header has X (or Esc) to close and a button: "문서 화면으로" (to the document page) for your own documents, "&lt;workspace&gt; 뷰어에서 열기" (open in that viewer) for another workspace's. Double-clicking a node still goes to the document page. The panel sits on the right when at least 360px of graph stays beside it; otherwise at the bottom (58% of the height) when the graph is at least 640px tall, otherwise it covers the whole graph, so it works in half and 2-4 split screens. Drag the left edge of a right-side panel to change its width (remembered in this browser; double-click the edge to reset). Editing and commenting in the panel do not reload the page, so the graph layout and the panel stay; leaving the panel with unsent text asks "쓰던 내용이 사라집니다. 계속할까요?", and file changes that arrive while you write are applied after you finish. The trail box ("이번 답에서 거쳐 간 문서") sits right under the "흔적" button at the top right, steps left of a right-side panel, and hides while a bottom or full panel is open.
+The address is `http://127.0.0.1:<port>`. The port is in `port` in `.siloroot/config.json`. The viewer opens only on this PC and makes no outside network requests.
 
-The hooks run only in folders that contain `.siloroot/config.json`. On session start they launch the viewer server (and, in a layout 3 project, the home's viewer server too) and open the project viewer in the browser (unless a viewer tab is already open or the session restarted after compaction). If the viewer server already running for the folder is older than the installed plugin, they stop it and start the current one. An open viewer tab reloads itself when it reconnects to a server of another version; tabs served by 0.5.1 or older cannot, so Claude is told to ask you to refresh them; when you send a message they tell you if there is feedback to process. If the workspace is behind the installed plugin, the session-start hook also tells you an update is available. For the reading trail, two background hooks (`"async": true`, so Claude never waits for them) append the document path after each tool call and clear the session's trail when you send a message, writing the message time to `.siloroot/state/trail/turn.json`. When that time changes, the viewer server saves the current documents and links to `.siloroot/state/turn-base.json` as the baseline and marks what appears after it in the graph. The trail itself goes to `.siloroot/state/trail/<session>.jsonl`, keeping only the time, the document path, read or edit, and the subagent id; trail files of other sessions unused for 7 days are removed. In a 0.1.x-style folder (documents at the project root) that already had a `.gitignore`, add `.siloroot/state/` to it yourself.
+## Starting and stopping
 
-In a layout 3 or later project, another session-start hook puts the text of the conventions (`shared/conventions/`) into Claude's context, so Claude follows them without being told to read them first. It runs again after `/clear` and after compaction. Each document goes in with its path and without its properties; the folder guide (`README.md`) and documents whose `status` is `폐기` (dropped) or `바뀜` (replaced) are left out. Claude Code caps one hook output at 10,000 characters and shows only a preview of anything longer, so above 9,000 characters the hook puts in the list of documents and their paths and tells Claude to read them all before starting. The home has no conventions place, so nothing is added there.
+When you open a session, a hook starts the viewer server and opens it in the browser. If a viewer tab is already open, or the session restarted after the conversation was compacted, it doesn't open the browser again.
+
+In a layout 3 or later project, it starts the home's viewer server too. The browser opens only the project viewer.
+
+## Screen layout
+
+On a wide screen there is a sidebar on the left. The sidebar has a search box and the list of screens, and the content floats on a rounded panel to its right.
+
+- Collapse it with the button at the top of the sidebar, and only a strip of icons remains. Hover an icon to see its name.
+- Click the magnifier in the collapsed strip, and the sidebar expands and puts you in the search box.
+- The browser remembers the collapsed state.
+- At 760px wide or less, a top bar is used instead of the sidebar.
+
+When a document changes, the screen redraws right away without a reload. New documents and newly added lines are briefly highlighted in yellow.
+
+## Connection graph
+
+The "연결" (Connections) screen draws the workspace's documents as nodes and the connections between documents as lines.
+
+### What gets connected
+
+The `related` property of a document and backtick paths in the body become lines. By default it draws all of these:
+
+- Every type of connection
+- Common documents such as rules, indexes, ledgers and logs
+- Archived documents and documents with no connections
+
+If a document is created or deleted while you are looking, nodes and lines are added and removed without a reload.
+
+### Folders and areas
+
+Documents gather by folder into one circle. This circle is called a cluster. Within a folder, documents with more connections sit nearer the center of the circle.
+
+In a layout 3 or later project, the folder circles are grouped again into three areas: shared, private and home. An area is drawn as a lightly tinted shape with an icon (open lock, lock, house) and a name. Hover the name to see who can see that area.
+
+- The home area draws only the home notes that this project's documents point to. Each note shows how many project documents point to it (`← 4`).
+- Lines going to another folder or another area are not drawn one by one but gathered into bundles. At an area's border they gather at a gate and run on as a band side by side.
+- Lines don't cross other nodes; they curve around them.
+
+### Controls
+
+| What you want | How |
+| --- | --- |
+| Zoom in and out | Mouse wheel |
+| See everything | "맞춤" (fit) in the graph header. Everything fits without being covered by the legend or side boxes |
+| Move a folder | Drag its circle or the folder name |
+| Hide a folder | Click that folder in the legend at the bottom left. Fold the legend with the button at its top |
+| Turn off connection types or common documents | "필터" (filter) in the graph header. If anything is turned off, the button shows how many |
+| See document names | Zoom to 150% or more, or hover a node |
+| Open a document | Click a node to open it in the side panel; double-click to open it on the document page |
+
+Select or hover a document, and its lines are highlighted.
+
+### Documents in other workspaces
+
+A connection that points to another workspace, such as `home:…` or `<name>:…`, is drawn as a dim "outside node" for each document it points to, grouped by workspace. The viewer reads only the documents pointed to, and no other documents in that workspace.
+
+- Click an outside node, and that document appears in the side panel. Documents in other workspaces are read-only.
+- Click the area title or the button in the panel, and that workspace's viewer opens in a new tab. If that viewer is off, it tells you.
+
+## Trail: the documents Claude went through
+
+While Claude answers, the documents it read and edited are kept on the graph in order. This is called the trail.
+
+- Each node gets the number of the step at which it was visited. A document visited twice has two numbers, like `2·6`.
+- If two documents visited one after the other are already connected, that line fills with color from the earlier document toward the next. Reads use the accent color and edits use yellow.
+- Two documents that aren't connected show their order only by number, without a line.
+- The most recent node has a pulsing ring.
+- Hover a node a subagent read, and it shows "N번 · 서브에이전트가 읽음" (step N · read by a subagent).
+
+Under the "흔적" (trail) button at the top right is a list box that shows the visit order three rows high and scrolls to the most recent row. Click the "흔적" button to turn the trail off.
+
+The trail clears when you send a new message. If several sessions are running in the same folder at once, it shows the trail of the session that moved most recently.
+
+### What counts
+
+Read, Edit, Write, MultiEdit and NotebookEdit count, and so does a Bash command that contains a document path as is. Grep and Glob don't count.
+
+## Marking what's new
+
+Documents and connections created since you sent your last message are marked separately on the graph until you send the next message. Everything created in that time counts, not only what Claude made.
+
+- A new document gets a tinted ring and a "새" (new) tag at the lower right of the node.
+- A new line is drawn thick with a soft glow. It uses a different color so it isn't confused with the trail.
+- In the trail list, rows for new documents also get "새", and the top shows how many new documents and new connections there are.
+
+Documents that show up again because you changed a filter don't count as new. If the viewer server was off when you sent the message, counting starts from the first view drawn after the server starts.
+
+## Document view and side panel
+
+The document page and the side panel that opens when you click a node in the graph use the same document view.
+
+### Reading
+
+- At the top are one line of properties (type · status · date · tags) and the title.
+- Under the title, click the count buttons for "관련 · 가리킴 · 가리켜짐 · 피드백" (related · links out · links in · feedback) to open those lists.
+- As you scroll, the status, title and the section you are reading stick to the top as one line, and below it a line fills up as you read.
+- When the document view is 960px wide or more, the table of contents sits to the right of the body and marks the section you are reading. When it is narrower, open it with the "목차" (contents) button at the bottom right.
+
+### Editing and comments
+
+- Edit your own documents with the pencil button in the header.
+- Select a sentence in the body, and a comment box appears above it. Enter sends, Shift+Enter starts a new line, and Esc closes it. To comment on the whole document, select the title and comment.
+- When you send your next message, a hook tells Claude about the comments you left, and Claude handles them.
+
+If you try to leave the panel while you have text you were writing, it asks "쓰던 내용이 사라집니다. 계속할까요?" (What you were writing will be lost. Continue?). File changes that arrive while you write are applied after you finish.
+
+### Where the side panel goes
+
+The side panel moves depending on the space beside the graph. That's why it still works when you split the screen in half or into 2 to 4 parts.
+
+| Space | Panel position |
+| --- | --- |
+| At least 360px left beside the graph | Right |
+| Otherwise, if the graph is at least 640px tall | Bottom (58% of the height) |
+| Neither | Covers the whole graph |
+
+- Drag the left edge of the right-side panel to change its width. The browser remembers it, and double-clicking the edge returns it to the original width.
+- While the panel is open, the clicked node and its neighbors are highlighted, and the graph moves so they aren't hidden by the panel.
+- Links inside the panel open in the panel.
+- Close it with the X in the header row or Esc. The other button in the header row is "문서 화면으로" (to the document page) for your own documents, and a button that opens it in that viewer for another workspace.
+- Editing or leaving a comment in the panel keeps the graph layout and the panel as they are.
+- The trail list box steps to the left of the right-side panel when it opens, and hides while a bottom or full panel is open.
+
+## The "나" (me) screen
+
+This screen shows how you are using SiloRoot and what Claude knows about you. In a layout 3 or later project it is in the home viewer, and the project viewer's "나" has a link to the home viewer.
+
+### Usage radar
+
+At the top is a five-axis radar computed from your folder's records.
+
+| Axis | What it counts |
+| --- | --- |
+| Study depth | Study notes that passed verification |
+| Study breadth | Distinct fields in study notes' `tags` |
+| Follow-through | Closed questions and finished ideas |
+| Consistency | Days with a record in the last 14 days |
+| Training the AI | Rule and profile candidates you decided, and comments handled, in the last 30 days |
+
+Click an axis to see its formula, target and evidence. Below that, each axis is compared with a week ago.
+
+### AI comment
+
+Next to the radar is Claude's comment (`ai-comment.md`). It is Claude's opinion, not approved information. In the first session after 9 a.m. each day, a hook asks Claude to update it, and the top of the box shows when it was last written and when the next update is due.
+
+### What Claude is using about you
+
+Further down is the information about you that Claude is currently using, with its evidence.
+
+- Approved entries in your profile (`profile.md`)
+- Pending candidates and rejected candidates
+- Writing rules
+
+If an item is wrong, press "이건 아니에요" (that's not right) to leave a comment.
+
+## Home viewer
+
+The home viewer's graph is drawn the same way.
+
+- The home folders and the documents at the top of the home gather in one green home area.
+- Each project that home notes point to gets its own gray area. That area draws only the documents pointed to, as nodes.
+- In the legend, each project has one row under "projects".
+
+## Details
+
+This section sums up what the viewer-related hooks do. Hooks run only in folders that have `.siloroot/config.json`.
+
+### When a session opens
+
+- Starts the viewer server and opens it in the browser.
+- If the viewer server running for that folder is an older version than the installed plugin, stops it and starts the current version. Open tabs reload by themselves when they reconnect to a server of a different version. Tabs served by a 0.5.1 or older server can't, so Claude tells you to reload them.
+- If the workspace is behind the installed plugin, tells you to update.
+
+### Adding conventions
+
+In a layout 3 or later project, another hook puts the text of the conventions (`shared/conventions/`) into Claude's context when a session opens. That is why Claude follows the conventions without being told to read them.
+
+- It puts them in again after `/clear` and after the conversation is compacted.
+- Each document goes in with its path, and with the properties at the top removed.
+- The folder guide (`README.md`) and documents whose `status` is `폐기` (dropped) or `바뀜` (replaced) are left out.
+- Claude Code limits one hook output to 10,000 characters and shows only the beginning of anything longer. So above 9,000 characters, it puts in the list of documents and their paths instead of the text, and tells Claude to read them all before starting.
+- The home has no conventions place, so nothing goes in there.
+
+### When you send a message
+
+- If there is feedback to process (viewer comments, web edits and so on), it tells you.
+- Clears that session's trail and writes the time of the new message to `.siloroot/state/trail/turn.json`.
+- When this time changes, the viewer server saves the list of documents and connections at that moment to `.siloroot/state/turn-base.json` as a baseline. After that, it marks what is new on the graph.
+
+### Recording the trail
+
+- Two background hooks (`"async": true`) write down the document path each time Claude uses a tool. Claude doesn't wait for these hooks.
+- The trail is kept in `.siloroot/state/trail/<session>.jsonl`. It records only the time, the document path, read or edit, and the subagent id.
+- Trail files of other sessions not used for more than 7 days are removed.
+
+### Older folders
+
+In a 0.1.x-style folder (documents kept at the top of the project) that already had a `.gitignore`, you need to add `.siloroot/state/` to it yourself.
