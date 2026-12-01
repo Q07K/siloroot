@@ -256,7 +256,7 @@ test('설정에 있던 포트는 다시 실행해도 그대로', async () => {
   assert.equal(loadConfig(root).port, 4199);
 });
 
-test('템플릿, 스킬, README에 개인 정보 금지어가 없다', () => {
+test('템플릿, 스킬, README와 docs/에 개인 정보 금지어가 없다', () => {
   // 금지어는 저장소에 올리지 않는 로컬 파일(test/banned-words.local.txt, 한 줄에 하나)에서 읽는다.
   const BANNED_FILE = path.join(REPO, 'test', 'banned-words.local.txt');
   const BANNED = fs.existsSync(BANNED_FILE) ? fs.readFileSync(BANNED_FILE, 'utf8').split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
@@ -265,10 +265,13 @@ test('템플릿, 스킬, README에 개인 정보 금지어가 없다', () => {
     const abs = path.join(REPO, dir);
     if (fs.existsSync(abs)) for (const f of fs.readdirSync(abs, { recursive: true })) if (fs.statSync(path.join(abs, f)).isFile()) files.push(path.join(abs, f));
   }
-  const READMES = ['README.md', 'README.ko.md'].map((f) => path.join(REPO, f)).filter((f) => fs.existsSync(f));
+  // README에서 옮긴 참고 문서(docs/의 마크다운)도 README처럼 본다.
+  const docsDir = path.join(REPO, 'docs');
+  const docs = fs.existsSync(docsDir) ? fs.readdirSync(docsDir).filter((f) => f.endsWith('.md')).map((f) => path.join(docsDir, f)) : [];
+  const READMES = ['README.md', 'README.ko.md'].map((f) => path.join(REPO, f)).filter((f) => fs.existsSync(f)).concat(docs);
   files.push(...READMES);
   assert.ok(files.length > 0);
-  // README는 설치 안내에 저장소 주소를 적어야 하므로, plugin.json repository의 소유자 이름만 README에서 허용한다.
+  // README와 docs/는 설치 안내에 저장소 주소를 적어야 하므로, plugin.json repository의 소유자 이름만 여기서 허용한다.
   const repoUrl = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'plugin.json'), 'utf8')).repository || '';
   const owner = ((repoUrl.match(/github\.com\/([^/]+)\//) || [])[1] || '').toLowerCase();
   const hits = [];
@@ -287,6 +290,26 @@ test('영어, 한국어 README가 둘 다 있고 서로를 가리킨다', () => 
   assert.match(ko, /\(README\.md\)/);
   const headings = (t) => t.split('\n').filter((l) => /^##\s/.test(l)).length;
   assert.equal(headings(en), headings(ko), '두 README의 ## 절 개수가 같아야 한다');
+});
+
+test('docs/의 문서는 영어, 한국어 두 벌이고 README가 가리킨다', () => {
+  const dir = path.join(REPO, 'docs');
+  const md = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
+  const ko = md.filter((f) => f.endsWith('.ko.md'));
+  const en = md.filter((f) => !f.endsWith('.ko.md'));
+  assert.deepEqual(ko.map((f) => f.replace(/\.ko\.md$/, '.md')).sort(), en.sort(), '영어와 한국어 문서가 짝을 이뤄야 한다');
+  const readmeEn = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8');
+  const readmeKo = fs.readFileSync(path.join(REPO, 'README.ko.md'), 'utf8');
+  for (const f of en) assert.ok(readmeEn.includes(`(docs/${f})`), `README.md가 docs/${f}를 가리켜야 한다`);
+  for (const f of ko) assert.ok(readmeKo.includes(`(docs/${f})`), `README.ko.md가 docs/${f}를 가리켜야 한다`);
+  // 상대 링크가 가리키는 파일이 있다
+  for (const f of [...md.map((x) => path.join('docs', x)), 'README.md', 'README.ko.md']) {
+    const text = fs.readFileSync(path.join(REPO, f), 'utf8');
+    for (const [, href] of text.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
+      if (/^[a-z]+:/i.test(href)) continue;
+      assert.ok(fs.existsSync(path.join(REPO, path.dirname(f), href)), `${f}의 링크 ${href}가 없는 파일을 가리킨다`);
+    }
+  }
 });
 
 test('끝 표시가 없는 CLAUDE.md는 건드리지 않고 경고로 알린다', async () => {
