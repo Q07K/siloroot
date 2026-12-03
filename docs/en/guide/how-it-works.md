@@ -1,10 +1,8 @@
 # How SiloRoot works
 
-When you open a new Claude Code session, it doesn't know your past conversations. You have to explain again what you decided yesterday, the bug you fixed last week, and why you built something the way you did. Even if you keep records, the AI can't find and read them when they are scattered across chat apps, wikis and note apps.
+To pick up a feature in a new session, Claude needs to know where you left off and why you chose a particular approach. SiloRoot keeps that information in project Markdown files that Claude can look up later. Reusable study notes and personal preferences live in a separate home folder.
 
-SiloRoot collects these records in one folder of Markdown files inside the project. Claude writes documents into that folder as it works, and Claude in the next session reads the same documents and picks up from there. People see the same documents through the viewer.
-
-This page goes through the four parts that make this work, in order: the workspace, the home, rules and hooks, and the viewer.
+Claude reads the files directly. You can open the same documents in the browser-based viewer.
 
 ## Workspace
 
@@ -15,7 +13,7 @@ When you run `/siloroot:init`, a `.siloroot/` folder appears in the project. Thi
 | `shared/` | Can be shared with the team | Roadmap, requirements, decision records, design, issues, conventions |
 | `private/` | Only you | Work log, open questions, notes, discussion records, viewer comments |
 
-`shared/` shows up in `git status`. You choose whether to push it to the team repository when you commit. Claude does not commit without asking.
+In team mode, new documents under `shared/` appear in `git status`. You choose which documents to commit.
 
 `private/` is in this PC's git exclude list (`.git/info/exclude`), so it never becomes something to commit. The `.gitignore` your team shares is not changed.
 
@@ -36,7 +34,7 @@ The home is outside the project, so it never goes into the team repository.
 
 ## Rules and hooks
 
-SiloRoot steers Claude in two ways. Keeping the two apart tells you what you can rely on.
+Claude follows workspace **rules** to organize documents and update the work log. Claude Code runs **hooks** to start the viewer and collect usage data.
 
 ### Rules
 
@@ -53,7 +51,7 @@ Rules are text that Claude reads and follows, so it can occasionally miss one. W
 
 ### Hooks
 
-Hooks are small programs that Claude Code runs automatically at set times. They always run, regardless of what Claude decides.
+Hooks are scripts that Claude Code runs automatically at set points, such as when you start a session or send a message.
 
 | When | What the hook does |
 | --- | --- |
@@ -62,13 +60,13 @@ Hooks are small programs that Claude Code runs automatically at set times. They 
 | When Claude reads and edits files | Writes down the documents it went through, in order. The viewer draws this as the trail |
 | When an answer finishes | Records the time taken and the tokens used in this PC's [usage log](../reference/metrics.md) |
 
-Hooks run only in a folder that has `.siloroot/config.json`, that is, in a SiloRoot workspace. In other projects they do nothing.
+SiloRoot hooks need a workspace with a `.siloroot/config.json` file.
 
 ### Agreements that must hold go in conventions
 
 Put the agreements your team must always follow as documents in `shared/conventions/`. For example, "API paths are plural nouns".
 
-When a session opens, a hook puts the full text of the conventions into Claude's context. It does it again after `/clear` and after the conversation is compacted. Claude knows those agreements as it works, without being told "read the conventions first".
+Claude Code loads conventions at the start of a session, after `/clear`, and after context compaction. If the combined text approaches the hook's output limit, the hook gives Claude a list of files to read. See [Adding conventions](../reference/viewer.md#adding-conventions) for the details.
 
 ### Your preferences go in your profile
 
@@ -78,7 +76,7 @@ Habits Claude notices while working are not used right away. They are kept only 
 
 ## Viewer
 
-Claude reads documents as files, but people find a screen easier. The viewer shows the workspace's documents in your browser. The address is `http://127.0.0.1:<port>`. It opens only on this PC and sends nothing out.
+Read or edit workspace documents in the viewer. The viewer server is available on the same computer at `http://127.0.0.1:<port>`.
 
 In the viewer you can:
 
@@ -91,7 +89,7 @@ Each screen is described in detail in [Viewer](../reference/viewer.md).
 
 ## Skills
 
-For most things you just ask in plain words, but a few jobs can be called as skills.
+Skills are commands for tasks with a defined procedure, such as setting up a workspace or writing a study note.
 
 | Skill | When to use it |
 | --- | --- |

@@ -1,14 +1,13 @@
 # Getting started
 
-Follow this page to install SiloRoot, create a workspace in your project, and open your first session with the SiloRoot rules in place.
+Install SiloRoot in Claude Code and set up a workspace for decisions and work logs. You'll start a new session after installation to load the setup command, then start another one after setup to load the workspace rules.
 
 ## Requirements
 
-You need Claude Code. SiloRoot is a Claude Code plugin, so it runs inside Claude Code.
+- **Claude Code** installs the plugin and creates the initial workspace.
+- **Node.js** runs the viewer server and its startup script. Run `node --version` in a terminal to check that it is installed.
 
-You also need Node.js, because the hook that starts the viewer when you open a session and the viewer server itself run with the `node` command. If `node --version` prints a version in your terminal, you're set.
-
-To use it from Codex, see [Use from Codex](../reference/codex.md) instead of this page.
+To use an existing workspace with Codex, see [Use from Codex](../reference/codex.md).
 
 ## 1. Install the plugin
 
@@ -29,25 +28,25 @@ Install the SiloRoot plugin in this project. The marketplace is Q07K/siloroot.
 ```
 
 ::: tip Open a new session after installing
-The conversation where you asked for the install does not have the plugin loaded yet. When the install finishes, open a new session in the same project, and `/siloroot:init` will show up.
+After installation, open a new session in the same project. The new session loads the plugin and makes `/siloroot:init` available.
 :::
 
 ## 2. Create the workspace
 
-Run `/siloroot:init` in the new session. Claude first shows what it will create and asks a few things. Files that already exist are left alone.
+Run `/siloroot:init` in the new session. Claude shows the files and folders it will create and asks how you want to set up the project.
 
 ### Solo or shared with the team
 
 If the project is a git repository, this is the first question.
 
-- If you choose **share with the team** (팀과 나누기), the folder of documents you share with the team (`shared/`) shows up in `git status`. You choose what to commit when you commit.
-- If you choose **solo** (혼자 쓰기), the whole workspace goes into this PC's git exclude list. The team's files and `git status` stay exactly as they were before init. Choose this when you want to try SiloRoot alone before your team uses it. You can undo it later by saying "bring it to the team" (팀에 들이자).
+- Choose **share with the team** (팀과 나누기) to make new documents under `.siloroot/shared/` visible in `git status`. You choose which documents to commit.
+- Choose **solo** (혼자 쓰기) to add the entire `.siloroot/` folder to this computer's Git exclude list. If you want to share it later, see [Bringing it to the team](../reference/workspace.md#bringing-it-to-the-team).
 
 ### Where to put your home
 
-This is asked only once. Your home is one folder per person, where study notes and your profile from all your projects collect. The default location is `<user folder>/siloroot-home`.
+Choose a location the first time you set up your home. This personal folder holds study notes and approved preferences across projects. The default location is `<user folder>/siloroot-home`.
 
-The home path must not contain spaces. The reason is in the [FAQ](./faq.md#what-if-my-home-path-has-a-space).
+If you choose a custom location, check the [rules for spaces in the home path](./faq.md#what-if-my-home-path-has-a-space).
 
 The same question also asks about write access to the home. The home is outside the project, so Claude Code may ask for permission every time it writes there. If you choose "더함" (add), the home folder is added to this project's personal settings (`.claude/settings.local.json`), so you get fewer of those prompts.
 
@@ -57,11 +56,11 @@ If the project already has Markdown documents, Claude guesses which place each o
 
 ### When it finishes
 
-The viewer opens in your browser. The address is `http://127.0.0.1:<port>`, and it only opens on this PC. You haven't written any documents yet, so the connection graph shows only empty places as faint circles.
+When setup finishes, the viewer opens in your browser at `http://127.0.0.1:<port>`. You can reach it from the same computer. In a new workspace, empty document folders appear as faint circles on the connection graph.
 
 ## 3. Open a new session
 
-The session where you ran init doesn't have the SiloRoot rules yet. The rules are loaded by the project's `CLAUDE.local.md`, and Claude Code reads that file only when a session starts. Open a new session in the same project.
+Open another session in the same project. Claude Code reads `CLAUDE.local.md` at startup, so this is when it loads the workspace rules added during setup.
 
 When you open the new session, this happens:
 
@@ -69,7 +68,7 @@ When you open the new session, this happens:
 - If the team conventions (`shared/conventions/`) have documents, their text is passed to Claude.
 - If the workspace is behind the installed plugin, you are told to update.
 
-Now just work as usual. You don't need any special commands.
+Work with Claude as usual. To try keeping a record, tell Claude what you decided and why, then say "Write that up as a decision record." Open the new document under `shared/decisions/` in the viewer.
 
 ## Next
 

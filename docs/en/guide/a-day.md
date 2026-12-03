@@ -1,48 +1,42 @@
 # A day with SiloRoot
 
-Using one day of building a to-do app as an example, this page follows what you say and which documents appear. The viewer picture on this page is also a workspace made from this example.
-
-::: tip Who does what is marked
-Items marked **Hook** are done automatically by Claude Code, so they always happen. Items marked **Rules** are done by Claude after reading the rules, so they can occasionally be missed. If one is missed, say "keep that as a document". The difference between the two is in [How SiloRoot works](./how-it-works.md#rules-and-hooks).
-:::
+Follow a day of adding offline support to a to-do app. See what gets recorded as you propose the feature, decide how to build it, and fix a bug.
 
 ## Morning: you open a session
 
-Open a Claude Code session in the same project. There is nothing else to do.
+Open a Claude Code session in the same project. A startup hook opens the viewer and loads the team conventions. For example, if `shared/conventions/` contains an agreement to use plural nouns in API paths, Claude receives it at the start of the session.
 
-- **Hook**: the viewer server starts and the browser opens.
-- **Hook**: the text of the team conventions (`shared/conventions/`) goes into Claude's context. Claude knows an agreement such as "API paths are plural nouns" from the start.
-- **Rules**: before opening code, Claude reads the roadmap and the decision records first, to check whether the work is already decided or done.
+The workspace rules ask Claude to check the roadmap and decision records before opening the code. That helps avoid reopening settled questions or repeating completed work. See [How SiloRoot works](./how-it-works.md#rules-and-hooks) for what hooks do automatically and what Claude does by following the rules.
 
 ## Daytime: documents appear as you work
 
-Work with Claude as usual, talking it through. Even without asking it to write documents, Claude looks at what kind of thing came up and keeps a document in the matching place.
+Work with Claude as usual. The workspace rules ask Claude to record ideas, decisions, and issues in their respective folders. If a record is missing, ask Claude to write it up.
 
 ### When something you want to build comes up
 
 > The app freezes on the subway. I want to use it offline.
 
-An idea document, `shared/ideas/offline-sync.md`, appears.
+Claude writes the proposal in `shared/ideas/offline-sync.md`. Once you decide when to build it, Claude also updates the roadmap.
 
 > Let's build that now.
 
-A row goes into the "지금" (now) column of the roadmap (`shared/roadmap.md`), and a requirement document, `shared/requirements/offline-sync.md`, appears. The idea document's status changes to `진행 중` (in progress).
+Claude lists the feature under "지금" (now) in `shared/roadmap.md` and writes the requirements in `shared/requirements/offline-sync.md`. It updates the idea's status to `진행 중` (in progress).
 
 ### When you decide something
 
 > Let's use SQLite for the on-device store.
 
-A decision record, `shared/decisions/sqlite-local-store.md`, appears. Along with what you decided, it keeps why you decided it and what you ruled out.
+Claude writes down why you chose SQLite and what other options you considered in `shared/decisions/sqlite-local-store.md`. If the storage question comes up again, you can look up the reasons for that choice.
 
 ### When you ask about a concept
 
 > What is a CRDT? How is it different from last-write-wins?
 
-This question collects in your home, not the project. A study note, `study/crdt.md`, appears in your home, because a concept can be useful in other projects too.
+Claude saves the explanation in `study/crdt.md` in your personal home folder, where you can reuse it across projects.
 
 > Let the last write win on conflicts.
 
-This time you decided something, so a decision record, `shared/decisions/last-write-wins.md`, appears. It and the study note above are linked to each other.
+Claude records how the app will resolve conflicts in `shared/decisions/last-write-wins.md`. A link from the study note to this decision lets you revisit a concrete example when you review the concept.
 
 ### When something goes wrong
 
@@ -66,27 +60,21 @@ Which kind of talk goes to which place is laid out as a table in [Where document
 
 ## Each time a request is done
 
-Each time Claude finishes a request, it tidies up.
+Claude adds one line to the work log at the end of a request so you can see where to pick up later. The log uses one file per day, such as `private/worklog/2026-11-27.md`, and points to decision records or measurements for details.
 
-- **Rules**: it adds one line about what it did to that day's work log (one document a day, such as `private/worklog/2026-11-27.md`). It doesn't repeat decisions or measurements, only the path of that document.
-- **Rules**: what you need to confirm goes to `private/open-questions.md`.
-- **Rules**: once a decision is reflected in the code, it updates the decision record's "반영" (reflected) section and the status of the roadmap, requirements and issues to match where things stand.
+Claude keeps anything you need to confirm in `private/open-questions.md`. Once the app starts using SQLite, Claude records that in the decision's "반영" (implementation) section and updates the roadmap, requirements, and issues as needed.
 
 ## Evening: look back at the day in the viewer
 
-Open the "연결" (Connections) screen in the viewer to see the documents and links that appeared today at a glance.
+Open "연결" (Connections) in the viewer to find the idea, decisions, and issues for offline support. Follow the lines to see how the records relate.
 
 ![The connection graph of the example workspace. Documents are grouped by folder and into shared, private and home areas, and the documents Claude read and edited are numbered 1 to 7](/images/viewer-graph.png)
 
-Here is what you can see in the graph:
-
-- Documents gather by folder, and folders are grouped again into three territories: shared, private and home.
-- **Hook**: the documents Claude read and edited in its latest answer are numbered in order. This is called the trail. It clears when you send a new message.
-- Documents and links created since your last message stay marked until you send the next one.
+Each dot represents a document. Dots are grouped by folder within the `shared`, `private`, and `home` areas. Numbers show the order in which Claude read or edited documents during the latest response. This is the **trail**. New documents and links have their own markers. Both sets of markers show until you send your next message.
 
 Click a node to open that document in a side panel. You can edit it right away with the pencil button, or select a sentence to leave a comment.
 
-When you send your next message, the **Hook** announces your comments as "things to process", and Claude handles them with `/siloroot:feedback`. The viewer screens are described in detail in [Viewer](../reference/viewer.md).
+When you send your next message, a hook tells Claude about your comments. Claude uses `/siloroot:feedback` to review and address them. See [Editing and comments](../reference/viewer.md#editing-and-comments) for the viewer controls.
 
 ## In between: study and habits
 
@@ -99,6 +87,4 @@ Besides the work, other things build up too.
 
 ## The next day: no need to explain again
 
-When you open a new session, the rules, conventions and your profile go in again. Claude can read the roadmap, the decision records and yesterday's work log as documents.
-
-So you don't need to explain again what you did and decided yesterday.
+In the same project, say "Let's pick up the offline feature from yesterday." Claude can check the work log to see where you stopped and read the decision record to see why you chose SQLite before continuing.

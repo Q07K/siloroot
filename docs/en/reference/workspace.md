@@ -1,8 +1,6 @@
 # Created files
 
-This page goes through the files and folders `/siloroot:init` creates, one by one. The current workspace layout is "layout 4", and it has been this layout since 0.8.0.
-
-SiloRoot has two kinds of workspace.
+`/siloroot:init` creates a workspace for the project and connects it to a personal home folder shared across your projects. The paths below describe layout 4, introduced in version 0.8.0.
 
 - **Project**: one per project, in `.siloroot/` inside the project folder.
 - **Home**: one folder per person. The default location is `<user folder>/siloroot-home`. The first time you run init, it asks where to put it and creates it.
@@ -98,7 +96,7 @@ If you run init again, it asks only about documents not yet brought in or left. 
 
 ## Bringing it to the team
 
-When solo use has gone well, run init and say "bring it to the team" (팀에 들이자). Claude shows a plan first and changes nothing until you agree.
+To manage the imported documents with your team, run `/siloroot:init` and say "bring it to the team" (팀에 들이자). Claude shows which files will move and which paths will change, then applies the plan after you approve it.
 
 ### What changes
 
