@@ -1,6 +1,6 @@
 # Usage log
 
-So you can see where SiloRoot is slow or uses many tokens, it writes one line of record for each step. This page explains what is recorded, how to see the summary, and how to read the numbers.
+Use the usage log to compare the time and tokens spent on turns that read or edit documents with other turns. SiloRoot records turns and automated steps in a local file that you can inspect with the summary script.
 
 ## What is kept and where
 

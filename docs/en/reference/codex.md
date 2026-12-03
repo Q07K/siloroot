@@ -1,6 +1,6 @@
 # Use from Codex
 
-If you already ran init to create a SiloRoot workspace, you can use it from Codex too. Codex also follows the SiloRoot rules, and the documents Codex read and edited show up in the viewer's trail.
+Open a workspace created with `/siloroot:init` in Codex to use the same rules and documents. After you install the plugin and trust its hooks, the viewer's trail shows which documents Codex read or edited.
 
 ## Install
 

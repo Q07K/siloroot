@@ -2,19 +2,19 @@
 
 ## Does it use more tokens?
 
-Yes. Every session puts the rules and conventions into Claude's context, and every request writes the work log and documents.
+Loading rules and conventions and reading or writing records uses tokens. The amount depends on the documents Claude works with.
 
-You can measure how much more yourself. SiloRoot records on this PC the time and tokens for each step, and the length in characters of the rules loaded every turn. How to read it is in [Usage log](../reference/metrics.md).
+Use the [usage log](../reference/metrics.md) to compare token counts for document-related turns with other turns and see how many characters the rules add.
 
 ## Can I use it with tools other than Claude Code?
 
-You can use it with Codex. See [Use from Codex](../reference/codex.md).
+You can use an existing SiloRoot workspace with Codex. See [installation and hook setup for Codex](../reference/codex.md).
 
 In other tools, such as a local LLM or another chat app, the hooks and skills don't run. The workspace documents are plain Markdown files, though, so you can open, read and edit them in any other editor or notes app.
 
 ## Can I use it in English?
 
-Not yet. The templates it creates in the workspace, the skill text and the viewer screens are Korean only for now.
+This guide is available in English. The workspace templates, skill instructions, and viewer interface are currently in Korean.
 
 ## Can I use it with my team?
 
@@ -29,25 +29,22 @@ The detailed steps are in [Created files](../reference/workspace.md#trying-it-al
 
 ## Will my personal notes end up in the team repository?
 
-No.
+Your local Git exclude list (`.git/info/exclude`) keeps new `private/` documents out of `git status`. Your personal home is a separate folder outside the project.
 
-- `private/` is in this PC's git exclude list (`.git/info/exclude`), so it is not something to commit.
-- The home is a folder outside the project, so it has nothing to do with the team repository.
-
-SiloRoot doesn't change the `.gitignore` and `CLAUDE.md` your team shares.
+SiloRoot uses local repository settings and leaves the team's `.gitignore` and `CLAUDE.md` as they are.
 
 ## Does the viewer send anything out?
 
-No. The viewer only opens on `127.0.0.1` and makes no external network requests.
+The viewer server listens on `127.0.0.1` and is accessible from a browser on the same computer.
 
-The usage log also stays only in `.siloroot/state/` on this PC. It keeps only values such as step names, time taken and token counts, and never records document content or prompts.
+The separate [usage log](../reference/metrics.md) stays in `.siloroot/state/`. It records data such as step names, durations, and token counts. It omits document content and prompts.
 
 ## What if Claude doesn't follow the rules?
 
 Rules are text that Claude reads and follows, so they can occasionally be missed. Depending on the situation, do this:
 
 - **When it didn't keep a document**: say "keep that as a document" or "add it to the work log".
-- **When it broke a team agreement**: put that agreement as a document in the conventions (`shared/conventions/`). A hook puts the full text of the conventions in when a session opens and after the conversation is compacted, so they are followed more reliably.
+- **When it missed a team agreement**, write that agreement in `shared/conventions/`. The [conventions hook](../reference/viewer.md#adding-conventions) loads it when a session opens and after context compaction.
 - **When it keeps forgetting your preference**: say "From now on, always …". It goes into the profile in your home and into the sessions of every project.
 
 The difference between rules and hooks is in [How SiloRoot works](./how-it-works.md#rules-and-hooks).
@@ -60,6 +57,6 @@ If you turn on auto-update, Claude Code gets new versions by itself. How to turn
 
 ## What if my home path has a space?
 
-It won't work. The rules file loads the profile in your home with one `@path` line, and that line stops at a space. If init is given a path with a space, it asks for another location.
+Claude Code loads your profile with an `@path` reference, where a space ends the path. If setup finds a space in that path, it asks you to pick another location.
 
-If the home is under your user folder, only the path after the user folder is checked. So a space in the name of the user folder itself is fine.
+A home folder under your user folder can use the `~/` shorthand. In that case, spaces in the user folder name are fine. Use folder names without spaces for the rest of the path.

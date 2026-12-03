@@ -1,6 +1,6 @@
 # Updating
 
-When a new version is out, all you need to run is `/siloroot:update`. This page explains what that command does, how to turn on auto-update, and what changes in a version that changes the workspace layout.
+Run `/siloroot:update` to check the plugin version and bring the rules and folder guides in your workspace and home up to date. If a release changes the folder layout, use `/siloroot:migrate` to move the documents.
 
 ## What `/siloroot:update` does
 

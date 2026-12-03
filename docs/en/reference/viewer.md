@@ -1,8 +1,8 @@
 # Viewer
 
-The viewer shows the workspace's documents in your browser. You read documents, edit them, leave comments, and see in a graph how documents connect and which documents Claude went through.
+Read, edit, and comment on workspace Markdown files in the browser. The "연결" (Connections) screen shows links between documents and the order in which Claude read or edited them.
 
-The address is `http://127.0.0.1:<port>`. The port is in `port` in `.siloroot/config.json`. The viewer opens only on this PC and makes no outside network requests.
+Open the viewer from the same computer at `http://127.0.0.1:<port>`. Look up the port number in the `port` field of `.siloroot/config.json`.
 
 ## When the viewer starts
 
