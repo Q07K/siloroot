@@ -81,7 +81,8 @@ When you send your next message, a hook tells Claude about your comments. Claude
 Besides the work, other things build up too.
 
 - **Study**: learn a concept through Q&A with `/siloroot:note`. When questions drift to a neighboring topic, the note is split and the parts are linked.
-- **Verify**: say "검증해 줘" (verify me, `/siloroot:verify`), and Claude asks questions, grades your answers and updates the note's understanding level.
+- **Verify**: say "검증해 줘" (verify me, `/siloroot:verify`), and Claude asks questions, grades your answers and updates the note's understanding level. Because the explanations in a note are usually written by AI and can be wrong, one of the questions asks you to find what in the note might be wrong.
+- **Real-world log**: passing the Q&A does not show that the idea holds up in practice; using it does. So when you use a concept you studied in a project, the note's "실전 기록" (real-world log) gets a line saying whether it held, was wrong, or needed a fix. When a project issue is closed as resolved, Claude adds that line to the notes for the concepts it relied on.
 - **Preferences**: say "From now on, always …", and it goes into the profile in your home (`profile.md`) and is used in every project.
 - **Habits**: habits Claude notices while working stay as candidates only. They are not used until you approve them.
 
