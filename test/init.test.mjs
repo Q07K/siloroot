@@ -155,7 +155,9 @@ test('이미 있는 CLAUDE.md는 바이트 그대로, 이미 있는 CLAUDE.local
   assert.equal(count(now, '@.siloroot/CLAUDE.md'), 1);
   const ignore = read(root, '.ignore');
   assert.ok(ignore.startsWith('build/\n'));
-  assert.equal(count(ignore, '!.siloroot/'), 1);
+  for (const line of ['!.siloroot/', '!.siloroot/private/', '!.siloroot/*.md']) {
+    assert.equal(ignore.split(/\r?\n/).filter(l => l === line).length, 1, line);
+  }
   assert.ok(r1.updated.includes('CLAUDE.local.md') && r1.updated.includes('.ignore'));
 });
 

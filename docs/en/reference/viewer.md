@@ -68,7 +68,21 @@ A connection that points to another workspace, such as `home:…` or `<name>:…
 
 ## Trail: the documents Claude went through
 
-While Claude answers, the documents it read and edited are kept on the graph in order. This is called the trail.
+When you return to the graph from another tab, the viewer reuses its layout and paths for the same documents. On reopening, the server shows its saved graph while checking for changes. The first visit and recovery from an invalid index require a full scan.
+
+With more than 2,000 documents, the Connections tab uses WebGL 2 to draw every document and connection that passes your filters. Overlapping lines look darker. Click a folder name to zoom in or select a point to open the document. Drag a point to move it or drag the background to pan.
+
+Adding, removing or moving ordinary documents refreshes affected documents and links. Policy changes, external references and large batches can trigger a full refresh. Keep `graph-index-private.json` in the private state directory. It contains private document data.
+
+The **trail** shows the documents Codex or Claude Code read or edited during a reply. Open **연결 → 흔적** in the local viewer. Follow the most recent session or select one session to keep it in view.
+
+When using `/siloroot:search`, candidates appear separately. Multiple lines from the same document count as one document. Select a row such as **9행 읽음** to highlight line 9 with its surrounding source. The viewer shows the current file, so edits can change what appears at that line.
+
+With WebGL 2 unavailable, the viewer falls back to the standard graph. Zoom out below 65% to see folders and click a circle to browse 500 documents at a time in large workspaces.
+
+The server loads ordinary document bodies on demand. Refresh if the file has changed since the page loaded. Standalone HTML files still include the text.
+
+In this fallback view, above 2,000 eligible documents the viewer shows up to 500 local documents, prioritizing the trail, neighbors and recent changes. Search covers the entire workspace in both views. A read-only state directory can prevent trail recording.
 
 - Each node gets the number of the step at which it was visited. A document visited twice has two numbers, like `2·6`.
 - If two documents visited one after the other are already connected, that line fills with color from the earlier document toward the next. Reads use the accent color and edits use yellow.

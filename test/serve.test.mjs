@@ -55,6 +55,42 @@ test('첫 화면에 SiloRoot 이름이 있다', async () => {
   assert.match(await r.text(), /SiloRoot/);
 });
 
+test('웹 전용 본문과 변경 선은 전체 빌드와 같은 경로와 행을 사용한다', async () => {
+  const rel = '02-study/a.md';
+  const before = fs.readFileSync(path.join(root, rel), 'utf8');
+  const peer = '02-study/web-data.md';
+  try {
+    write(root, peer, '# 다른 문서\n');
+    write(root, rel, '---\ntype: study\nstatus: 검증 전\nrelated: [' + peer + ']\n---\n# a\n고유 본문 0741\n');
+    const data = await (await fetch(base + '/data?web')).json();
+    const doc = data.docs.find(d => d.path === rel), target = data.docs.findIndex(d => d.path === peer);
+    assert.equal(doc.text, undefined);
+    assert.equal(doc.fm.related, undefined);
+    assert.ok(target >= 0);
+    assert.deepEqual(doc.arcs, [target * 3 + data.kinds.indexOf('prop')]);
+    const r = await post('/api/document', { path: rel });
+    assert.equal(r.status, 200);
+    const src = await r.json();
+    assert.equal(src.hash, doc.hash);
+    assert.equal(src.text.split('\n')[6], '고유 본문 0741');
+    for (const file of ['../outside.md', '.hidden.md', '02-study/../02-study/a.md', '', '/02-study/a.md']) {
+      assert.ok((await post('/api/document', { path: file })).status >= 400);
+    }
+    write(root, rel, '# 변경\n[연결](web-data.md)\n');
+    const delta = generation => post('/api/graph-delta', { paths: [rel], generation });
+    assert.equal((await delta('old')).status, 409);
+    const update = await (await delta(data.generation)).json();
+    assert.equal(update.docs.length, 1);
+    assert.deepEqual(update.docs[0].links, [{ to: peer, kind: 'link' }]);
+    assert.equal(update.docs[0].linkMap['web-data.md'], peer);
+    write(root, rel, '# 변경\n<!-- siloroot:depends 02-study/web-data.md -->');
+    assert.equal((await delta(data.generation)).status, 409);
+  } finally {
+    write(root, rel, before);
+    fs.rmSync(path.join(root, peer), { force: true });
+  }
+});
+
 test('댓글은 설정의 feedback 폴더에 대기 상태로 생긴다', async () => {
   const r = await post('/api/feedback', { target: '02-study/a.md', body: '여기 다시 보기' });
   assert.equal(r.status, 200);
@@ -63,6 +99,16 @@ test('댓글은 설정의 feedback 폴더에 대기 상태로 생긴다', async 
   const text = fs.readFileSync(path.join(root, j.path), 'utf8');
   assert.match(text, /^type: feedback$/m);
   assert.match(text, /^status: 대기$/m);
+});
+
+test('초안 점검은 변경할 본문을 보고 원문을 유지한다', async () => {
+  const rel = '02-study/a.md';
+  const original = fs.readFileSync(path.join(root, rel), 'utf8');
+  const r = await post('/api/check', { path: rel, text: '# 속성 없음' });
+  assert.equal(r.status, 200);
+  assert.ok((await r.json()).issues.some(x => x.doc === rel && x.msg.includes('type')));
+  assert.equal(fs.readFileSync(path.join(root, rel), 'utf8'), original);
+  assert.equal((await post('/api/check', { path: '../bad.md', text: '밖' })).status, 400);
 });
 
 test('설정 파일은 웹에서 고칠 수 없다', async () => {
@@ -196,4 +242,17 @@ test('서버가 켜진 채 모양 2에서 3으로 옮겨도 새 댓글은 privat
   } finally {
     c.kill();
   }
+});
+
+test('연결 화면에서 선택한 세션만 보고 경로를 세션으로 받지 않는다', async () => {
+  const cfg = loadConfig(root);
+  appendTrail(cfg, 'tab-1', [{ kind: 'search', paths: ['one.md'] }, { kind: 'read', path: 'one.md', source: 'search', line: 9 }]);
+  appendTrail(cfg, 'tab-2', [{ kind: 'read', path: 'two.md' }]);
+  const first = await (await fetch(base + '/trail?session=tab-1')).json();
+  assert.equal(first.session, 'tab-1');
+  assert.ok(first.sessions.includes('tab-2'));
+  assert.deepEqual(first.matches, ['one.md']);
+  assert.deepEqual(first.items.map(x => x.line), [9]);
+  assert.equal((await fetch(base + '/trail?session=..%2Foutside')).status, 400);
+  assert.equal((await (await fetch(base + '/trail?session=missing')).json()).items.length, 0);
 });

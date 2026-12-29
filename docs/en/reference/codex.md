@@ -39,6 +39,8 @@ However, Codex limits hook output to about 2,500 tokens. So when the conventions
 
 ## Viewer and trail
 
+Use `/siloroot:search` to request the search tool explicitly. After upgrading, start a new session and run `/siloroot:update` to refresh the workspace instructions. Check the plugin path and search arguments when asked for permission. Other read tools may leave only a document path in the trail.
+
 If the viewer is off, start it yourself.
 
 ```powershell

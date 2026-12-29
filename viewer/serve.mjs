@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SiloRoot 뷰어를 이 PC 안에서만 열어 보는 작은 서버. 127.0.0.1에만 붙는다.
-// - 새로 고칠 때마다 뷰어를 다시 만든다. 이전 상태는 그대로 두어서 "최근 바뀐 것"이 쌓인다.
+// - 기존 연결 색인을 먼저 표시하고 파일 변경을 대조한다. 이전 상태는 그대로 두어서 "최근 바뀐 것"이 쌓인다.
 // - 화면의 "다 확인했어요"를 누르면 지금 상태를 이전 상태로 저장한다.
 // - 화면에서 댓글(피드백)을 남기고, 문서를 고치고, 규칙 후보를 승인할 수 있다. 쓰는 곳은 아래 safePath가 정한다.
 // 실행: node viewer/serve.mjs <프로젝트 폴더>  →  http://127.0.0.1:<설정의 port>
@@ -16,10 +16,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { scanDocuments, readDocument } from '../lib/documents.mjs';
+import { loadIndex, graphTurn, preparePatch, commitPatch, changedPaths } from './graph-index.mjs';
+import { renderPage } from './render.mjs';
 import { summarize } from './diff.mjs';
+import { inspectWorkspace } from '../lib/task-context.mjs';
 import { loadConfig, pluginVersion, DEFAULT_DIRS } from '../lib/config.mjs';
 import { placesOf, localPlace } from '../lib/layout.mjs';
-import { trailDir, latestTrail, readTurn } from '../lib/trail.mjs';
+import { trailDir, latestTrail, readTurn, safeSession, turnNew } from '../lib/trail.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = (() => { try { return pluginVersion(); } catch { return null; } })();
@@ -31,7 +35,7 @@ const ROOT = path.resolve(process.env.VIEWER_ROOT || process.cwd());
 const CFG = loadConfig(ROOT) || { port: 4180, docsRoot: ROOT, dirs: { ...DEFAULT_DIRS }, stateDir: path.join(ROOT, '.siloroot', 'state') };
 // ROOT는 프로젝트 폴더(빌드 인자, /health). 문서를 읽고 쓰는 기준은 DOCS다. 감싼 배치면 프로젝트의 .siloroot/.
 const DOCS = CFG.docsRoot;
-const HTML = path.join(CFG.stateDir, 'viewer-private.html');
+const HTML = path.join(CFG.stateDir, 'viewer-web-private.html');
 const EDIT_LOG = path.join(CFG.stateDir, 'web-edits.jsonl');
 // 뷰어 댓글 자리(lib/layout.mjs). 모양 3 프로젝트는 private/feedback
 // 서버가 켜져 있는 동안 /siloroot:migrate가 모양을 바꿀 수 있어 쓸 때마다 설정을 다시 읽는다(옛 폴더를 되살리지 않게)
@@ -44,9 +48,26 @@ const STATUS = {
 };
 const KINDS = ['표현', '내용', '구조', '기타'];
 
-const build = (extra) => execFileSync(process.execPath, [path.join(here, 'build.mjs'), ROOT, ...extra], {
-  cwd: ROOT, stdio: 'ignore', windowsHide: true, env: { ...process.env, VIEWER_ROOT: ROOT }, // 창 없는 서버의 자식이 콘솔 창을 띄우지 않게
-});
+let graphIndex, generation, lastPatch;
+function currentIndex() {
+  const record = loadIndex(CFG);
+  return record && (!generation || record.data.generation === generation) ? record : null;
+}
+
+function buildWeb(dataOnly = false) {
+  const id = crypto.randomUUID();
+  build(['--keep-snapshot', '--web', id, '--persist-graph', ...(dataOnly ? ['--data-only'] : [])]);
+  generation = id;
+
+}
+function build(extra) {
+  graphIndex = null;
+  const output = execFileSync(process.execPath, [path.join(here, 'build.mjs'), ROOT, ...extra, '--graph-json'], {
+    cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+    windowsHide: true, env: { ...process.env, VIEWER_ROOT: ROOT },
+  });
+  try { graphIndex = JSON.parse(output); } catch { /* 큰 그래프는 새 메시지에서 다시 빌드한다 */ }
+}
 const today = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
 const norm = (t) => t.replace(/^﻿/, '').replace(/\r\n/g, '\n');
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
@@ -83,8 +104,10 @@ function onChange(rel) {
   if (!rel) return;
   const p = rel.split(path.sep).join('/');
   if (p.split('/').some((seg) => seg.startsWith('.') || seg.startsWith('_') || seg === 'node_modules')) return;
-  if (!/\.(md|svg|png|jpe?g|gif|webp)$/i.test(p)) return;
+  if (!/\.(md|markdown|svg|png|jpe?g|gif|webp)$/i.test(p)) return;
   if (!inDocs(path.join(DOCS, rel))) return; // 뷰어 생성물(state)은 알리지 않는다
+  graphIndex = null;
+  lastPatch = null;
   pending.add(p);
   clearTimeout(timer);
   timer = setTimeout(() => {
@@ -100,14 +123,25 @@ try { fs.watch(DOCS, { recursive: true }, (_e, f) => onChange(f)); } catch (e) {
 // 새 메시지 표(trail/turn.json)가 바뀌었으면 알리기 전에 빌드해, 새 점과 새 선의 기준을 Claude가 고치기 전 모습으로 잡는다.
 // 붙은 화면이 없으면 빌드하지 않는다(메시지마다 빌드하지 않게). 그때는 화면을 연 뒤 첫 빌드가 기준을 잡는다(lib/trail.mjs turnNew).
 let trailTimer = null, turnAt = (readTurn(CFG) || {}).at ?? null;
-const trailNow = () => ({ ...latestTrail(CFG), turn: turnAt });
+const trailNow = (selected = null) => {
+  const sessions = [];
+  const trail = latestTrail(CFG, selected, sessions);
+  return { ...trail, turn: turnAt, ...(sessions.length && { sessions }) };
+};
 function onTrail() {
   clearTimeout(trailTimer);
   trailTimer = setTimeout(() => {
     const at = (readTurn(CFG) || {}).at ?? null;
     if (at !== turnAt) {
       turnAt = at;
-      if (clients.size) try { build(['--keep-snapshot', '--data-only']); } catch (e) { console.error('새 메시지 기준을 잡지 못했습니다:', e.message); }
+      if (clients.size) try {
+        if (graphIndex?.links) turnNew(CFG, graphIndex.nodes, graphIndex.links);
+        else {
+          const record = currentIndex();
+          if (record) graphTurn(CFG, record.data);
+          else build(['--keep-snapshot', '--data-only', '--web', generation || 'turn']);
+        }
+      } catch (e) { console.error('새 메시지 기준을 잡지 못했습니다:', e.message); }
     }
     const msg = 'event: trail\ndata: ' + JSON.stringify(trailNow()) + '\n\n';
     for (const res of clients) res.write(msg);
@@ -162,10 +196,61 @@ function nextFeedbackPath() {
   }
 }
 
+import { sharedSearch } from '../lib/search-service.mjs';
+
 async function api(req, res) {
   if (!trusted(req)) return send(res, 403, { error: '이 화면에서 보낸 요청만 받습니다.' });
   const body = await readBody(req);
 
+  if (req.url === '/api/graph-sync') {
+    const record = currentIndex();
+    if (!record || body.generation !== generation) return send(res, 409, { reload: true });
+    const paths = await changedPaths(CFG, record);
+    if (!paths || paths.length > 32 || body.generation !== generation) return send(res, 409, { reload: true });
+    return send(res, 200, { paths });
+  }
+  if (req.url === '/api/document' || req.url === '/api/graph-delta') {
+    const patch = req.url === '/api/graph-delta';
+    const paths = patch ? body.paths : [body.path];
+    if (!Array.isArray(paths) || !paths.length || paths.length > 32 ||
+        paths.some(p => typeof p !== 'string' || !p || p.length > 2048 || !/\.(md|markdown)$/i.test(p))) {
+      return send(res, 400, { error: '문서 경로를 확인하세요.' });
+    }
+    if (!patch) {
+      const { files } = await scanDocuments(CFG, { exactPath: body.path });
+      if (files.length !== 1 || files[0].path !== body.path) return send(res, 404, { reload: true });
+      return send(res, 200, await readDocument(files[0]));
+    }
+    // 같은 변경을 받은 다른 탭도 직전 패치를 쓸 수 있다.
+    if (clients.size > 1 && lastPatch && generation === lastPatch.delta.next && body.generation === lastPatch.delta.generation &&
+        paths.length === lastPatch.paths.length && paths.every(p => lastPatch.paths.includes(p)))
+      return send(res, 200, lastPatch.delta);
+    const record = currentIndex();
+    if (record && generation === body.generation) {
+      const update = await preparePatch(CFG, record, paths);
+      if (update && generation === body.generation && commitPatch(CFG, record, update)) {
+        lastPatch = { paths, delta: update.delta };
+        generation = update.delta.next;
+        graphIndex = null;
+        return send(res, 200, update.delta);
+      }
+    }
+    return send(res, 409, { reload: true });
+  }
+  if (req.url === '/api/search') {
+    const { query, folder, types, statuses, tags, offset, match, rank } = body;
+    if (typeof query !== 'string' || query.length > 512 || typeof folder !== 'string' ||
+        folder.length > 512 || folder.split('/').some(p => p && (/^[._]/.test(p) || p === 'node_modules')) ||
+        ![types, statuses, tags].every(v => Array.isArray(v) && v.length <= 1 &&
+          v.every(s => typeof s === 'string' && s.length < 256)) ||
+        !Number.isSafeInteger(offset) || offset < 0 || !['auto','all','phrase'].includes(match) ||
+        !['field','bm25'].includes(rank)) return send(res, 400, { error: '검색 조건을 확인하세요.' });
+    const area = CFG.schema >= 3 && CFG.mode !== 'home' && ['shared','private'].includes(folder);
+    const { result } = await sharedSearch(CFG, { query, folder: area ? '' : folder,
+      scope: area ? folder : 'workspace', types, statuses, tags, offset, match, rank, limit: 30 },
+      { resident: true });
+    return send(res, 200, result);
+  }
   if (req.url === '/api/feedback') {
     const target = safePath(body.target);
     const text = String(body.body || '').trim();
@@ -194,6 +279,15 @@ async function api(req, res) {
     return send(res, 200, { ok: true });
   }
 
+  if (req.url === '/api/check') {
+    const p = safePath(body.path);
+    if (!p || typeof body.text !== 'string') return send(res, 400, { error: '점검할 문서를 확인하세요.' });
+    const { index, skipped } = await inspectWorkspace(CFG, { draft: { path: p.rel, text: norm(body.text) } });
+    if (!index.byPath.has(p.rel)) return send(res, 400, { error: '점검할 문서를 읽을 수 없습니다.' });
+    const { required, unresolved } = index.policy({ target: p.rel, action: 'edit' });
+    return send(res, 200, { issues: index.issuesFor(p.rel, 'edit'), skipped: skipped.length,
+      required: required.map(r => r.title), unresolved: unresolved.map(r => r.path) });
+  }
   if (req.url === '/api/save') {
     const p = safePath(body.path);
     if (!p || !fs.existsSync(p.full)) return send(res, 400, { error: '고칠 수 없는 문서입니다.' });
@@ -244,6 +338,11 @@ http.createServer(async (req, res) => {
       res.end(fs.readFileSync(img.full)); return;
     }
     // 연결 그래프가 새로 고침 없이 새 문서를 넣고 뺄 때 쓰는 최신 데이터. 비교 기준은 건드리지 않는다.
+    if (req.method === 'GET' && req.url === '/data?web') {
+      buildWeb(true);
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(fs.readFileSync(path.join(CFG.stateDir, 'data-web-private.json'))); return;
+    }
     if (req.method === 'GET' && req.url === '/data') {
       build(['--keep-snapshot', '--data-only']);
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -257,16 +356,26 @@ http.createServer(async (req, res) => {
       req.on('close', () => clients.delete(res));
       return;
     }
-    if (req.method === 'GET' && req.url === '/trail') {
+    if (req.method === 'GET' && (req.url === '/trail' || req.url.startsWith('/trail?'))) {
+      const selected = new URL(req.url, 'http://localhost').searchParams.get('session');
+      if (selected !== null && !safeSession(selected)) return send(res, 400, { error: '잘못된 세션' });
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(JSON.stringify(trailNow())); return;
+      res.end(JSON.stringify(trailNow(selected))); return;
     }
     if (req.method === 'GET' && req.url === '/health') {
       const viewers = [...clients].filter((c) => !c.headless).length;
       return send(res, 200, { siloroot: true, root: ROOT, viewers, version: VERSION, pid: process.pid });
     }
     if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?'))) {
-      build(['--keep-snapshot']);
+      const cached = new URL(req.url, 'http://localhost').searchParams.has('fresh') ? null : currentIndex();
+      if (cached) {
+        const { data } = cached;
+        generation = data.generation;
+        if ((data.turn?.at ?? null) !== (readTurn(CFG)?.at ?? null)) data.turn = graphTurn(CFG, data);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-siloroot-graph': 'cached' });
+        res.end(renderPage({ ...data, checking: true })); return;
+      }
+      buildWeb();
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(fs.readFileSync(HTML)); return;
     }

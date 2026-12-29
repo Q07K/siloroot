@@ -31,11 +31,14 @@ test('dirs 일부만 쓰면 나머지는 기본값', () => {
 
 test('쓰는 중인 포트는 건너뛴다', async () => {
   const srv = net.createServer();
-  await new Promise((r) => srv.listen(4180, '127.0.0.1', r)).catch(() => {});
+  await new Promise((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', resolve);
+  });
+  const first = srv.address().port, last = Math.min(first + 100, 65535);
   try {
-    const port = await findFreePort(4180);
-    assert.notEqual(port, 4180);
-    assert.ok(port > 4180 && port <= 4299);
+    const port = await findFreePort(first, last);
+    assert.ok(port > first && port <= last);
   } finally {
     srv.close();
   }

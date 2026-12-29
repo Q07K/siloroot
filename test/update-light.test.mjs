@@ -253,3 +253,16 @@ test('--versions --from-files는 claude 명령 없이 Claude Code 파일을 읽�
   const n = run();
   assert.equal(n.error, 'not-installed'); assert.equal(n.source, 'files');
 });
+
+test('Codex 및 별도 설치 경로의 플러그인을 개발 사본과 구분한다', () => {
+  const prior = process.env.CLAUDE_CONFIG_DIR;
+  try {
+    process.env.CLAUDE_CONFIG_DIR = path.join(REPO, 'test-config');
+    assert.equal(isDevCopy('/home/user/.codex/plugins/cache/test/siloroot/0.8.20/scripts'), false);
+    assert.equal(isDevCopy(path.join(process.env.CLAUDE_CONFIG_DIR, 'plugins/cache/test/siloroot/0.8.20/scripts')), false);
+    assert.equal(isDevCopy(path.join(REPO, 'scripts')), true);
+  } finally {
+    if (prior === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prior;
+  }
+});
