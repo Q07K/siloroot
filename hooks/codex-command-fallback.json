@@ -1,0 +1,69 @@
+{
+  "description": "세션을 시작하거나 대화를 압축한 뒤 SiloRoot 작업 규칙(Codex는 CLAUDE.local.md를 읽지 않으므로)과 컨벤션 내용을 맥락에 넣고, SiloRoot 문서를 읽거나 패치한 흔적을 남기고, 새 메시지에서 현재 세션의 흔적을 비우고 추적 중인 규칙 변경을 알린다.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT, 'scripts', 'rules.mjs')).href)\"",
+            "timeout": 10,
+            "additionalContextLimit": 12000
+          },
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT, 'scripts', 'conventions.mjs')).href)\" -- --max-chars 3000",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "siloroot_prompt",
+            "tool": "siloroot_turn",
+            "input": {
+              "cwd": "${cwd}",
+              "session_id": "${session_id}",
+              "turn_id": "${turn_id}"
+            },
+            "timeout": 10
+          },
+          {
+            "type": "mcp_tool",
+            "server": "siloroot_recovery",
+            "tool": "siloroot_turn",
+            "input": {
+              "cwd": "${cwd}",
+              "session_id": "${session_id}",
+              "turn_id": "${turn_id}"
+            },
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT, 'scripts', 'trail.mjs')).href)\" -- --fallback",
+            "commandWindows": "$raw = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::UTF8).ReadToEnd(); $done = $false; try { $done = & \"$env:PLUGIN_ROOT/scripts/prompt-done.ps1\" $raw } catch {}; if ($done -ne $true) { $OutputEncoding = [Text.UTF8Encoding]::new($false); $raw | node \"$env:PLUGIN_ROOT/scripts/trail.mjs\" --fallback }",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT, 'scripts', 'trail.mjs')).href)\"",
+            "async": true,
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

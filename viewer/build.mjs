@@ -8,24 +8,29 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { scanDocuments, readDocument, mapFiles, parseFrontmatter, titleOf, digest as hash } from '../lib/documents.mjs';
+import { renderPage } from './render.mjs';
+import { watchRefs, saveIndex } from './graph-index.mjs';
 import { diffLines, compact } from './diff.mjs';
 import { loadConfig, DEFAULT_DIRS } from '../lib/config.mjs';
 import { AI_COMMENT_FILE, AI_COMMENT_HOUR } from '../lib/me-schedule.mjs';
 import { timeScript } from '../lib/metrics.mjs';
-import { VOCAB, TYPE_LABEL } from '../lib/vocab.mjs';
-import { placesOf, localPlace, folderRules, groupOf, slotFolders } from '../lib/layout.mjs';
-import { readUser, workspaceRoot, WS_REF } from '../lib/user.mjs';
-import { makeIndex, resolveTarget as resolveLink } from '../lib/links.mjs';
-import { turnNew } from '../lib/trail.mjs';
+import { tagsOf, workspaceRefs } from '../lib/document-check.mjs';
+import { contextIndex } from '../lib/task-context.mjs';
+import { readReviews, reviewStatus } from '../lib/review.mjs';
+import { TYPE_LABEL } from '../lib/vocab.mjs';
+import { placesOf, localPlace, groupOf, slotFolders } from '../lib/layout.mjs';
+import { readUser, workspaceRoot } from '../lib/user.mjs';
+import { extractLinks, webData } from './web-data.mjs';
+import { makeIndex } from '../lib/links.mjs';
+import { readTurn, turnNew } from '../lib/trail.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 // 비교 기준(이전 상태)은 사용자가 "다 확인했어요"를 눌렀을 때(--seen)만 새로 잡는다.
 // 그래야 AI가 점검하려고 실행해도 "최근 바뀐 것"이 지워지지 않는다. --keep-snapshot은 예전 이름이라 그냥 받아 둔다.
 const KEEP_SNAPSHOT = !args.includes('--seen');
 // --data-only: 뷰어 HTML 대신 데이터만 data-private.json에 쓴다. 서버가 그래프를 실시간으로 고칠 때 쓴다(serve.mjs의 /data).
+const web = args.includes('--web') ? args[args.indexOf('--web') + 1] : null;
 const DATA_ONLY = args.includes('--data-only');
 // 폴더는 인자, VIEWER_ROOT 환경 변수, 지금 폴더 순으로 정한다.
 const ROOT = path.resolve(args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--seen-path') || process.env.VIEWER_ROOT || process.cwd());
@@ -46,122 +51,32 @@ const IDEAS = L('ideas') || L('personalIdeas');
 const PROFILE_FILE = L('profile'), WRITING = L('writingGuide'), AI_COMMENT = L('aiComment');
 const EDIT_LOG = path.join(CFG.stateDir, 'web-edits.jsonl');
 const OUT_DIR = CFG.stateDir;
-const OUT_HTML = path.join(OUT_DIR, 'viewer-private.html');
+const OUT_HTML = path.join(OUT_DIR, web ? 'viewer-web-private.html' : 'viewer-private.html');
 const SNAP = path.join(OUT_DIR, 'snapshot-private.json');
-const TEMPLATE = path.join(here, 'template.html');
-const MAX_FILE = 2 * 1024 * 1024;
-
-// ---------- 1. 문서 찾기 ----------
-// 점(.)이나 밑줄(_)로 시작하는 폴더는 설정이나 임시 작업 폴더라 건너뛴다. 뷰어 생성물 폴더(state)도 건너뛴다.
-function walk(dir, out) {
-  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (ent.name.startsWith('.') || ent.name.startsWith('_') || ent.name === 'node_modules') continue;
-    if (ent.isSymbolicLink()) continue;
-    const full = path.join(dir, ent.name);
-    if (full === CFG.stateDir) continue;
-    if (ent.isDirectory()) walk(full, out);
-    else if (/\.(md|markdown)$/i.test(ent.name)) out.push(full);
-  }
-  return out;
-}
-
-const toRel = (full) => path.relative(DOCS, full).split(path.sep).join('/');
-
-const files = (fs.existsSync(DOCS) ? walk(DOCS, []) : []).filter((f) => fs.statSync(f).size <= MAX_FILE);
-const LINK_INDEX = makeIndex(files.map(toRel));
+const { files, skipped } = await scanDocuments(CFG);
+const originals = (await mapFiles(files, async file => {
+  try { return await readDocument(file, { refs: !web }); }
+  catch { skipped.push(file.path); }
+})).filter(Boolean);
+const LINK_INDEX = makeIndex(originals.map(d => d.path));
 const { mdSet } = LINK_INDEX;
 
 // ---------- 2. 링크 해석 ----------
 // 다른 작업 공간을 가리키는 경로: home:study/a.md, <프로젝트 이름>:shared/issues/x.md (이름은 user.json)
 // 이름 규칙은 lib/user.mjs의 WS_REF. C:/x.md는 걸리지 않고, https://...는 이름 https가 등록되지 않아 버려진다
 const USER = readUser();
-const SAME = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
-const ROOT_SLASH = ROOT.split(path.sep).join('/');
-// 이 작업 공간 자신의 이름. 자기 이름으로 적은 경로는 안의 문서로 읽는다
-const SELF = CFG.mode === 'home' ? 'home' : (USER.projects.find((p) => SAME(p.path, ROOT_SLASH)) || {}).name || null;
 const wsRootOf = (name) => (name === 'home' ? USER.home : workspaceRoot(name));
 // { name, rel, known } | null. known: 홈이거나 user.json에 있는 이름
 // 모양 1·2 작업 공간은 다른 작업 공간 경로를 읽지 않는다
-function wsRef(raw) {
-  if ((CFG.schema ?? 0) < 3) return null;
-  const m = String(raw).trim().match(WS_REF);
-  if (!m) return null;
-  return { name: m[1], rel: m[2], known: m[1] === 'home' || !!workspaceRoot(m[1]) };
-}
-
-// mode 'link': 마크다운 링크. 문서 기준 상대 경로를 먼저 본다.
-// mode 'code': 백틱 안의 경로 글자. 폴더 맨 위 기준을 먼저 본다(이 폴더 문서들이 그렇게 쓴다).
-// 푸는 법은 lib/links.mjs에 있다(마이그레이션의 경로 고치기와 같이 쓴다)
-const resolveTarget = (raw, fromRel, mode) => resolveLink(LINK_INDEX, raw, fromRel, mode);
-
-function extractLinks(text, rel) {
-  const body = text
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/^\s*```[\s\S]*?^\s*```/gm, '');
-  const links = [];
-  const exts = [];
-  const linkMap = {};
-  const add = (raw, kind) => {
-    const ws = wsRef(raw);
-    if (ws && ws.name !== SELF) { if (ws.known) exts.push({ name: ws.name, target: ws.name + ':' + ws.rel, kind }); return; }
-    const target = resolveTarget(ws ? ws.rel : raw, rel, kind);
-    if (!target) return;
-    linkMap[raw] = target;
-    if (target !== rel) links.push({ to: target, kind });
-  };
-  for (const m of body.matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) add(m[1], 'link');
-  for (const m of body.matchAll(/`([^`\n]+)`/g)) add(m[1], 'code');
-  return { links, exts, linkMap };
-}
+const wsRef = workspaceRefs(CFG, USER);
 
 // ---------- 3. 문서 정보 ----------
-function parseFrontmatter(text) {
-  if (!text.startsWith('---\n')) return {};
-  const end = text.indexOf('\n---', 4);
-  if (end < 0) return {};
-  const fm = {};
-  for (const line of text.slice(4, end).split('\n')) {
-    const m = line.match(/^([A-Za-z0-9_가-힣-]+)\s*:\s*(.*)$/);
-    if (!m) continue;
-    let v = m[2].trim().replace(/^["']|["']$/g, '');
-    if (/^\[.*\]$/.test(v)) v = v.slice(1, -1).split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
-    fm[m[1]] = v;
-  }
-  return fm;
-}
-
-function titleOf(text, rel, fm) {
-  if (fm.title) return String(fm.title);
-  const noFence = text.replace(/^\s*```[\s\S]*?^\s*```/gm, '');
-  const h1 = noFence.match(/^#\s+(.+)$/m);
-  if (h1) return h1[1].replace(/\*\*/g, '').trim();
-  const prop = text.match(/프로젝트=([^/\n]+?)\s*(?:\/|\n)/);
-  if (prop) return prop[1].trim();
-  const parts = rel.split('/');
-  const base = parts[parts.length - 1].replace(/\.(md|markdown)$/i, '');
-  if (parts.length > 1 && /^readme$/i.test(base)) return parts[parts.length - 2];
-  return parts.length > 1 ? parts[parts.length - 2] + ' / ' + base : base;
-}
-
-const docs = files.map((full) => {
-  const rel = toRel(full);
-  const text = fs.readFileSync(full, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
-  const st = fs.statSync(full);
-  const fm = parseFrontmatter(text);
-  const { links, exts, linkMap } = extractLinks(text, rel);
-  return {
-    path: rel,
-    folder: groupOf(rel, CFG),
-    title: titleOf(text, rel, fm),
-    mtime: Math.round(st.mtimeMs),
-    size: st.size,
-    fm,
-    text,
-    hash: crypto.createHash('sha256').update(text).digest('hex'),
-    linkMap,
-    _links: links,
-    _exts: exts,
-  };
+const aliases = new Map();
+const docs = originals.map(d => {
+  const refs = web ? watchRefs(d, LINK_INDEX, wsRef) : null;
+  const { links, exts, linkMap } = extractLinks(d.text, d.path, LINK_INDEX, wsRef, refs?.watch);
+  if (refs) aliases.set(d.path, [...refs.aliases]);
+  return { ...d, folder: groupOf(d.path, CFG), linkMap, _links: links, _exts: exts };
 }).sort((a, b) => a.path.localeCompare(b.path));
 
 const edges = [];
@@ -190,53 +105,25 @@ for (const d of docs) {
 }
 
 // ---------- 3-1. 속성 점검과 related 연결 ----------
-// 쓸 수 있는 type과 status(VOCAB)는 lib/vocab.mjs에 있다.
-// 폴더마다 정해진 type(lib/layout.mjs의 folderRules). 폴더의 README.md는 목록이라 빠진다. 여기 없는 폴더도 type 자체는 모두 필수다.
-const REQUIRED = folderRules(CFG).map((r) => ({ prefix: r.prefix, type: r.types, skip: /(^|\/)README\.md$/i }));
-const tagsOf = (d) => { const t = d.fm && d.fm.tags; return (Array.isArray(t) ? t : t ? String(t).split(',') : []).map((s) => String(s).trim()).filter(Boolean); };
-const typeOk = (req, t) => (Array.isArray(req.type) ? req.type.includes(t) : req.type === t);
-const EXEMPT = () => false;
-const issues = [];
+const context = contextIndex(CFG, docs, { index: LINK_INDEX, wsRef });
+const { issues, related } = context;
+const reviews = readReviews(CFG, 'workspace', 'edit');
+const sharedReviews = V3_PROJECT ? readReviews(CFG, 'shared', 'edit') : new Map();
 for (const d of docs) {
-  const fm = d.fm || {};
-  const warn = (msg) => issues.push({ doc: d.path, msg });
-  const rel = fm.related ? (Array.isArray(fm.related) ? fm.related : [fm.related]) : [];
+  const policy = context.policy({ target: d.path, action: 'edit' });
+  const before = reviews.get(d.path) || sharedReviews.get(d.path);
+  const review = before && reviewStatus(context, d.path, 'edit', before);
+  const declared = context.declarationsByPath.get(d.path);
+  d.context = { required: policy.required.map(r => r.path), dependentOn: [...declared.depends],
+    unresolved: policy.unresolved.map(r => r.path), review: review?.status || 'unverified',
+    changed: review?.changes.map(c => c.path) || [] };
   d.related = [];
-  for (const r of rel) {
-    const ws = wsRef(r);
-    if (ws && ws.name !== SELF) {
-      if (ws.known) addExt(d.path, ws.name, ws.name + ':' + ws.rel, 'prop');
-      else warn('related의 "' + r + '": 작업 공간 "' + ws.name + '"를 user.json에서 찾지 못함');
-      continue;
+  for (const ref of related.get(d.path)) {
+    if (ref.name) addExt(d.path, ref.name, ref.target, 'prop');
+    else {
+      d.related.push(ref.to);
+      if (ref.to !== d.path) edges.push({ from: d.path, to: ref.to, kind: 'prop' });
     }
-    const t = resolveTarget(ws ? ws.rel : r, d.path, 'code');
-    if (!t) { warn('related의 "' + r + '" 문서를 찾지 못함'); continue; }
-    d.related.push(t);
-    if (t !== d.path) edges.push({ from: d.path, to: t, kind: 'prop' });
-  }
-  const req = REQUIRED.find((x) => d.path.startsWith(x.prefix) && !(x.skip && x.skip.test(d.path)));
-  if (req && !fm.type) warn('type: ' + [].concat(req.type).join(' 또는 ') + ' 속성이 없음');
-  else if (!fm.type && !EXEMPT(d.path)) warn('type 속성이 없음 (metadata-guide.md 3절에서 폴더 규칙을 찾는다)');
-  if (fm.type) {
-    const t = String(fm.type);
-    if (!VOCAB[t]) warn('정하지 않은 type "' + t + '" (쓸 수 있는 값: ' + Object.keys(VOCAB).join(', ') + ')');
-    else if (!fm.status) warn('status 속성이 없음');
-    else if (!VOCAB[t].includes(String(fm.status))) warn('status "' + fm.status + '"는 ' + t + '에 없는 값 (쓸 수 있는 값: ' + VOCAB[t].join(', ') + ')');
-    if (req && VOCAB[t] && !typeOk(req, t)) warn('이 폴더의 type은 ' + [].concat(req.type).join(' 또는 ') + '여야 함');
-  }
-  if (fm.created && !/^\d{4}-\d{2}-\d{2}$/.test(String(fm.created))) warn('created는 YYYY-MM-DD 형식이어야 함');
-  if (fm.type === 'study' && !tagsOf(d).length) warn('tags에 분야가 없음 (' + (L('study') || 'study') + '/README.md "노트 쓰는 법")');
-}
-
-// 방향: 모양 3 프로젝트의 공유 문서(shared/)는 팀원이 볼 수 없는 문서(private/, 다른 작업 공간)를 가리키지 않는다. 막지는 않고 대상마다 한 번 알린다
-if (V3_PROJECT) {
-  for (const d of docs) {
-    if (!d.path.startsWith('shared/')) continue;
-    const hidden = new Set([
-      ...edges.filter((e) => e.from === d.path && e.to.startsWith('private/')).map((e) => e.to),
-      ...extEdges.filter((e) => e.from === d.path).map((e) => e.target),
-    ]);
-    for (const t of hidden) issues.push({ doc: d.path, msg: '공유 문서가 팀원이 볼 수 없는 ' + t + '을 가리킴' });
   }
 }
 
@@ -497,7 +384,6 @@ if (objects.me) {
 }
 
 // ---------- 5. 지난번과 비교 ----------
-const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
 let prev = null;
 try { prev = JSON.parse(fs.readFileSync(SNAP, 'utf8')); } catch { prev = null; }
 // --seen-path <문서>: 그 문서 하나만 "확인함"으로 비교 기준을 새로 잡는다 (뷰어의 개별 확인 버튼)
@@ -514,7 +400,7 @@ if (prev) {
   for (const d of docs) {
     const old = prev.files[d.path];
     if (!old) { changes.added.push(d.path); continue; }
-    if (old.hash === hash(d.text)) continue;
+    if (old.hash === d.hash) continue;
     const ops = diffLines(old.text.split('\n'), d.text.split('\n'));
     changes.modified.push({
       path: d.path,
@@ -533,8 +419,12 @@ const turnKey = (a, b) => [a, b].sort().join('|');
 const turnIds = new Set(docs.map((d) => d.path));
 for (const e of extEdges) turnIds.add('@' + e.target);
 const turnKeys = new Set();
+// 큰 작업 공간의 서버는 원문 경로 쌍 전체를 별도 프로세스에 복사하지 않는다.
+const cacheLinks = args.includes('--graph-json') && !args.includes('--persist-graph') && edges.length + extEdges.length < 250000;
+if (cacheLinks || readTurn(CFG)) {
 for (const e of edges) if (e.from !== e.to) turnKeys.add(turnKey(e.from, e.to));
 for (const e of extEdges) turnKeys.add(turnKey(e.from, '@' + e.target));
+}
 const turn = turnNew(CFG, turnIds, turnKeys);
 
 // ---------- 6. 쓰기 ----------
@@ -552,35 +442,36 @@ const slots = slotFolders(CFG).filter((f) => fs.existsSync(path.join(DOCS, ...f.
   .map((f) => ({ folder: f, count: docs.filter((d) => d.path.startsWith(f + '/') && !/(^|\/)README\.md$/i.test(d.path)).length }));
 
 const data = {
-  slots,
+  slots, skipped,
   builtAt, prevBuiltAt: prev ? prev.builtAt : null, root: path.basename(ROOT), docs, edges, objects, changes, edits, turn,
   mode: CFG.mode || 'project', schema: CFG.schema ?? null, home: homeLink, externals: [...externals.values()], extEdges, extTitles, extTexts, extFms, typeLabel: TYPE_LABEL,
 };
-const json = JSON.stringify(data).replace(/</g, '\\u003c');
+const output = web ? webData(data, web) : data;
+const json = JSON.stringify(output).replace(/</g, '\\u003c');
 fs.mkdirSync(OUT_DIR, { recursive: true });
-if (DATA_ONLY) fs.writeFileSync(path.join(OUT_DIR, 'data-private.json'), json);
-const template = DATA_ONLY ? '' : fs.readFileSync(TEMPLATE, 'utf8');
-if (!DATA_ONLY && !template.includes('__VIEWER_DATA__')) throw new Error('template.html에 __VIEWER_DATA__ 자리가 없습니다');
-
-// 탭 제목: 프로젝트 폴더 이름을 앞에 둔다. 프로젝트마다 뷰어가 열려도 탭으로 가려낼 수 있고, 탭이 좁아지면 뒤쪽이 잘리기 때문이다
-const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const pageTitle = data.root ? escHtml(data.root) + ' · SiloRoot' : 'SiloRoot';
-const ICON = path.join(here, 'brand', 'siloroot-icon-64.png');
-const icon = fs.existsSync(ICON) ? 'data:image/png;base64,' + fs.readFileSync(ICON).toString('base64') : '';
-const BRAND = path.join(here, 'brand');
-const dataUri = (name) => { const f = path.join(BRAND, name); return fs.existsSync(f) ? 'data:image/png;base64,' + fs.readFileSync(f).toString('base64') : ''; };
-// 글꼴: 함께 넣은 Pretendard 가변 전체판을 data URI로 넣는다. 파일이 없으면 PC에 깔린 글꼴을 찾는다
-const FONT = path.join(here, 'fonts', 'PretendardVariable.woff2');
-const fontSrc = fs.existsSync(FONT) ? "url(data:font/woff2;base64," + fs.readFileSync(FONT).toString('base64') + ") format('woff2')" : "local('Pretendard Variable'),local('Pretendard')";
-if (!DATA_ONLY && !fs.existsSync(FONT)) console.log('글꼴 파일이 없어 PC에 깔린 Pretendard를 찾습니다: ' + FONT);
-if (!DATA_ONLY) fs.writeFileSync(OUT_HTML, template.split('__PAGE_TITLE__').join(pageTitle).split('__FONT_PRETENDARD_SRC__').join(fontSrc).split('__BRAND_ICON__').join(icon).split('__BRAND_WORDMARK_DARK__').join(dataUri('siloroot-wordmark-dark-56.png')).split('__BRAND_WORDMARK__').join(dataUri('siloroot-wordmark-56.png')).split('__VIEWER_DATA__').join(json));
+if (DATA_ONLY) fs.writeFileSync(path.join(OUT_DIR, web ? 'data-web-private.json' : 'data-private.json'), json);
+else fs.writeFileSync(OUT_HTML, renderPage(data, json));
 if (!KEEP_SNAPSHOT || !prev) {
   const snapFiles = {};
-  for (const d of docs) snapFiles[d.path] = { hash: hash(d.text), text: d.text };
+  for (const d of docs) snapFiles[d.path] = { hash: d.hash, text: d.text };
   fs.writeFileSync(SNAP, JSON.stringify({ builtAt, files: snapFiles }));
 }
 
+if (web && args.includes('--persist-graph')) {
+  const stamps = new Map(files.map(f => [f.path, f.stamp]));
+  saveIndex(CFG, { data: output, stamps: docs.map(d => stamps.get(d.path)), aliases: docs.map(d => aliases.get(d.path)) });
+}
+
 timer.set({ docs: docs.length });
+// 서버에서 새 메시지마다 같은 파일을 모두 읽지 않도록 직전 빌드의 점과 선을 전달한다.
+if (args.includes('--persist-graph')) {
+  // 서버는 새 메시지가 시작될 때만 저장한 숫자 선에서 경로 쌍을 만든다.
+  process.stdout.write('{}');
+} else if (args.includes('--graph-json')) {
+  const nodes = [...turnIds];
+  const graph = cacheLinks && JSON.stringify({ nodes, links: [...turnKeys] });
+  process.stdout.write(graph && Buffer.byteLength(graph) < 30 * 1024 * 1024 ? graph : JSON.stringify({ nodes }));
+} else {
 const changed = changes.added.length + changes.modified.length + changes.removed.length;
 console.log(`문서 ${docs.length}개, 연결 ${edges.length}개 (경로 글자 ${edges.filter((e) => e.kind === 'code').length}개, related ${edges.filter((e) => e.kind === 'prop').length}개)`);
 console.log(`객체: 질문 ${objects.questions.length}, 주장 ${objects.claims.length}, 아이디어 ${objects.ideas.length}, 공부 노트 ${objects.study.length}, 속성 분류 ${objects.typed.length}`);
@@ -588,3 +479,4 @@ console.log(changes.first ? '처음 생성이라 비교 기준이 없습니다.'
 console.log(`속성 점검: 경고 ${issues.length}개`);
 for (const x of issues) console.log(`  - ${x.doc}: ${x.msg}`);
 console.log(DATA_ONLY ? '데이터: ' + path.join(OUT_DIR, 'data-private.json') : '뷰어: ' + OUT_HTML);
+}

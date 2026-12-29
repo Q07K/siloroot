@@ -1,5 +1,6 @@
 {
   "name": "siloroot",
+  "metadata": { "description": "SiloRoot 로컬 마크다운 작업 공간과 검색 뷰어" },
   "owner": { "name": "siloroot" },
   "plugins": [
     {

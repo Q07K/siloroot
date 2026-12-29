@@ -39,6 +39,8 @@ Claude Code는 `CLAUDE.local.md`로 SiloRoot 규칙을 불러오지만, Codex는
 
 ## 뷰어와 흔적
 
+기록을 찾을 때 `/siloroot:search`를 지정하면 검색 도구를 명확하게 선택할 수 있습니다. 업데이트 후 새 세션에서 `/siloroot:update`로 작업 공간의 규칙도 맞추세요. 실행 권한 요청이 오면 플러그인 경로와 검색 인자를 확인하세요. 다른 읽기 도구를 쓰면 행 번호가 남지 않을 수 있습니다.
+
 뷰어가 꺼져 있으면 직접 켭니다.
 
 ```powershell

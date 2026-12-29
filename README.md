@@ -78,6 +78,8 @@ If the project already has Markdown documents, init offers to copy them into the
 | Skill | When |
 | --- | --- |
 | `/siloroot:init` | Turns the folder into a workspace. Creates only missing files and opens the viewer. Offers to copy the project's existing Markdown into the right places. You can try it alone in a team repository first, then bring it to the team |
+| `/siloroot:search` | Find past records and check source lines. Open **연결 → 흔적** in the local viewer to distinguish search candidates from lines returned to the agent |
+| `/siloroot:context` | Check rules, dependencies and the impact of changes on a document |
 | `/siloroot:note` | Learn a technical concept through Q&A. Creates and extends study notes. When questions drift to a neighboring topic, splits it into its own note and links the two |
 | `/siloroot:verify` | Say "검증해 줘" (verify me). Claude asks questions, grades your answers, and updates the verification log and understanding level |
 | `/siloroot:feedback` | Processes comments and web edits left in the viewer, and records user-profile candidates (work habits and preferences Claude noticed). When you say "from now on, always …", Claude still writes a candidate first, takes your words as approval, and adds it to your profile (`profile.md` in your home). The hooks tell you when there is something to process, including candidates waiting in your home |

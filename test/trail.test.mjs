@@ -252,7 +252,20 @@ test('Codex 플러그인의 훅 명령은 문서 읽기, 추가, 새 메시지�
     { kind: 'read', path: '03-ideas/a.md' },
     { kind: 'edit', path: '03-ideas/new note.md' },
   ]);
-  runHook(reset, { hook_event_name: 'UserPromptSubmit' });
+  const { mcpServers } = JSON.parse(fs.readFileSync(path.join(pluginRoot, manifest.mcpServers), 'utf8'));
+  const server = mcpServers[reset.server];
+  const input = JSON.stringify({
+    jsonrpc: '2.0', id: 1, method: 'tools/call',
+    params: {
+      name: reset.tool, _meta: { threadId: 'codex-session' },
+      arguments: { cwd: root, session_id: 'codex-session', turn_id: 'new-message' },
+    },
+  });
+  const reply = spawnSync(server.command, server.args, {
+    cwd: path.resolve(pluginRoot, server.cwd), input: input + '\n', encoding: 'utf8', windowsHide: true, timeout: 5000,
+  });
+  assert.equal(reply.status, 0, reply.stderr);
+  assert.deepEqual(JSON.parse(reply.stdout).result.content, [{ type: 'text', text: '{}' }]);
   assert.equal(fs.statSync(file).size, 0);
   assert.equal(readTrail(path.join(trailDir(cfg), 'other-session.jsonl')).length, 1);
 });
@@ -319,7 +332,7 @@ test('동시에 붙여도 줄이 섞이지 않는다', async () => {
   assert.equal(readTrail(file).length, 20);
 });
 
-test('hooks.json에 두 흔적 훅이 async로 있다', () => {
+test('흔적 기록은 비동기이고 새 메시지의 변경 규칙은 응답 전에 전달함', () => {
   const conf = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'hooks', 'hooks.json'), 'utf8'));
   const isTrail = (h, extra = []) => h.command === 'node'
     && JSON.stringify(h.args) === JSON.stringify(['${CLAUDE_PLUGIN_ROOT}/scripts/trail.mjs', ...extra]);
@@ -329,7 +342,7 @@ test('hooks.json에 두 흔적 훅이 async로 있다', () => {
   assert.equal(post.hooks.find((h) => isTrail(h)).async, true);
   const reset = conf.hooks.UserPromptSubmit.flatMap((g) => g.hooks).find((h) => isTrail(h, ['--reset']));
   assert.ok(reset, 'UserPromptSubmit 비우기 훅이 없다');
-  assert.equal(reset.async, true);
+  assert.ok(!reset.async);
 });
 
 test('docPathsInCommand는 프로젝트 맨 위의 같은 이름 파일을 문서로 잘못 남기지 않는다', () => {
@@ -338,4 +351,14 @@ test('docPathsInCommand는 프로젝트 맨 위의 같은 이름 파일을 문�
   assert.deepEqual(docPathsInCommand(cfg, 'cat CLAUDE.md', root), []);
   assert.deepEqual(docPathsInCommand(cfg, 'git diff -- CLAUDE.md', root), []);
   assert.deepEqual(docPathsInCommand(cfg, 'cat .siloroot/CLAUDE.md', root), ['CLAUDE.md']);
+});
+
+test('새 세션에서 아직 아무 문서도 열지 않은 동안 이전 세션의 검색과 읽기를 보이지 않음', () => {
+  const { cfg } = project();
+  appendTrail(cfg, 'old', [{ kind: 'read', path: 'a.md' }, { kind: 'search', paths: ['b.md'] }]);
+  assert.deepEqual(latestTrail(cfg).matches, ['b.md']);
+  const past = new Date(Date.now() - 3000);
+  fs.utimesSync(path.join(trailDir(cfg), 'old.jsonl'), past, past);
+  resetTrail(cfg, 'fresh');
+  assert.deepEqual(latestTrail(cfg), { session: null, items: [] });
 });

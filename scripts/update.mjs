@@ -195,9 +195,16 @@ export function applyUpdate(rootArg, answersArg = {}) {
 // ---------- /siloroot:update(가벼운 길) ----------
 
 const norm = (p) => path.resolve(String(p || '')).split(path.sep).join('/').toLowerCase();
-// 이 스크립트가 플러그인 설치 폴더(~/.claude/plugins/cache) 밖에서 돌면 --plugin-dir로 불러온 개발 플러그인이다.
-// 테스트는 SILOROOT_DEV_COPY=0으로 설치된 플러그인처럼 돌린다
-export const isDevCopy = (dir = here) => (process.env.SILOROOT_DEV_COPY === '0' ? false : !/[\\/]\.claude[\\/]plugins[\\/]cache[\\/]/i.test(dir));
+// 설치한 호스트만 갱신한다. 다른 호스트용 CLI나 개발 사본을 설치본으로 취급하지 않는다.
+export function installHost(dir = here) {
+  const p = norm(dir.replaceAll('\\', '/'));
+  for (const [host, base] of [['codex', process.env.CODEX_HOME], ['claude', process.env.CLAUDE_CONFIG_DIR]]) {
+    if (p.includes('/.' + host + '/plugins/cache/') ||
+        (base && p.startsWith(norm(base.replaceAll('\\', '/')) + '/plugins/cache/'))) return host;
+  }
+  return null;
+}
+export const isDevCopy = (dir = here) => process.env.SILOROOT_DEV_COPY !== '0' && !installHost(dir);
 
 // 바뀐 것을 보일 옛 버전: 받은 값, 없으면 세션 시작 훅이 번호를 조용히 올리며 남긴 기록(state/update-from.json). 보인 뒤 기록을 지운다
 export function changesFor(rootArg, from) {
@@ -276,6 +283,7 @@ export function versionsOf(rootArg, { fromFiles = false } = {}) {
   const read = (f) => readAbs(path.join(cfg.stateDir, f));
   const running = pluginVersion();
   if (isDevCopy()) return { dev: true, running, note: '저장소에서 불러온 개발 플러그인이라 플러그인을 올리지 않습니다.' };
+  if (installHost() === 'codex') return { host: 'codex', running, note: 'Codex에서 플러그인을 관리하고 현재 설치본으로 작업 공간을 맞춥니다.' };
   const source = fromFiles ? 'files' : 'cli';
   let list, markets;
   if (fromFiles) {

@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "siloroot_prompt": {
+      "command": "node",
+      "args": [
+        "scripts/prompt-server.mjs",
+        "--reset"
+      ],
+      "cwd": "."
+    },
+    "siloroot_recovery": {
+      "command": "node",
+      "args": [
+        "scripts/prompt-server.mjs",
+        "--recover"
+      ],
+      "cwd": "."
+    },
+    "siloroot_standby": {
+      "command": "node",
+      "args": [
+        "scripts/prompt-standby.mjs"
+      ],
+      "cwd": "."
+    }
+  }
+}
