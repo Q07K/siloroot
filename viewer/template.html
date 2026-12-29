@@ -3163,7 +3163,7 @@ function viewFullGraph(carry) {
     element(text, 'tspan', { class: 'hcnt', dx: 6, fill: g.ink }).textContent = g.count;
   }
   let width, height, dpr, unit, zoom = carry?.zoom || 1, tx = carry?.tx || 0, ty = carry?.ty || 0;
-  let drag, raf, hover = -1, disposed = false, marks = [], segments = [], nw = new Set(), nwL = new Set();
+  let settle, drag, raf, hover = -1, disposed = false, marks = [], segments = [], nw = new Set(), nwL = new Set();
   const xy = i => [width / 2 + tx + pos[4*i] * unit * zoom, height / 2 + ty + pos[4*i+1] * unit * zoom];
   const added = new Set((carry?.added || []).map(p => ix.get(p)).filter(k => k != null));
   if (added.size) setTimeout(() => { added.clear(); request(); }, 3500);
@@ -3257,7 +3257,7 @@ function viewFullGraph(carry) {
     raf = null;
     if (disposed || !board.isConnected) return;
     const scale = zoom * unit;
-    gpu.draw(width, height, dpr, zoom, unit, tx, ty, hover >= 0 ? hover : GS.sel ?? -1);
+    gpu.draw(width, height, dpr, zoom, unit, tx, ty, hover >= 0 ? hover : GS.sel ?? -1, !!(drag || settle));
     vp.setAttribute('transform', 'translate(' + tx + ',' + ty + ') scale(' + zoom + ')');
     for (const g of disks) {
       const x = width/2 + tx + g.x * scale, y = height/2 + ty + g.y * scale;
@@ -3300,6 +3300,8 @@ function viewFullGraph(carry) {
     const [x,y] = locate(e), z = Math.min(150, Math.max(.15, zoom*Math.exp(-e.deltaY*.0016)));
     tx = x - (x-tx)*z/zoom; ty = y - (y-ty)*z/zoom;
     zoom = z; hover = -1; request();
+    clearTimeout(settle);
+    settle = setTimeout(() => { settle = null; request(); }, 180);
   }, { passive: false });
   board.onpointerdown = e => {
     if (e.button || drag) return;
@@ -3331,6 +3333,7 @@ function viewFullGraph(carry) {
     if (!drag || e.pointerId !== drag.id) return;
     const { k, active, folder } = drag;
     drag = null;
+    if (active) request();
     if (!active && e.type === 'pointerup') {
       if (folder) {
         const g = groups.get(folder);
@@ -3364,6 +3367,7 @@ function viewFullGraph(carry) {
     cancelAnimationFrame(raf); draw();
   }
   function pause() {
+    clearTimeout(settle); settle = null;
     observer.disconnect();
     cancelAnimationFrame(raf); raf = null;
     trailRedraw = trailBoxPlace = turnMarks = xpChanged = null;

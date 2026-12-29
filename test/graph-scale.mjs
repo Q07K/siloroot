@@ -179,7 +179,14 @@ try {
       const draw = proto[method];
       proto[method] = function(...args) {
         if (method === 'texSubImage2D') stats.moves++;
-        if (method === 'drawArraysInstanced') stats.links = args[3];
+        if (method === 'drawArraysInstanced') {
+          const board = document.querySelector('#gsvg');
+          if (this.lastBoard !== board) { this.lastBoard = board; stats.links = -1; }
+          if (args[3] === +board.dataset.links) {
+            stats.links = args[3];
+            stats.full = (stats.full || 0) + 1;
+          } else if (args[3] > 0) stats.partial = (stats.partial || 0) + 1;
+        }
         if (method === 'drawArrays' && args[0] === this.POINTS) {
           const g = document.querySelector('#gsvg').dataset;
           stats.nodes = args[2];
@@ -266,7 +273,7 @@ try {
     assert.equal(result.draws.nodes, n);
     assert.equal(result.draws.bad, 0);
     assert.equal(result.draws.error, 0);
-    assert(result.draws.frames > 6 && result.draws.moves > 3);
+    assert(result.draws.full > 0 && result.draws.frames > 6 && result.draws.moves > 3);
     assert.equal(result.links, n * k);
   }
   result.memory = await memory();

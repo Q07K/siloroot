@@ -96,11 +96,16 @@ export function graphGPU(canvas, dark) {
   const filmF = `precision highp float;
     in vec2 uv;
     uniform sampler2D lines;
-    uniform float factor, emphasis;
+    uniform float factor, emphasis, ratio;
+    uniform vec2 shift;
     uniform vec3 ink;
     out vec4 outColor;
     void main() {
-      float count=texture(lines,uv).r*factor;
+      vec2 source=(uv-.5)*ratio+.5+shift;
+      if(any(lessThan(source,vec2(0.))) || any(greaterThan(source,vec2(1.)))) {
+        outColor=vec4(0.); return;
+      }
+      float count=max(0.,texture(lines,source).r*factor);
       float opacity=min(.58,.075*log2(1.+count))*emphasis;
       outColor=vec4(ink*opacity,opacity);
     }`;
@@ -150,13 +155,24 @@ export function graphGPU(canvas, dark) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
   texture(0);
   const density = texture(1), fb = gl.createFramebuffer();
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const high = !!gl.getExtension('EXT_color_buffer_float');
   gl.disable(gl.DITHER);
   let pos, edges, at, count, picked, peers, related;
+  let cache, pending = -1, maxX, maxY;
+  function include(i) {
+    maxX = Math.max(maxX, Math.abs(pos[i * 4]), Math.abs(pos[i * 4 + 2]) + .17);
+    maxY = Math.max(maxY, Math.abs(pos[i * 4 + 1]), Math.abs(pos[i * 4 + 3]) + .17);
+  }
   function upload(G, coords, colors) {
+    cache = null; pending = -1; maxX = maxY = 0;
     pos = coords;
     ({ edges, at } = G);
     count = G.nodes.length;
+    for (let i = 0; i < count; i++) include(i);
     picked = -1;
     gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 512, pos.length / 2048, 0, gl.RGBA, gl.FLOAT, pos);
@@ -166,11 +182,17 @@ export function graphGPU(canvas, dark) {
     }
   }
   function move(i) {
+    if (pending >= 0 && pending !== i) { update(pending); cache = null; }
+    pending = i;
+    include(i);
+  }
+  function update(i) {
     gl.activeTexture(gl.TEXTURE0);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, i & 511, i >> 9, 1, 1, gl.RGBA, gl.FLOAT, pos, i * 4);
   }
   function resize(w, h) {
     if (w === canvas.width && h === canvas.height && canvas.dataset.ready) return;
+    cache = null;
     canvas.width = w;
     canvas.height = h;
     gl.viewport(0, 0, w, h);
@@ -200,34 +222,67 @@ export function graphGPU(canvas, dark) {
     gl.bufferData(gl.ARRAY_BUFFER, matches, gl.DYNAMIC_DRAW);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(ids), gl.DYNAMIC_DRAW);
   }
-  function draw(width, height, dpr, zoom, unit, tx, ty, focus) {
-    select(focus);
+  function draw(width, height, dpr, zoom, unit, tx, ty, focus, moving) {
     // 축소 중에는 곡선 분할 수만 줄인다. 선 인스턴스는 모든 배율에서 같다.
     const segments = zoom < 1.8 ? 6 : 10;
-    function setup({ p, loc }) {
+    function setup({ p, loc }, k = zoom * unit, x = tx, y = ty, steps = segments) {
       gl.useProgram(p);
       gl.uniform1i(loc.pos, 0);
-      gl.uniform2f(loc.scale, 2 * zoom * unit / width, 2 * zoom * unit / height);
-      gl.uniform2f(loc.offset, 2 * tx / width, 2 * ty / height);
-      if (loc.segments) gl.uniform1f(loc.segments, segments);
+      gl.uniform2f(loc.scale, 2 * k / width, 2 * k / height);
+      gl.uniform2f(loc.offset, 2 * x / width, 2 * y / height);
+      if (loc.segments) gl.uniform1f(loc.segments, steps);
     }
-    function drawLinks(buffer, n) {
+    function drawLinks(buffer, n, steps = segments) {
       gl.bindVertexArray(buffer.vao);
-      gl.drawArraysInstanced(gl.LINE_STRIP, 0, segments + 1, n);
+      gl.drawArraysInstanced(gl.LINE_STRIP, 0, steps + 1, n);
       gl.bindVertexArray(null);
     }
-    // 겹친 선 수를 먼저 누적하고 로그 눈금으로 바꿔 밀집한 곳도 읽을 수 있게 한다.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
-    setup(lines);
-    gl.uniform1f(lines.loc.amount, high ? 1 : 1 / 255);
-    drawLinks(whole, edges.length / 2);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // 전체 선을 누적한 화면에서 새로 보이는 부분이 빠지는 경우에만 이동 중 다시 그린다.
+    const k = zoom * unit;
+    let ratio = 1, dx = 0, dy = 0;
+    if (cache) {
+      ratio = cache.k / k;
+      dx = (cache.tx - tx * ratio) / width;
+      dy = (ty * ratio - cache.ty) / height;
+      const contained = Math.abs(dx) + ratio / 2 <= .5 && Math.abs(dy) + ratio / 2 <= .5;
+      const all = maxX * cache.k + Math.abs(cache.tx) < width / 2 &&
+        maxY * cache.k + Math.abs(cache.ty) < height / 2;
+      const changed = ratio !== 1 || dx || dy;
+      if ((!moving && pending >= 0) || (changed && (!moving || (!contained && !all) || ratio < .5)) || (!moving && cache.edited)) cache = null;
+    }
+    if (!cache || pending >= 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      if (cache) {
+        // 이동 전 좌표의 텍셀이 남아 있을 때 그 점에 닿은 선만 빼고 새 자리에서 다시 더한다.
+        select(pending);
+        setup(lines, cache.k, cache.tx, cache.ty, cache.steps);
+        gl.uniform1f(lines.loc.amount, high ? 1 : 1 / 255);
+        gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT);
+        drawLinks(local, related, cache.steps);
+        gl.blendEquation(gl.FUNC_ADD);
+        update(pending);
+        drawLinks(local, related, cache.steps);
+        cache.edited = true;
+      } else {
+        if (pending >= 0) update(pending);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        setup(lines);
+        gl.uniform1f(lines.loc.amount, high ? 1 : 1 / 255);
+        drawLinks(whole, edges.length / 2);
+        cache = { k, tx, ty, steps: segments };
+        ratio = 1; dx = dy = 0;
+      }
+      pending = -1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    select(focus);
     gl.disable(gl.BLEND);
     gl.useProgram(film.p);
+    gl.uniform1f(film.loc.ratio, ratio);
+    gl.uniform2f(film.loc.shift, dx, dy);
     gl.uniform1i(film.loc.lines, 1);
     gl.uniform1f(film.loc.factor, high ? 1 : 255);
     gl.uniform1f(film.loc.emphasis, picked >= 0 ? .42 : 1);
