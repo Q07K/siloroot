@@ -5,6 +5,7 @@ import path from 'node:path';
 import { initProject } from '../scripts/init.mjs';
 import { loadConfig, pluginVersion, DEFAULT_DIRS } from '../lib/config.mjs';
 import { planRefresh, applyRefresh } from '../lib/workspace-sync.mjs';
+import { rulesContext } from '../lib/rules.mjs';
 import { makeProject } from './fixtures.mjs';
 // 모양 2(감싼 배치) 작업 공간: 모양 3 전의 init이 만들던 것. 업데이트와 맞추기는 모양 2에서도 돈다
 const initV2 = async (root) => { writeConfig(root, { port: 4180, layout: 'wrapped', schema: 2, plugin: pluginVersion() }); return initProject(root); };
@@ -152,6 +153,41 @@ test('모양 4 홈 맞추기는 ideas/README, 작업 일지 자리, 확인할 �
   const r = applyRefresh(home, { ...v3('home'), schema: 4 });
   for (const f of ['ideas/README.md', 'worklog/README.md', 'open-questions.md', 'study/README.md']) assert.ok(r.created.includes(f), f);
   assert.ok(!fs.existsSync(path.join(home, 'log')));
+});
+
+test('프로젝트와 홈은 새 기록 기준만 갱신하고 기존 기록과 사용자 안내를 보존한다', () => {
+  resetUser();
+  setHome(path.join(userDir(), 'siloroot-home'));
+  for (const mode of ['project', 'home']) {
+    const root = makeProject(mode);
+    const cfg = { ...v3(mode), schema: 4 };
+    const project = mode === 'project';
+    const docsRoot = project ? path.join(root, '.siloroot') : root;
+    applyRefresh(root, cfg);
+    const rules = path.join(docsRoot, 'CLAUDE.md');
+    const fresh = fs.readFileSync(rules, 'utf8');
+    const log = project ? 'private/worklog' : 'worklog';
+    assert.doesNotMatch(fs.readFileSync(path.join(docsRoot, log, 'README.md'), 'utf8'), /마칠 때마다/);
+    assert.deepEqual(fs.readdirSync(path.join(docsRoot, log)), ['README.md']);
+    const files = [log + '/README.md', log + '/2026-01-01.md', ...(project
+      ? ['shared/decisions/a.md', 'private/sources/b.md'] : ['study/a.md', 'ideas/b.md'])];
+    for (const file of files) write(docsRoot, file, '기존 문서 ' + file + '\r\n');
+    fs.writeFileSync(rules, fresh.replace(/### 흐름 나누기[\s\S]*?### 마칠 때/, '예전 생성 규칙\n### 마칠 때') + '\n개별 지침\n');
+    const before = listAll(docsRoot);
+    applyRefresh(root, cfg);
+    assert.deepEqual(listAll(docsRoot), before);
+    for (const file of files) assert.equal(fs.readFileSync(path.join(docsRoot, file), 'utf8'), '기존 문서 ' + file + '\r\n');
+    assert.equal(fs.readFileSync(rules, 'utf8'), fresh + '\n개별 지침\n');
+    const context = rulesContext({ ...cfg, docsRoot });
+    assert.match(context, /새 파일을 만들기 전에.*siloroot:search/);
+    assert.match(context, /같은 내용을 맡는 문서.*새 사실만/);
+    assert.match(context, /독립적으로 상태·변경 이력/);
+    assert.match(context, /남길 일이 없으면 일지 파일도 만들지 않는다/);
+    assert.doesNotMatch(context, /한 번만 나와도|요청을 마칠 때마다/);
+    if (project) assert.match(context, /회차별 결정을 만들지 않는다/);
+    else assert.match(context, /잠깐 확인한 용어는 생략/);
+    assert.ok(planRefresh(root, cfg).blocks.every(b => b.state === 'skipped'));
+  }
 });
 
 test('모양 2 작업 공간의 맞추기 계획은 그대로다', () => {
