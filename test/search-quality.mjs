@@ -69,9 +69,11 @@ const excluded = new Set([report, 'shared/design/document-search.md', 'shared/de
   'shared/decisions/paraphrase-search.md', 'private/sources/2026-12-30-paraphrase-search.md',
   'private/sources/2026-12-30-paraphrase-search-answers.md']);
 const cost = process.argv.includes('--cost');
+const priority = process.argv.includes('--p0');
+assert.ok(!(cost && priority), '전달량과 검색 우선순위는 따로 측정하세요.');
 const range = cost ? { scope: 'shared' } : {};
 const { files, skipped } = await scanDocuments(loadConfig('.'), range);
-const docs = (await mapFiles(files.filter(f => !excluded.has(f.path)), async file => {
+const docs = (await mapFiles(files.filter(f => priority || !excluded.has(f.path)), async file => {
   try { return await readDocument(file); }
   catch (err) {
     if (!cost) throw err;
@@ -83,7 +85,11 @@ const engine = createSearch(), index = new Map();
 const version = engine.version(docs, skipped, range);
 for (const doc of docs) engine.indexDocument(index, doc, doc);
 const select = q => engine.candidates(index, { query: q }) || docs;
-if (cost) {
+if (priority) {
+  assert.equal(skipped.length, 0);
+  const { evaluate } = await import('./search-p0.mjs');
+  await evaluate(engine, docs, cases, excluded);
+} else if (cost) {
   let fullBytes = 0, compactBytes = 0;
   for (const [, query] of cases) {
     const req = { ...range, query };

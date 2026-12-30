@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { answerPayload } from '../lib/search-answer.mjs';
+import { auditDocuments, sharedOutput } from '../lib/search-trust.mjs';
 import { readTurn, recordLookup, resetTrail, safeSession } from '../lib/trail.mjs';
 import { changedPaths, prepareWatch, sendJson } from '../lib/policy-watch.mjs';
 import { scanDocuments, readDocument } from '../lib/documents.mjs';
@@ -27,6 +29,7 @@ async function openDocument(cfg, scope, name, line) {
 
 // 마지막으로 열린 뷰어 세션을 추정하지 않는다. 검색한 세션과 범위에서만 보완한다.
 async function deliver(cfg, scope, result) {
+  if (scope === 'shared') result = sharedOutput(result);
   const session = safeSession(process.env.CODEX_THREAD_ID) || safeSession(process.env.CLAUDE_SESSION_ID);
   if (!session || scope === 'private' || cfg.mode === 'home' || cfg.schema < 3) return sendJson(result);
   const since = Number(process.env.SILOROOT_PROMPT_AT);
@@ -36,7 +39,7 @@ async function deliver(cfg, scope, result) {
   }
   const { changes, commit } = await prepareWatch(cfg, session, undefined, scope);
   if (changes && changes.status !== 'unchanged') result.policyUpdate = changes;
-  await sendJson(result);
+  await sendJson(scope === 'shared' && changes ? sharedOutput(result) : result);
   commit?.();
   if (result.policyUpdate) recordLookup(cfg, changedPaths(changes).map(path => ({ kind: 'read', path, source: 'policy' })));
 }
@@ -95,10 +98,10 @@ function trace(cfg, entries) {
 async function run() {
   const { positionals, values: v } = parseArgs({ allowPositionals: true, options: {
     query: str, question: str, open: str, line: str, type: many, status: many, tag: many, scope: str, folder: str, match: str, limit: str,
-    rank: str, related: str, retry: many,
+    rank: str, related: str, retry: many, audit: flag,
     offset: str, revision: str, resident: flag, refresh: flag, 'no-cache': flag, stats: flag, compact: flag, lean: flag, brief: flag, proof: flag, answer: flag, must: many, review: flag, help: flag,
   } });
-  if (v.help) { console.log(usage); return; }
+  if (v.help) { console.log(usage+'\nnode scripts/search.mjs <작업 공간> --audit --scope shared [--limit 50]'); return; }
   if (positionals.length !== 1) invalid(usage);
   if (v.question !== undefined && (!v.proof || !v.question.trim() || v.question.length > 512)) {
     invalid('--question은 --proof와 함께 1~512자로 지정하세요.');
@@ -117,6 +120,15 @@ async function run() {
   const folder = (v.folder ?? '').replaceAll('\\', '/').replace(/\/$/, '');
   if (!['workspace', 'shared', 'private'].includes(scope) ||
       (scope !== 'workspace' && (cfg.mode === 'home' || cfg.schema < 3))) invalid('이 작업 공간에서 지원하지 않는 범위입니다.');
+  if (v.audit) {
+    const cap=Number(v.limit??50);
+    if (!v.scope || Object.keys(v).some(k=>!['audit','scope','limit'].includes(k)) ||
+        !Number.isSafeInteger(cap) || cap<1 || cap>1000) invalid('검사 범위와 1~1000 사이의 출력 한도를 지정하세요.');
+    const report=await auditDocuments(cfg,scope,cap);
+    await sendJson(scope==='shared'?sharedOutput(report):report);
+    if (report.partial) process.exitCode=3;
+    return;
+  }
   if (v.review) {
     if (Object.keys(v).some(k => !['review', 'scope'].includes(k))) invalid(usage);
     const { review } = await import('../lib/search-review.mjs');
@@ -155,21 +167,12 @@ async function run() {
   const { result, stats } = await searchWorkspace(cfg, request, { resident: v.resident, refresh: v.refresh, cache: !v['no-cache'] });
   if (v.stats) result.stats = stats;
   // 답변에 필요한 경로와 인용을 한 번씩만 보낸다. 페이지, 누락, 규칙 변경은 숨기지 않는다.
-  const response = v.answer ? {
-    hits: result.hits.map(h => h.path), sources: result.sources,
-    ...(result.status ? {
-      status: result.status, title: result.hits[0].title, type: result.hits[0].type,
-      sourceFormat: result.sources.some(row => row[3]) ? '후보,행,발췌,잘림' : '후보,행,원문',
-    } : {}),
-    ...(result.context ? { context: result.context } : {}),
-    ...(result.partial ? { partial: true, skipped: result.skipped } : {}),
-    ...(result.nextOffset !== null ? { nextOffset: result.nextOffset, revision: result.revision } : {}),
-    ...(v.stats ? { stats } : {}),
-  } : v.proof || v.brief || v.lean ? leanResult(result, v.proof || v.brief, v.query) : result;
+  const response = v.answer ? answerPayload(result, v.stats) : v.proof || v.brief || v.lean ? leanResult(result, v.proof || v.brief, v.query) : result;
   await deliver(cfg, scope, response);
+  const delivered = v.answer ? response : result;
   if (v.query?.trim()) trace(cfg, [
     { kind: 'search', paths: result.hits.slice(0, 5).map(h => h.path) },
-    ...[...(result.sources || []), ...(result.context || [])].map(([number, line]) => ({
+    ...[...(delivered.sources || []), ...(delivered.context || [])].map(([number, line]) => ({
       kind: 'read', path: result.hits[number - 1].path, line, source: 'search',
     })),
   ]);
