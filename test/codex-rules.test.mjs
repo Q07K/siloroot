@@ -44,20 +44,44 @@ const ctxOf = (out) => {
 
 // ---------- 세션 시작 훅 ----------
 
-test('규칙 훅은 프로젝트 규칙 파일 본문을 넣고 사용자 정보 불러오기를 펼친다', async () => {
+test('기본 프로젝트는 시작 지침만 넣고 전체 본문과 빈 프로필은 필요할 때 읽는다', async () => {
   const root = await v4Project();
   const ctx = ctxOf(run(root));
   assert.match(ctx, /^\[SiloRoot\] 이 폴더의 작업 규칙입니다\(`\.siloroot\/CLAUDE\.md`\)/);
   assert.match(ctx, /### 자리/);
   assert.match(ctx, /"문서로 써 줘", "정리해 줘"는 자리 표에서 맞는 자리를 골라/);
-  // 속성과 관리 표시는 떼고, @줄은 사용자 정보 본문으로 바꾼다
+  // 기본 프로필의 빈 표와 문서 분류 절차는 시작할 때 보내지 않는다.
   assert.doesNotMatch(ctx, /^type: guide$/m);
   assert.ok(!ctx.includes(START) && !ctx.includes(END));
   assert.doesNotMatch(ctx, /^@/m);
-  assert.match(ctx, /\(아래는 `~\/siloroot-home\/profile\.md`의 내용\)\n\n# 사용자 정보/);
+  assert.doesNotMatch(ctx, /# 사용자 정보|### 흐름 나누기|회차별 결정/);
+  assert.match(ctx, /shared\/.*개인/);
+  assert.match(ctx, /컨벤션/);
+  assert.match(ctx, /coverage/);
   const rec = readMetrics(loadConfig(root).stateDir).filter((r) => r.stage === 'hook:rules');
   assert.equal(rec.length, 1);
   assert.equal(rec[0].chars, ctx.length);
+  const full = ctxOf(run(root, ['--full']));
+  assert.match(full, /\(아래는 `~\/siloroot-home\/profile\.md`의 내용\)\n\n# 사용자 정보/);
+  assert.match(full, /### 흐름 나누기/);
+  assert.ok(ctx.length < full.length / 3);
+});
+
+test('직접 쓴 지침과 프로필은 남기고 관리 블록을 수정한 경우 전체를 전달한다', async () => {
+  const root = await v4Project();
+  const file = path.join(root,'.siloroot/CLAUDE.md');
+  fs.appendFileSync(file, '\n사용자가 덧붙인 지침\n');
+  fs.appendFileSync(path.join(HOME(),'profile.md'), '\n승인한 작업 습관\n');
+  const raw = fs.readFileSync(file,'utf8');
+  const brief = ctxOf(run(root));
+  assert.match(brief, /승인한 작업 습관/);
+  assert.match(brief, /사용자가 덧붙인 지침/);
+  assert.doesNotMatch(brief, /### 흐름 나누기/);
+  assert.equal(fs.readFileSync(file,'utf8'), raw);
+  fs.writeFileSync(file,raw.replace(END, '직접 추가한 규칙\n'+END));
+  const full = ctxOf(run(root));
+  assert.match(full, /직접 추가한 규칙/);
+  assert.match(full, /### 흐름 나누기/);
 });
 
 test('홈에서는 홈의 CLAUDE.md를 넣는다', async () => {

@@ -7,10 +7,26 @@ import { loadConfig, writeConfig } from '../lib/config.mjs';
 import { setHome } from '../lib/user.mjs';
 import {
   trailDir, toDocPath, docPathsInCommand, entriesFromHook, safeSession,
-  appendTrail, resetTrail, readTrail, latestTrail, readTurn, turnNew,
+  appendTrail, resetTrail, readTrail, latestTrail, readTurn, turnNew, recordLookup,
 } from '../lib/trail.mjs';
 
 const win = process.platform === 'win32';
+
+test('다른 세션이 흔적 폴더를 먼저 만들어도 조회 근거를 기록한다', t => {
+  const { cfg } = project();
+  const mkdir = fs.mkdirSync;
+  let raced = false;
+  t.mock.method(fs, 'mkdirSync', (dir, options) => {
+    if (dir === trailDir(cfg) && !raced) {
+      raced = true;
+      mkdir(dir);
+    }
+    return mkdir(dir, options);
+  });
+  assert.equal(recordLookup(cfg, [{kind:'read',path:'shared/example.md'}]), true);
+  assert.equal(raced, true);
+  assert.ok(fs.readdirSync(trailDir(cfg)).some(file => file.endsWith('.jsonl')));
+});
 
 // 감싼 배치 프로젝트: 문서는 .siloroot/ 안에 있다.
 function project() {

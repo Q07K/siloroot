@@ -35,6 +35,7 @@ import { isOlder, ensureServer } from '../lib/servers.mjs';
 import { readUser } from '../lib/user.mjs';
 import { planCodex, applyCodex } from '../lib/codex.mjs';
 import { UPDATE_FROM } from '../lib/update-check.mjs';
+import { teamOverview } from '../lib/team-checks.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BUILD = path.join(here, '..', 'viewer', 'build.mjs');
@@ -89,7 +90,8 @@ export function planUpdate(rootArg) {
   const upToDate = migrations.every((m) => m.held) && refreshClean(refresh) && !refresh.guideGaps.length;
   // to: 마이그레이션으로 갈 수 있는 모양. 새 모양의 마이그레이션이 아직 없으면 지금 모양 그대로다
   const to = migrations.length ? migrations[migrations.length - 1].to : cfg.schema;
-  return { from: cfg.schema, to, pluginFrom: cfg.plugin, pluginTo: pluginVersion(), hold: cfg.hold, migrations, more: pending.length > 1, refresh, upToDate };
+  const team=cfg.mode==='project'&&cfg.schema>=3&&!cfg.solo ? teamOverview(root) : undefined;
+  return { from: cfg.schema, to, pluginFrom: cfg.plugin, pluginTo: pluginVersion(), hold: cfg.hold, migrations, more: pending.length > 1, refresh, upToDate, ...(team&&{team}) };
 }
 
 // viewer/build.mjs를 다시 돌려 속성 경고 수와 끊어진 related를 모은다
