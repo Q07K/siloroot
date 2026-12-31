@@ -196,7 +196,7 @@ This section sums up what the viewer-related hooks do. Hooks run only in folders
 
 ### Adding conventions
 
-In a layout 3 or later project, another hook puts the text of the conventions (`shared/conventions/`) into Claude's context when a session opens. That is why Claude follows the conventions without being told to read them.
+In projects using layout 3 or later, startup hooks pass along common conventions from `shared/conventions/`. Check the target file with `/siloroot:context` for scoped rules.
 
 - It puts them in again after `/clear` and after the conversation is compacted.
 - Each document goes in with its path, and with the properties at the top removed.

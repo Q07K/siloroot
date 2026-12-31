@@ -32,7 +32,7 @@
 | `turn:other` | 작업 공간의 나머지 턴. 비교 기준입니다 |
 | `hook:…` | 훅마다 걸린 시간. 알림 훅과 컨벤션 훅은 Claude에게 덧붙인 글자 수도 남깁니다 |
 | `script:…` | init, update, 뷰어 빌드 스크립트의 시간과 문서 수 |
-| `context:always-loaded` | 매 턴 불러오는 `.siloroot/CLAUDE.md`와 `profile.md`의 글자 수 |
+| `context:always-loaded` | `.siloroot/CLAUDE.md`와 `profile.md`의 글자 수. 실제 전달량은 도구와 세션에 따라 다릅니다 |
 
 턴은 메시지 하나와 그 응답 전체를 말합니다.
 

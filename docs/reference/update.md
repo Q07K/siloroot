@@ -1,8 +1,23 @@
 # 업데이트
 
+[버전 노트](./releases.md)에서 변경 내용을 먼저 확인하세요.
+
+## Codex
+
+프로젝트에서 마켓플레이스와 플러그인을 갱신하세요.
+
+```sh
+codex plugin marketplace upgrade siloroot
+codex plugin add siloroot@siloroot
+```
+
+변경된 [훅을 검토](./codex.md)하고 새 세션에서 `/siloroot:update`를 실행하세요. 작업 공간 규칙을 맞춘 뒤 `/siloroot:team`으로 [팀 정책](../guide/team.md) 적용 상태를 확인하세요.
+
+## Claude Code
+
 `/siloroot:update`는 플러그인 버전을 확인하고 작업 공간과 홈의 규칙 및 안내 문서를 맞춥니다. 새 버전에서 폴더 구조가 바뀌었다면 `/siloroot:migrate`로 문서를 옮깁니다.
 
-## `/siloroot:update`가 하는 일
+### `/siloroot:update`가 하는 일
 
 차례대로 이런 일을 합니다.
 
@@ -12,7 +27,7 @@
 4. 옛 버전으로 떠 있는 뷰어 서버를 새 버전으로 바꿉니다. 열려 있던 뷰어 화면은 스스로 새로 읽습니다.
 5. `CHANGELOG.md`에서 이번에 바뀐 것을 보여 줍니다.
 
-새 스킬과 훅은 다음 세션부터 적용됩니다. 업데이트가 끝나면 새 세션을 여세요.
+새 스킬과 훅은 다음 세션부터 적용됩니다. 업데이트가 끝나면 새 세션에서 `/siloroot:team`으로 [팀 정책](../guide/team.md)도 확인하세요.
 
 ### 버전 번호 읽는 법
 

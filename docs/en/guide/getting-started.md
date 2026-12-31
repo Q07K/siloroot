@@ -1,39 +1,30 @@
 # Getting started
 
-Install SiloRoot in Claude Code and set up a workspace for decisions and work logs. You'll start a new session after installation to load the setup command, then start another one after setup to load the workspace rules.
-
-## Requirements
-
-- **Claude Code** installs the plugin and creates the initial workspace.
-- **Node.js** runs the viewer server and its startup script. Run `node --version` in a terminal to check that it is installed.
-
-To use an existing workspace with Codex, see [Use from Codex](../reference/codex.md).
+Run `node --version` in your project folder to check for Node.js. Already installed? See [Updating](../reference/update.md).
 
 ## 1. Install the plugin
 
-Install it in the folder you want to use as your workspace. Usually that is the code repository you are working in.
+Run the commands for your tool.
 
-```powershell
+**Codex**
+
+```sh
+codex plugin marketplace add Q07K/siloroot
+codex plugin add siloroot@siloroot
+```
+
+[Review and trust the hooks](../reference/codex.md) in Settings → Hooks or via `/hooks` in the CLI.
+
+**Claude Code**
+
+```sh
 claude plugin marketplace add Q07K/siloroot
-cd <folder to use as your workspace>
 claude plugin install siloroot@siloroot --scope project
 ```
 
-The first line tells Claude Code about the SiloRoot marketplace. The last line turns the plugin on for this project only. Other projects are not affected.
-
-Where you don't open a separate terminal, such as the desktop app, open that folder as a project in Claude Code and ask in plain words.
-
-```text
-Install the SiloRoot plugin in this project. The marketplace is Q07K/siloroot.
-```
-
-::: tip Open a new session after installing
-After installation, open a new session in the same project. The new session loads the plugin and makes `/siloroot:init` available.
-:::
-
 ## 2. Create the workspace
 
-Run `/siloroot:init` in the new session. Claude shows the files and folders it will create and asks how you want to set up the project.
+Run `/siloroot:init` in a fresh session and check the proposed files. Initialize each device, even if the repository already contains shared documents.
 
 ### Solo or shared with the team
 
@@ -54,23 +45,12 @@ The same question also asks about write access to the home. The home is outside 
 
 If the project already has Markdown documents, Claude guesses which place each one fits, shows them in a table, and asks whether to copy them in. It copies, so the originals stay where they are. Details are in [Created files](../reference/workspace.md#bringing-in-existing-documents).
 
-### When it finishes
+## 3. Check team policies
 
-When setup finishes, the viewer opens in your browser at `http://127.0.0.1:<port>`. You can reach it from the same computer. In a new workspace, empty document folders appear as faint circles on the connection graph.
+Open a fresh session and run `/siloroot:team`. Follow [Team setup](./team.md) to review a policy from your administrator or to create the first one. Skip this step for solo work.
 
-## 3. Open a new session
+## 4. Prepare a change
 
-Open another session in the same project. Claude Code reads `CLAUDE.local.md` at startup, so this is when it loads the workspace rules added during setup.
+> Before editing this file, use /siloroot:context to check its rules and /siloroot:search to find the last decision and its evidence.
 
-When you open the new session, this happens:
-
-- The viewer server starts and the browser opens. If the viewer is already open, it doesn't open again.
-- If the team conventions (`shared/conventions/`) have documents, their text is passed to Claude.
-- If the workspace is behind the installed plugin, you are told to update.
-
-Work with Claude as usual. To try keeping a record, tell Claude what you decided and why, then say "Write that up as a decision record." Open the new document under `shared/decisions/` in the viewer.
-
-## Next
-
-- [How SiloRoot works](./how-it-works.md): what the workspace, the home, the rules and the hooks are
-- [A day with SiloRoot](./a-day.md): what you say and which documents appear
+Include the file path. Resolve any conflicts with your team before making changes. See [A day with SiloRoot](./a-day.md) for examples of recording decisions and work.

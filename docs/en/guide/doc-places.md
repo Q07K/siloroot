@@ -4,19 +4,19 @@ SiloRoot has a folder for each kind of document. The guide calls these folders "
 
 ## Where each kind of talk goes
 
-Questions and decisions from the same conversation can end up in different folders.
+Claude follows explicit requests to keep a record. Otherwise, it keeps information useful for future work. It looks for an existing document first and adds new details there. A separate document makes sense when a topic needs its own status or other tasks will refer to it independently.
 
 | When this happens in a conversation | Where it goes |
 | --- | --- |
-| You decided something | Decision record |
+| You chose between important alternatives | Decision record |
 | Something broke or was slow and the cause was found | Issue |
-| Something you want to build came up | Idea |
+| You have a distinct proposal worth revisiting | Idea |
 | You decided to build it | Roadmap, plus a requirements document if work starts now |
-| You asked about a concept | Study note in your home |
+| You studied a concept or will reuse it | Study note in your home |
 | You defined what a term means | Glossary |
-| The topic changed | New discussion record |
+| The conclusion alone would lose important context | Discussion record |
 
-Use one document per decision. Small decisions within an idea or design can go in that document's "정한 것" (decisions) table. If measurements or experiments informed a decision, include the results in the decision record.
+Keep small choices with the relevant idea or design. When you retest a decision, add the conditions, key results, and limitations to its evidence. If the original logs are preserved, skip copying entire answer sets or tables.
 
 ## Places in a project
 
@@ -42,7 +42,7 @@ The [conventions hook](../reference/viewer.md#adding-conventions) loads team agr
 
 | Place | Path | What goes in |
 | --- | --- | --- |
-| Work log | `private/worklog/` | One line Claude writes each time it finishes a request. One document a day |
+| Work log | `private/worklog/` | One file per day with changes, decisions, important findings, or handoffs |
 | Open questions | `private/open-questions.md` | Things you need to confirm or decide |
 | Sources | `private/sources/` | Originals that other documents rely on, such as material you received and meeting notes |
 | Notes | `private/notes/` | Personal notes |

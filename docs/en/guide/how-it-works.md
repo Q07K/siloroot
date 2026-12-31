@@ -1,8 +1,6 @@
 # How SiloRoot works
 
-To pick up a feature in a new session, Claude needs to know where you left off and why you chose a particular approach. SiloRoot keeps that information in project Markdown files that Claude can look up later. Reusable study notes and personal preferences live in a separate home folder.
-
-Claude reads the files directly. You can open the same documents in the browser-based viewer.
+Codex and Claude Code read your project’s Markdown files. Use [team setup](./team.md) to align policy versions and check which rules apply to each file.
 
 ## Workspace
 
@@ -34,24 +32,24 @@ The home is outside the project, so it never goes into the team repository.
 
 ## Rules and hooks
 
-Claude follows workspace **rules** to organize documents and update the work log. Claude Code runs **hooks** to start the viewer and collect usage data.
+Writing instructions guide the agent. Hooks in both tools check policies before edits and at task completion. The viewer startup and usage log below describe Claude Code.
 
 ### Rules
 
-Rules are written instructions for Claude. They are in `.siloroot/CLAUDE.md`, and the project's `CLAUDE.local.md` loads that file. Claude Code reads `CLAUDE.local.md` every time a session opens, so Claude starts every session knowing the rules.
+Claude Code reads `.siloroot/CLAUDE.md` through `CLAUDE.local.md`. [Codex](../reference/codex.md) uses a session hook and global instructions.
 
-The rules tell Claude to do things like these:
+The rules guide the following tasks.
 
-- When something new comes up, look at what kind it is and keep it as a document in the matching folder.
-- Each time a request is done, add one line to that day's work log.
+- Look for existing documents before recording useful information. Update the relevant section or create a document if the topic needs separate tracking.
+- Log changes, decisions, important findings, and handoffs. Skip routine questions and repeated checks.
 - Collect what you need to confirm in `private/open-questions.md`.
-- Read the roadmap and the decision records before opening code.
+- Check applicable rules with `/siloroot:context` once the target is known.
 
 Rules are text that Claude reads and follows, so it can occasionally miss one. When that happens, say "keep that as a document" or "add it to the work log".
 
 ### Hooks
 
-Hooks are scripts that Claude Code runs automatically at set points, such as when you start a session or send a message.
+Hooks can pause edits if applicable rules have not been read. At completion they report observed policy changes and configured check results. Claude Code also provides these features.
 
 | When | What the hook does |
 | --- | --- |
@@ -62,9 +60,9 @@ Hooks are scripts that Claude Code runs automatically at set points, such as whe
 
 SiloRoot hooks need a workspace with a `.siloroot/config.json` file.
 
-### Agreements that must hold go in conventions
+### Project conventions
 
-Put the agreements your team must always follow as documents in `shared/conventions/`. For example, "API paths are plural nouns".
+Keep conventions in `shared/conventions/`. Define scope and approvals in [team policies](./team.md).
 
 Claude Code loads conventions at the start of a session, after `/clear`, and after context compaction. If the combined text approaches the hook's output limit, the hook gives Claude a list of files to read. See [Adding conventions](../reference/viewer.md#adding-conventions) for the details.
 
@@ -94,6 +92,9 @@ Skills are commands for tasks with a defined procedure, such as setting up a wor
 | Skill | When to use it |
 | --- | --- |
 | `/siloroot:init` | To turn a folder into a workspace. Also to bring in existing documents or bring the workspace to the team |
+| `/siloroot:team` | [Team policies](./team.md), onboarding, sync and diagnostics |
+| `/siloroot:context` | Check rules for the target file |
+| `/siloroot:search` | Find decisions and source lines |
 | `/siloroot:note` | To study a technical concept through Q&A. A study note appears in your home |
 | `/siloroot:verify` | When you say "검증해 줘" (verify me). Claude asks questions and records your understanding level |
 | `/siloroot:feedback` | To process viewer comments and profile candidates. When a hook announces them, Claude calls it on its own |

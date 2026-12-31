@@ -26,7 +26,7 @@ After trusting them, open a new session in the workspace and look at **연결 �
 
 Claude Code loads the SiloRoot rules through `CLAUDE.local.md`, but Codex doesn't read that file. So the rules get in two ways.
 
-1. **Session start hook**: it puts the rules text (`.siloroot/CLAUDE.md`, or `CLAUDE.md` in the home) and the profile that its `@` line points to into Codex's context. This hook raises its output limit (`additionalContextLimit`) to 12,000 tokens. It runs only once you trust it.
+1. The session hook loads workspace rules and user preferences. It can shorten the default instructions at startup.
 2. **Codex global instructions**: `/siloroot:init` and `/siloroot:update` add a SiloRoot block to the Codex global instructions file. It is a short note: "In a SiloRoot folder, read the rules file first, and 'write it up as a document' means a Markdown document." It is a safety net for when you haven't trusted the hooks.
 
 The global instructions file is `~/.codex/AGENTS.md`. If `CODEX_HOME` is set, it follows that folder, and if `AGENTS.override.md` exists, the block goes in that file. Text outside the block is left alone, and if there is no Codex folder, it doesn't create one.
@@ -35,7 +35,7 @@ The global instructions file is `~/.codex/AGENTS.md`. If `CODEX_HOME` is set, it
 
 In a layout 3 or later project, a Codex session also gets the project conventions at start, the same way as Claude Code ([Viewer](./viewer.md#adding-conventions)).
 
-However, Codex limits hook output to about 2,500 tokens. So when the conventions are over 3,000 characters, it puts in the list of convention documents instead of their text.
+If conventions exceed 3,000 characters, the hook may show a list or ask for a scoped check. Pass the target to `/siloroot:context` and review policy updates in [team setup](../guide/team.md).
 
 ## Viewer and trail
 

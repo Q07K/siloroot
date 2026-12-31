@@ -32,7 +32,7 @@ When the file goes over 5 MB, it is moved to `metrics.1.jsonl` and a new one sta
 | `turn:other` | The rest of the turns in the workspace. This is the baseline for comparison |
 | `hook:…` | Time taken per hook. The notify hooks and the conventions hook also record how many characters they added for Claude |
 | `script:…` | Time and document count for the init, update and viewer build scripts |
-| `context:always-loaded` | The length in characters of `.siloroot/CLAUDE.md` and `profile.md`, which are loaded every turn |
+| `context:always-loaded` | Character counts for `.siloroot/CLAUDE.md` and `profile.md`. The amount delivered varies by tool and session. |
 
 A turn means one message and its whole response.
 
