@@ -1,7 +1,7 @@
 {
   "name": "siloroot",
-  "version": "0.8.25",
-  "description": "마크다운 폴더 하나를 원본으로 두고 사람은 뷰어로, AI는 파일로 함께 쓰는 작업 공간을 만든다.",
+  "version": "0.8.26",
+  "description": "마크다운으로 팀의 결정과 규칙을 공유하고 AI가 편집할 때 적용 범위와 변경을 확인합니다. /siloroot:team으로 팀을 연결하세요.",
   "author": { "name": "Q07K", "url": "https://github.com/Q07K" },
   "repository": "https://github.com/Q07K/siloroot",
   "license": "MIT"

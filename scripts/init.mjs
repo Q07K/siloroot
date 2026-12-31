@@ -41,6 +41,8 @@ const build = (root) => execFileSync(process.execPath, [BUILD, root], { stdio: '
 const urlOf = (cfg) => 'http://127.0.0.1:' + cfg.port;
 
 // Codex 전역 지침의 SiloRoot 블록도 맞춘다(lib/codex.mjs). Codex를 쓰지 않으면(폴더가 없으면) codex를 적지 않는다
+import {teamOverview} from '../lib/team-checks.mjs';
+
 function withCodex(res) {
   const c = applyCodex();
   if (!c) return res;
@@ -125,6 +127,7 @@ export async function initProject(rootArg, { home, homeAccess, solo = false, tea
     // 홈을 모르거나 user.json이 깨졌다는 알림은 맞추기(applyRefresh)가 낸다
     const res = { mode: existing.mode, layout: existing.layout, created, updated, skipped, warnings, notes, port: existing.port, url: urlOf(existing) };
     if (existing.solo) res.solo = true;
+    if (v3project && !existing.solo) res.team=teamOverview(root);
     if (v3project && u.home) res.homeAccess = grantHomeAccess(root, u.home, homeAccess);
     if (existing.schema >= 4 && existing.mode === 'project') { const imp = importableOf(root); if (imp) res.importable = imp; }
     build(root);
@@ -164,6 +167,7 @@ export async function initProject(rootArg, { home, homeAccess, solo = false, tea
     created, updated, skipped, warnings, notes, port: cfg.port, url: urlOf(cfg),
   };
   if (cfg.solo) res.solo = true;
+  else res.team=teamOverview(root);
   const imp = importableOf(root);
   if (imp) res.importable = imp;
   return withCodex(res);
