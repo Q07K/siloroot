@@ -58,11 +58,9 @@ When Claude finishes an answer, it tells you in one line which documents it crea
 
 Which kind of talk goes to which place is laid out as a table in [Where documents go](./doc-places.md).
 
-## Each time a request is done
+## When there is work to hand off
 
-Claude adds one line to the work log at the end of a request so you can see where to pick up later. The log uses one file per day, such as `private/worklog/2026-11-27.md`, and points to decision records or measurements for details.
-
-Claude keeps anything you need to confirm in `private/open-questions.md`. Once the app starts using SQLite, Claude records that in the decision's "반영" (implementation) section and updates the roadmap, requirements, and issues as needed.
+Log changes, decisions, findings and handoffs in the daily file under `private/worklog/`. Skip routine checks and link to existing decision records for details. Collect unresolved items in `private/open-questions.md`.
 
 ## Evening: look back at the day in the viewer
 

@@ -198,7 +198,7 @@ Read, Edit, Write, MultiEdit, NotebookEdit, 그리고 명령에 문서 경로가
 
 ### 컨벤션 넣기
 
-모양 3 이상 프로젝트에서는 세션을 열 때 다른 훅 하나가 컨벤션(`shared/conventions/`)의 본문을 Claude에게 넣습니다. 읽으라고 시키지 않아도 Claude가 컨벤션을 따르는 까닭입니다.
+모양 3 이상 프로젝트에서는 세션을 시작할 때 `shared/conventions/`의 공통 규칙을 전달합니다. 작업별 규칙은 편집할 파일을 지정해 `/siloroot:context`로 확인하세요.
 
 - `/clear`와 대화 압축 뒤에도 다시 넣습니다.
 - 문서마다 경로를 붙이고, 맨 위 속성은 뗍니다.

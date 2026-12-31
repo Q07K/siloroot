@@ -1,8 +1,23 @@
 # Updating
 
+Check the [release notes](./releases.md) first.
+
+## Codex
+
+Refresh the marketplace and plugin.
+
+```sh
+codex plugin marketplace upgrade siloroot
+codex plugin add siloroot@siloroot
+```
+
+[Review any changed hooks](./codex.md), open a fresh session and run `/siloroot:update`. After refreshing the workspace rules, check [team policies](../guide/team.md) with `/siloroot:team`.
+
+## Claude Code
+
 Run `/siloroot:update` to check the plugin version and bring the rules and folder guides in your workspace and home up to date. If a release changes the folder layout, use `/siloroot:migrate` to move the documents.
 
-## What `/siloroot:update` does
+### What `/siloroot:update` does
 
 It does these things in order.
 
@@ -12,7 +27,7 @@ It does these things in order.
 4. Replaces a viewer server still running an older version with the new one. Viewer tabs that were open reload by themselves.
 5. Shows what changed this time, from `CHANGELOG.md`.
 
-New skills and hooks take effect from the next session. When the update finishes, open a new session.
+New skills and hooks take effect from the next session. Open a new session and check [team policies](../guide/team.md) with `/siloroot:team`.
 
 ### Reading version numbers
 

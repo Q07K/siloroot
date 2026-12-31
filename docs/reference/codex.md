@@ -26,7 +26,7 @@ Codex는 플러그인의 훅을 사람이 검토하고 신뢰해야 실행합니
 
 Claude Code는 `CLAUDE.local.md`로 SiloRoot 규칙을 불러오지만, Codex는 이 파일을 읽지 않습니다. 그래서 두 길로 규칙을 넣습니다.
 
-1. **세션 시작 훅**: 규칙 본문(`.siloroot/CLAUDE.md`, 홈은 `CLAUDE.md`)과, 그 안의 `@` 줄이 가리키는 사용자 정보를 Codex에 넣습니다. 이 훅은 출력 한도(`additionalContextLimit`)를 12,000토큰으로 올려 둡니다. 훅을 신뢰해야 돕니다.
+1. 세션 시작 훅은 작업 규칙과 사용자 설정을 전달합니다. 기본 규칙은 시작에 필요한 부분만 전달할 수 있습니다.
 2. **Codex 전역 지침**: `/siloroot:init`과 `/siloroot:update`가 Codex 전역 지침 파일에 SiloRoot 블록을 넣습니다. "SiloRoot 폴더에서는 규칙 파일을 먼저 읽고, '문서로 써 줘'는 마크다운 문서로 만든다"는 짧은 안내입니다. 훅을 신뢰하지 않았을 때를 위한 안전망입니다.
 
 전역 지침 파일은 `~/.codex/AGENTS.md`입니다. `CODEX_HOME`이 있으면 그 폴더를 따르고, `AGENTS.override.md`가 있으면 그 파일에 넣습니다. 블록 밖은 건드리지 않고, Codex 폴더가 없으면 만들지 않습니다.
@@ -35,7 +35,7 @@ Claude Code는 `CLAUDE.local.md`로 SiloRoot 규칙을 불러오지만, Codex는
 
 모양 3 이상 프로젝트에서는 Codex 세션도 시작할 때 Claude Code와 같은 방식으로 프로젝트 컨벤션을 받습니다([뷰어](./viewer.md#컨벤션-넣기)).
 
-다만 Codex는 훅 출력을 약 2,500토큰으로 제한합니다. 그래서 컨벤션이 3,000자를 넘으면 본문 대신 컨벤션 문서 목록을 넣습니다.
+컨벤션이 3,000자를 넘으면 목록이나 추가 확인 안내가 표시될 수 있습니다. 편집할 파일을 지정해 `/siloroot:context`로 확인하세요. 정책이 변경되면 [팀 설정](../guide/team.md)에서 검토합니다.
 
 ## 뷰어와 흔적
 

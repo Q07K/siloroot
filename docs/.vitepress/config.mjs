@@ -27,6 +27,7 @@ const sidebarKo = [
     text: '가이드',
     items: [
       { text: '처음 써 보기', link: '/guide/getting-started' },
+      { text: '팀 설정', link: '/guide/team' },
       { text: 'SiloRoot가 일하는 방식', link: '/guide/how-it-works' },
       { text: '하루 써 보기', link: '/guide/a-day' },
       { text: '문서 자리', link: '/guide/doc-places' },
@@ -38,6 +39,7 @@ const sidebarKo = [
     items: [
       { text: '만들어지는 폴더', link: '/reference/workspace' },
       { text: '업데이트', link: '/reference/update' },
+      { text: '버전 노트', link: '/reference/releases' },
       { text: '뷰어', link: '/reference/viewer' },
       { text: '사용 기록', link: '/reference/metrics' },
       { text: 'Codex에서 쓰기', link: '/reference/codex' },
@@ -50,6 +52,7 @@ const sidebarEn = [
     text: 'Guide',
     items: [
       { text: 'Getting started', link: '/en/guide/getting-started' },
+      { text: 'Team setup', link: '/en/guide/team' },
       { text: 'How SiloRoot works', link: '/en/guide/how-it-works' },
       { text: 'A day with SiloRoot', link: '/en/guide/a-day' },
       { text: 'Where documents go', link: '/en/guide/doc-places' },
@@ -61,6 +64,7 @@ const sidebarEn = [
     items: [
       { text: 'Created files', link: '/en/reference/workspace' },
       { text: 'Updating', link: '/en/reference/update' },
+      { text: 'Release notes', link: '/en/reference/releases' },
       { text: 'Viewer', link: '/en/reference/viewer' },
       { text: 'Usage log', link: '/en/reference/metrics' },
       { text: 'Use from Codex', link: '/en/reference/codex' },
@@ -106,12 +110,13 @@ export default defineConfig({
     root: {
       label: '한국어',
       lang: 'ko',
-      description: 'AI와 일하며 생긴 기록을 마크다운 폴더 하나에 쌓는 Claude Code 플러그인 SiloRoot의 사용자 가이드',
+      description: 'Codex와 Claude Code에서 팀 결정과 작업별 규칙을 확인하는 SiloRoot 사용자 가이드',
       themeConfig: {
         nav: [
           { text: '가이드', link: '/guide/getting-started' },
           { text: '참고', link: '/reference/workspace' },
-          { text: '바뀐 것', link: `${REPO}/blob/main/CHANGELOG.md` },
+          { text: '팀 설정', link: '/guide/team' },
+          { text: '버전 노트', link: '/reference/releases' },
         ],
         sidebar: sidebarKo,
         outline: { level: [2, 3], label: '이 쪽에서' },
@@ -126,12 +131,13 @@ export default defineConfig({
       label: 'English',
       lang: 'en',
       link: '/en/',
-      description: 'User guide for SiloRoot, a Claude Code plugin that keeps the record of your work with AI in one folder of Markdown files',
+      description: 'Share team decisions and check rules for each task in Codex and Claude Code.',
       themeConfig: {
         nav: [
           { text: 'Guide', link: '/en/guide/getting-started' },
           { text: 'Reference', link: '/en/reference/workspace' },
-          { text: 'Changelog (Korean)', link: `${REPO}/blob/main/CHANGELOG.md` },
+          { text: 'Team setup', link: '/en/guide/team' },
+          { text: 'Release notes', link: '/en/reference/releases' },
         ],
         sidebar: sidebarEn,
         outline: { level: [2, 3] },

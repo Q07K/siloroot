@@ -18,14 +18,7 @@ This guide is available in English. The workspace templates, skill instructions,
 
 ## Can I use it with my team?
 
-Yes. The project workspace's `shared/` is the area you share with the team. It shows up in `git status`, and you choose what to push when you commit.
-
-If your team doesn't use SiloRoot yet, you can try it alone first.
-
-1. Choose **solo** (혼자 쓰기) in init. The whole workspace goes into this PC's git exclude list, so nothing shows up in the team repository.
-2. If it works for you, say "bring it to the team" (팀에 들이자). `shared/` then shows up in `git status`.
-
-The detailed steps are in [Created files](../reference/workspace.md#trying-it-alone-in-a-team-repository).
+Yes. Initialize the shared workspace on each device and review the policy in [Team setup](./team.md). Git checks use local refs. You can also distribute policies through a shared team folder.
 
 ## Will my personal notes end up in the team repository?
 
@@ -41,19 +34,11 @@ The separate [usage log](../reference/metrics.md) stays in `.siloroot/state/`. I
 
 ## What if Claude doesn't follow the rules?
 
-Rules are text that Claude reads and follows, so they can occasionally be missed. Depending on the situation, do this:
-
-- **When it didn't keep a document**: say "keep that as a document" or "add it to the work log".
-- **When it missed a team agreement**, write that agreement in `shared/conventions/`. The [conventions hook](../reference/viewer.md#adding-conventions) loads it when a session opens and after context compaction.
-- **When it keeps forgetting your preference**: say "From now on, always …". It goes into the profile in your home and into the sessions of every project.
-
-The difference between rules and hooks is in [How SiloRoot works](./how-it-works.md#rules-and-hooks).
+Check that hooks are active. Compare device policies with `/siloroot:team`, then give the target file to `/siloroot:context`. Check the scope of any missing decisions. Use configured checks and project tests to verify the implementation.
 
 ## How do I get a new version?
 
-Run `/siloroot:update`. If there is a new version, it asks whether to upgrade, brings the workspace up to the new version and shows what changed.
-
-If you turn on auto-update, Claude Code gets new versions by itself. How to turn it on is in [Updating](../reference/update.md#turning-on-auto-update).
+Follow the [update steps for your tool](../reference/update.md) to refresh the plugin and workspace. See the [release notes](../reference/releases.md) for changes.
 
 ## What if my home path has a space?
 
