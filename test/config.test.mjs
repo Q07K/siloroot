@@ -82,3 +82,7 @@ test('mode가 없으면 project, home이면 home', () => {
 test('findFreePort는 avoid의 포트를 건너뛴다', async () => {
   assert.notEqual(await findFreePort(4290, 4299, { avoid: new Set([4290]) }), 4290);
 });
+
+test('findFreePort는 브라우저와 Node가 막는 4190을 건너뛴다', async () => {
+  assert.notEqual(await findFreePort(4190, 4299), 4190);
+});

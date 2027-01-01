@@ -1,6 +1,6 @@
 # SiloRoot
 
-[English](README.md) · **한국어** · [시작하기](https://q07k.github.io/siloroot/guide/getting-started) · [팀 설정](https://q07k.github.io/siloroot/guide/team) · [v0.8.26](https://q07k.github.io/siloroot/reference/releases)
+[English](README.md) · **한국어** · [시작하기](https://q07k.github.io/siloroot/guide/getting-started) · [팀 설정](https://q07k.github.io/siloroot/guide/team) · [v0.8.27](https://q07k.github.io/siloroot/reference/releases)
 
 **팀이 정한 기준으로 AI와 개발하세요.** Codex와 Claude Code가 같은 프로젝트에서 팀 공통 규칙과 작업별 결정을 확인합니다. 결정의 이유와 근거는 마크다운으로 남습니다.
 

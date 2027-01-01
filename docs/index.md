@@ -12,7 +12,7 @@ hero:
       text: 팀 설정
       link: /guide/team
     - theme: alt
-      text: v0.8.26 · 버전 노트
+      text: v0.8.27 · 버전 노트
       link: /reference/releases
 features:
   - title: 공통 규칙과 영역별 예외

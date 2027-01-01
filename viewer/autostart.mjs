@@ -83,10 +83,14 @@ function homeConfig() {
   } catch { return null; }
 }
 
+// 서버를 켜지 못하는 포트의 알림. 막힌 번호와 다른 폴더가 쓰는 번호는 까닭이 다르다
+const portNote = (state, label, port, file) => `[SiloRoot] ${label} ${port}${state === 'blocked' ? '은 브라우저와 Node가 막는 번호라 뷰어를 열 수 없습니다' : '을 다른 폴더가 쓰는 중입니다'}. ${file}의 port를 바꾸세요.`;
+const unusable = (state) => state === 'other' || state === 'blocked';
+
 const source = await hookSource();
 let health = await ensureServer(cfg, '이 작업 공간');
-if (health.state === 'other') {
-  notes.push(`[SiloRoot] 포트 ${cfg.port}을 다른 폴더가 쓰는 중입니다. .siloroot/config.json의 port를 바꾸세요.`);
+if (unusable(health.state)) {
+  notes.push(portNote(health.state, '포트', cfg.port, '.siloroot/config.json'));
 } else {
   const staleTabs = health.staleTabs;
   if (health.wasDown) {
@@ -111,6 +115,6 @@ const hc = homeConfig();
 if (hc) {
   const h = await ensureServer(hc, '홈');
   if (DRY) process.stderr.write('home:' + h.state + '\n');
-  if (h.state === 'other') notes.push(`[SiloRoot] 홈 뷰어 포트 ${hc.port}을 다른 폴더가 쓰는 중입니다. ${hc.root.split(path.sep).join('/')}/.siloroot/config.json의 port를 바꾸세요.`);
+  if (unusable(h.state)) notes.push(portNote(h.state, '홈 뷰어 포트', hc.port, hc.root.split(path.sep).join('/') + '/.siloroot/config.json'));
 }
 flush();

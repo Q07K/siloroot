@@ -74,7 +74,7 @@ description: 지금 프로젝트 폴더를 SiloRoot 작업 공간으로 초기�
    node "${CLAUDE_PLUGIN_ROOT}/viewer/autostart.mjs"
    ```
 
-   다른 폴더가 같은 포트를 쓴다는 알림이 나오면 그대로 사용자에게 전하고, 그 작업 공간의 `.siloroot/config.json`의 `port`를 다른 값으로 바꿀지 묻는다.
+   다른 폴더가 같은 포트를 쓴다거나 막힌 번호라는 알림이 나오면 그대로 사용자에게 전하고, 그 작업 공간의 `.siloroot/config.json`의 `port`를 다른 값으로 바꿀지 묻는다.
 
 3. 사용자에게 짧게 알린다.
    - 결과에 `team`이 있으면 `/siloroot:team`을 한 번 안내한다. `start`면 팀 기준 만들기, `accept`면 받은 정책 확인, `review`면 변경 검토, `doctor`면 적용 점검이다. `blocked`면 원인을 먼저 알린다. 사용자가 팀 설정을 요청했다면 해당 스킬로 이어 간다.
