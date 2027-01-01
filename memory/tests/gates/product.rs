@@ -1,6 +1,93 @@
 use super::*;
 
 #[test]
+fn infer_uncovered_window_without_promoting_a_guess() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    let rule = |target: &str, claim: &str, hours: &str, unit: &str, op: &str| {
+        json!({
+            "target":target,"claim":claim,"value":hours,"unit":unit,"category":"policy","path":format!("{target}.rs"),
+            "owner":target,"links":[{"relation":"affects","to":op}],"evidence":"contract"
+        })
+    };
+    approve(
+        p,
+        &key,
+        "limit",
+        rule("결제", "idempotency.window", "1", "day", "charge"),
+    );
+    approve(
+        p,
+        &key,
+        "retry",
+        rule("주문", "retry.window", "48", "hours", "charge"),
+    );
+    approve(
+        p,
+        &key,
+        "other",
+        rule("로그", "dedup.window", "96", "hours", "logs"),
+    );
+    let brief = || get(p, &["brief", "--path", "주문.rs"]);
+    let first = brief();
+    let gap = &first["reviews"][0];
+    assert_eq!(gap["state"], "gap");
+    assert_eq!(gap["gap_seconds"], 86400);
+    assert_eq!(gap["operation"], "charge");
+    assert_eq!(gap["authority"], "review-only");
+    assert_eq!(first["decisions"].as_array().unwrap().len(), 1);
+    assert_eq!(first["blockers"], json!([]));
+    assert_eq!(brief()["reviews"][0]["id"], gap["id"]);
+    for host in ["codex", "claude"] {
+        let text = prompt(p, host, "주문 재처리 변경");
+        for m in ["24시간", "48시간", "추가 보호", "limit", "retry"] {
+            assert!(text.contains(m), "{text}");
+        }
+    }
+    let mut draft = rule("보험", "dedup.window", "48", "hours", "charge");
+    draft["id"] = json!("draft");
+    draft["kind"] = json!("inference");
+    call(p, &["record"], draft, true);
+    assert_eq!(brief()["reviews"][0]["state"], "gap");
+    approve(
+        p,
+        &key,
+        "cover",
+        rule("중복방지", "dedup.window", "2880", "minutes", "charge"),
+    );
+    let covered = brief();
+    assert_eq!(covered["reviews"][0]["state"], "covered");
+    assert_eq!(covered["policy_id"], first["policy_id"]);
+    assert_eq!(covered["decision_id"], first["decision_id"]);
+    assert!(!prompt(p, "codex", "주문 재처리 변경").contains("추가 보호"));
+    call(
+        p,
+        &["approve", "--key", &key],
+        json!({"id":"expired","kind":"withdraw","subject":"prop-cover","replaces":"cover","evidence":"ended"}),
+        true,
+    );
+    assert_eq!(brief()["reviews"][0]["state"], "gap");
+    let customer = get(
+        p,
+        &["explain", "--path", "주문.rs", "--audience", "customer"],
+    );
+    assert!(!customer.to_string().contains("limit"));
+    approve(
+        p,
+        &key,
+        "contradiction",
+        rule("결제", "idempotency.window", "60", "hours", "charge"),
+    );
+    assert_eq!(brief()["reviews"][0]["state"], "unknown");
+    assert_eq!(brief()["blockers"], json!([]));
+    let risk = get(p, &["brief", "--path", "결제.rs"]);
+    assert_eq!(risk["blockers"], json!(["claim-conflict"]));
+    assert_eq!(risk["reviews"][0]["state"], "unknown");
+}
+
+#[test]
 fn compare_real_file_rules_across_two_workspaces() {
     let d = tempdir().unwrap();
     let root = project(&d);

@@ -81,6 +81,12 @@ siloroot serve --port 4291
 - Use `--target` for entities, `--path` for workspace-relative paths, `--as-of` for effective time and `--known-at` for recorded time. Both clocks accept RFC 3339. A policy with an exact JSON file path and `source` set to `json:/pointer` supports a current-file value check. Other checks require independent evidence. Treat nonempty `blockers` as a stop signal even on a successful JSON response.
 - The local web UI accepts signed changes on the loopback interface only. It reads shared facts. `--private` selects a separate local database for explicit CLI use. Scope separation is not OS access control. Keep both databases out of source control.
 
+## Finding a changed premise
+
+Two teams in one signed workspace can describe their own constraints independently. Use `retry.window` or `replay.window` for reprocessing, and `dedup.window` or `idempotency.window` for the promised coverage. Set an integer value with an explicit unit (seconds, minutes, hours or days). Use `links: [{"relation":"affects","to":"charge"}]` to specify a shared operation across targets. With no such link the target itself is the operation.
+
+The Rust query compares current signed statements with compatible conditions. A 48-hour retry window and 24-hour coverage yield a 24-hour review gap with the source IDs. An independent 48-hour safeguard covers it. Withdrawing the safeguard brings the question back. `reviews` reports the evaluation time and a stable inference ID. This is a bounded inference about declared windows, not proof of implementation, duplicate charges, or a change of authority. Free text alone cannot establish these bounds.
+
 ## Personal records and readable snapshots
 
 ```bash

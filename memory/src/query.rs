@@ -435,6 +435,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         out["import_history"] = json!({"status":status,"batch":batch});
     }
     out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
+    out["reviews"] = json!(crate::experience::reviews(&facts, &retired, &out, &at)?);
     // Scope and signed rules are comparable across replicas. Local receive
     // times, observations, notes and file contents must not enter this ID.
     if !path.is_empty() {

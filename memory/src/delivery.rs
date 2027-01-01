@@ -107,3 +107,36 @@ pub fn render(notes: &[String]) -> (String, BTreeSet<usize>) {
     }
     (text, shown)
 }
+
+fn duration(value: &Value) -> String {
+    match value.as_u64() {
+        Some(n) if n % 3600 == 0 => format!("{}시간", n / 3600),
+        Some(n) if n % 60 == 0 => format!("{}분", n / 60),
+        Some(n) => format!("{n}초"),
+        None => "미확인".into(),
+    }
+}
+pub fn reviews(v: &Value) -> Vec<String> {
+    v["reviews"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["state"] != "covered")
+        .map(|r| {
+            let detail = if r["state"] == "gap" {
+                format!(
+                    "재처리 {} · 중복 방지 {} · 차이 {}. 추가 보호 근거 확인 필요",
+                    duration(&r["retry_seconds"]),
+                    duration(&r["protection_seconds"]),
+                    duration(&r["gap_seconds"])
+                )
+            } else {
+                "보장 시간의 단위나 충돌 확인 필요".into()
+            };
+            format!(
+                "재검토 제안(추론, 구현 미확인) {} · {detail} · 근거 {}",
+                r["operation"], r["sources"]
+            )
+        })
+        .collect()
+}

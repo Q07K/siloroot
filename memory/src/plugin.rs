@@ -142,6 +142,7 @@ fn handoff(r: &Value) -> Vec<String> {
         out.push("최근 파일 관찰만 있음. 작업 성공 여부 미확인.".into());
     }
     out.extend(crate::delivery::rules(r));
+    out.extend(crate::delivery::reviews(r));
     for d in r["deferred"].as_array().into_iter().flatten() {
         let v = &d["event"];
         out.push(format!(
@@ -260,6 +261,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                 notes.push(format!("적용 보류 {}", r["blockers"]));
             }
             notes.extend(crate::delivery::rules(&r));
+            notes.extend(crate::delivery::reviews(&r));
             for d in r["deferred"].as_array().into_iter().flatten() {
                 notes.push(format!(
                     "팀 서명 보류 {} · 이유 {}",
@@ -348,6 +350,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                 );
             }
             notes.extend(crate::delivery::rules(&result));
+            notes.extend(crate::delivery::reviews(&result));
             if result["candidates"]
                 .as_array()
                 .is_some_and(|c| !c.is_empty())
