@@ -1,6 +1,115 @@
 use super::*;
 
 #[test]
+fn personal_and_portable_snapshot() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    get(p, &["init", "--private"]);
+    let note = json!({"claim":"editor","value":"private-only","source":"user-stated","evidence":"explicit preference"});
+    let personal = ["personal", "--private", "--target", "rules.md"];
+    let first = call(p, &personal, note.clone(), true);
+    assert_eq!(first["approval"], false);
+    assert_eq!(call(p, &personal, note.clone(), true)["added"], false);
+    call(
+        p,
+        &["personal", "--target", "rules.md"],
+        note.clone(),
+        false,
+    );
+    let mut ai = note.clone();
+    ai["source"] = json!("ai-inference");
+    ai["value"] = json!("guess");
+    call(p, &personal, ai, true);
+    let private = get(p, &["recall", "--private", "--target", "rules.md"]);
+    assert_eq!(private["preferences"].as_array().unwrap().len(), 2);
+    assert_eq!(private["decisions"], json!([]));
+    let docs = d.path().join(".siloroot/shared");
+    std::fs::create_dir_all(&docs).unwrap();
+    let src = d.path().to_str().unwrap();
+    let load = |count| {
+        std::fs::write(docs.join("rules.md"),format!("---\ntype: decision\nstatus: 확정\n---\n# 재고\n## 기준\n- 45분\n### 예외 사항\n- 냉장 {count}분\n")).unwrap();
+        let plan = get(p, &["migrate", "--source", src, "--action", "plan"]);
+        let r = get(
+            p,
+            &[
+                "migrate",
+                "--source",
+                src,
+                "--action",
+                "apply",
+                "--revision",
+                plan["revision"].as_str().unwrap(),
+            ],
+        );
+        assert_eq!(r["converted"], 1);
+        assert_eq!(
+            get(p, &["recall", "--target", "rules.md"])["decisions"],
+            json!([])
+        );
+    };
+    load(12);
+    load(15);
+    approve(
+        p,
+        &key,
+        "rule",
+        json!({"target":"rules.md","claim":"limit","path":"policy.json","value":"45","unit":"min","evidence":"capacity measured"}),
+    );
+    call(
+        p,
+        &["checkpoint"],
+        json!({"target":"rules.md","summary":"status","evidence":"audit","next":"test 46","notes":[{"kind":"question","claim":"delay","value":"上限?","reason":"test needed"}]}),
+        true,
+    );
+    let snapshot = |name: &str| {
+        let out = d.path().join(name);
+        let args = [
+            "export",
+            "--target",
+            "rules.md",
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        let v = get(p, &args);
+        assert_eq!(v["approval"], false);
+        call(p, &args, Value::Null, false);
+        std::fs::read_to_string(out).unwrap()
+    };
+    let before = snapshot("first.md");
+    for text in [
+        "냉장 15분",
+        "예외",
+        "shared/rules.md#L",
+        "team review",
+        "capacity measured",
+        "上限?",
+        "test 46",
+        "rule",
+    ] {
+        assert!(before.contains(text), "{text}");
+    }
+    assert!(!before.contains("private-only"));
+    call(
+        p,
+        &["approve", "--key", &key],
+        json!({"id":"stop","kind":"withdraw","subject":"prop-rule","replaces":"rule","evidence":"rule retired"}),
+        true,
+    );
+    get(p, &["migrate", "--action", "rollback"]);
+    let after = snapshot("second.md");
+    for text in ["냉장 12분", "rule retired", "上限?", "test 46", "withdraw"] {
+        assert!(after.contains(text), "{text}");
+    }
+    assert!(!after.contains("냉장 15분") && !after.contains("private-only"));
+    let v = get(p, &["resume", "--target", "rules.md"]);
+    assert_eq!(v["decisions"], json!([]));
+    assert_eq!(v["notes"].as_array().unwrap().len(), 1);
+    assert!(!prompt(p, "codex", "rules.md").contains("private-only"));
+}
+
+#[test]
 fn review_after_other_work() {
     let d = tempdir().unwrap();
     let root = project(&d);

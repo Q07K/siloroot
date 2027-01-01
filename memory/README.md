@@ -81,6 +81,19 @@ siloroot serve --port 4291
 - Use `--target` for entities, `--path` for workspace-relative paths, `--as-of` for effective time and `--known-at` for recorded time. Both clocks accept RFC 3339. A policy with an exact JSON file path and `source` set to `json:/pointer` supports a current-file value check. Other checks require independent evidence. Treat nonempty `blockers` as a stop signal even on a successful JSON response.
 - The local web UI accepts signed changes on the loopback interface only. It reads shared facts. `--private` selects a separate local database for explicit CLI use. Scope separation is not OS access control. Keep both databases out of source control.
 
+## Personal records and readable snapshots
+
+```bash
+siloroot init --private
+echo '{"claim":"examples","value":"Korean examples","source":"user-stated","evidence":"direct request"}' | siloroot personal --private --target payments
+siloroot recall --private --target payments
+siloroot export --target payments --out payments-review.md
+```
+
+Personal entries require explicit private access. Use `ai-inference` for an interpretation. A reported user statement has no verified identity or authority. The two sources keep independent versions. To change one, supply its current event ID as `previous`. Shared hooks and team bundles do not read these records.
+
+Export writes one new Markdown file for one target from the current shared snapshot. It includes original proposal evidence, effective and retired decisions, versioned source candidates, work and open or closed questions. Read the file without the plugin. Existing files are never overwritten. For private output explicitly add `--private` and choose a location outside shared folders. Review before sharing. This is a one-way reading copy. Keep the original database for replay and signatures.
+
 ## Authority and team transfer
 
 In a **fresh** workspace, configure the public key at initialization. Use a key controlled by the human reviewer on a separate trusted machine. Never pass a private key, key path or approval credentials to an agent. A local user with filesystem write access controls the local store.

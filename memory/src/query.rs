@@ -412,6 +412,16 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .map(|(_, f)| f)
         .collect::<Vec<_>>();
     let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
+    if a.has("private") && !target.is_empty() {
+        out["preferences"] = json!(
+            facts
+                .iter()
+                .filter(|f| f.actor == "local-report"
+                    && f.event.target == target
+                    && !retired.contains(&f.event.id))
+                .collect::<Vec<_>>()
+        );
+    }
     if target.is_empty() && path.is_empty() && !overview {
         out["related_decisions"] = json!(crate::relevance::related(
             &prompt, &facts, &retired, &required

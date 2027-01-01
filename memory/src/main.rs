@@ -5,6 +5,7 @@ mod migrate;
 mod model;
 mod package;
 mod plugin;
+mod portable;
 mod query;
 mod questions;
 mod relevance;
@@ -99,6 +100,8 @@ fn run(a: &Args) -> Result<Value> {
         "init" | "record" | "history" | "rebuild" => db::command(a),
         "checkpoint" => resume::save(a, db::input()?),
         "question" | "questions" => questions::command(a),
+        "personal" => portable::personal(a),
+        "export" => portable::export(a),
         "resume" => resume::read(a),
         "brief" | "recall" | "check" | "trace" | "explain" => query::command(a),
         "keygen" | "decide" | "sign" | "approve" => team::command(a),
