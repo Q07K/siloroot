@@ -91,7 +91,7 @@ fn seconds(e: &Event) -> Option<u64> {
     e.value.parse::<u64>().ok()?.checked_mul(multiplier)
 }
 
-fn operations(e: &Event) -> Vec<&str> {
+pub fn operations(e: &Event) -> Vec<&str> {
     let mut names = e
         .links
         .iter()
@@ -115,12 +115,14 @@ pub fn reviews(
         .flatten()
         .map(|d| &d["decision"])
         .chain(view["related_decisions"].as_array().into_iter().flatten())
+        .chain(view["deferred"].as_array().into_iter().flatten())
         .filter_map(|f| f["event"]["id"].as_str())
         .collect::<std::collections::BTreeSet<_>>();
+    let (invalid, mut rows) = crate::premise::assess(facts, retired, &visible, at)?;
     let live: Vec<_> = facts
         .iter()
         .map(|f| &f.event)
-        .filter(|e| e.kind == "adopt" && !retired.contains(&e.id))
+        .filter(|e| e.kind == "adopt" && !retired.contains(&e.id) && !invalid.contains(&e.id))
         .collect();
     let mut guards = std::collections::BTreeMap::<&str, Vec<&Event>>::new();
     for e in &live {
@@ -154,7 +156,6 @@ pub fn reviews(
                 .map(|g| (*g, w))
         })
         .collect();
-    let mut rows = vec![];
     for e in live
         .iter()
         .filter(|e| matches!(e.claim.as_str(), "retry.window" | "replay.window"))

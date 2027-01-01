@@ -398,3 +398,147 @@ fn multiple_topic_delivery_sample() {
     }
     assert!(failures.is_empty(), "{failures:?}");
 }
+
+fn replace(p: &Path, key: &str, id: &str, previous: &str, target: &str, value: &str) {
+    let proposal = format!("{id}-proposal");
+    call(
+        p,
+        &["record"],
+        json!({"id":proposal,"kind":"proposal","target":target,"claim":"provider","path":"provider.json","value":value,"evidence":"environment"}),
+        true,
+    );
+    call(
+        p,
+        &["approve", "--key", key],
+        json!({"id":id,"kind":"adopt","subject":proposal,"replaces":previous,"evidence":"review"}),
+        true,
+    );
+}
+#[test]
+fn review_context_not_just_config() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    fs::write(p.join("orders.json"), r#"{"tries":3}"#).unwrap();
+    replace(&p, &k, "provider-v1", "", "결제사", "Alpha");
+    approve(
+        &p,
+        &k,
+        "retry",
+        json!({"target":"주문","path":"orders.json","claim":"retry.count","value":"3","source":"json:/tries","evidence":"idempotency"}),
+    );
+    let proof = |env: &str| json!({"target":"charge","path":"payment.md","category":"evidence","claim":"dedup","value":"같은 요청에 한 번만 청구","evidence":"contract","links":[{"relation":"context","to":env},{"relation":"supports","to":"retry"}]});
+    approve(&p, &k, "proof-v1", proof("provider-v1"));
+    let view = || get(&p, &["brief", "--path", "orders.json"]);
+    let base = view();
+    let before = get(&p, &["history"])["events"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["recorded"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(base["reviews"], json!([]));
+    replace(&p, &k, "provider-v2", "provider-v1", "결제사", "Beta");
+    let r = view();
+    assert_eq!(r["policy_id"], base["policy_id"]);
+    assert_eq!(r["verification"]["matched"], 1);
+    assert_eq!(r["verification"]["review"], 1);
+    assert_eq!(r["reviews"][0]["reason"], "context-changed");
+    assert_eq!(r["reviews"][0]["subject"], "retry");
+    assert_eq!(r["blockers"], json!([]));
+    assert_eq!(
+        get(
+            &p,
+            &["brief", "--path", "orders.json", "--known-at", &before]
+        )["reviews"],
+        json!([])
+    );
+    assert_eq!(
+        get(&p, &["brief", "--path", "unrelated.rs"])["reviews"],
+        json!([])
+    );
+    for host in ["codex", "claude"] {
+        let message = prompt(&p, host, "결제사 변경 검토해 줘");
+        for s in ["전제", "Alpha", "Beta", "retry.count", "재확인"] {
+            assert!(message.contains(s), "{message}");
+        }
+    }
+    let customer = get(
+        &p,
+        &["explain", "--path", "orders.json", "--audience", "customer"],
+    );
+    assert_eq!(customer["verification"]["review"], 1);
+    assert!(!customer.to_string().contains("Alpha"));
+    let mut untrusted = proof("provider-v2");
+    untrusted["id"] = json!("maybe");
+    untrusted["kind"] = json!("proposal");
+    call(&p, &["record"], untrusted, true);
+    assert_eq!(view()["verification"]["review"], 1);
+    replace(&p, &k, "provider-v3", "provider-v2", "결제사", "Gamma");
+    approve(&p, &k, "outdated", proof("provider-v2"));
+    assert_eq!(view()["verification"]["review"], 2);
+    approve(&p, &k, "current", proof("provider-v3"));
+    assert_eq!(view()["reviews"], json!([]));
+    assert_eq!(view()["policy_id"], base["policy_id"]);
+}
+#[test]
+fn revisit_deferred_alternative_on_context_change() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    replace(&p, &k, "runtime1", "", "runtime", "low-memory");
+    call(
+        &p,
+        &["record"],
+        json!({"id":"s","kind":"proposal","target":"index","path":"find.rs","claim":"method","value":"B","evidence":"measure"}),
+        true,
+    );
+    call(
+        &p,
+        &["approve", "--key", &k],
+        json!({"id":"later","kind":"defer","subject":"s","evidence":"too much memory"}),
+        true,
+    );
+    approve(
+        &p,
+        &k,
+        "bench",
+        json!({"target":"bench","claim":"peak","value":"over budget","evidence":"sample","links":[{"relation":"context","to":"runtime1"},{"relation":"refutes","to":"later"}]}),
+    );
+    replace(&p, &k, "runtime2", "runtime1", "runtime", "more-memory");
+    let r = get(&p, &["brief", "--path", "find.rs"]);
+    assert_eq!(r["deferred"].as_array().unwrap().len(), 1);
+    assert_eq!(r["decisions"], json!([]));
+    assert_eq!(r["reviews"][0]["relation"], "refutes");
+    assert!(prompt(&p, "codex", "runtime 변경").contains("보류안"));
+}
+#[test]
+fn environment_change_excludes_old_duration() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    replace(&p, &k, "old", "", "provider", "old");
+    let rule = |claim: &str| json!({"target":"charge","claim":claim,"value":"48","unit":"hours","evidence":"scope","path":"order.json"});
+    approve(&p, &k, "retry", rule("retry.window"));
+    let mut guard = rule("dedup.window");
+    guard["links"] = json!([{"relation":"context","to":"old"}]);
+    approve(&p, &k, "guard", guard.clone());
+    let v = || get(&p, &["brief", "--path", "order.json"]);
+    assert_eq!(v()["reviews"][0]["state"], "covered");
+    replace(&p, &k, "new", "old", "provider", "new");
+    let r = v();
+    assert!(
+        !r["reviews"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["state"] == "covered")
+    );
+    assert_eq!(r["verification"]["review"], 1);
+    guard["links"][0]["to"] = json!("new");
+    approve(&p, &k, "guard2", guard);
+    assert_eq!(v()["verification"]["review"], 0);
+    assert_eq!(v()["reviews"][0]["state"], "covered");
+}

@@ -21,6 +21,14 @@ siloroot audit --path src/orders.json --action enforce
 
 Run from the project root. Include final files changed via shell commands or other tools. Report mode separates blocked, mismatch, review, unverified, unscoped and matched. Strict mode returns the report on stderr and exits 3 unless every supplied file has applicable rules and every rule was checked and matched. Scope is limited to the supplied files and supported checks, not the entire repository or a running service.
 
+## Re-checking a decision when its premise changes
+
+Use a signed evidence statement with `links: [{"relation":"context","to":"provider-v1"},{"relation":"supports","to":"retry-3"}]`. Both destinations are exact signed event IDs. A refutes link to a deferred choice records a constraint on that alternative. Use the new CLI on both ends before exchanging records with the context relation.
+
+When the environment is replaced or withdrawn, the evidence becomes uncertain. Looking up the new environment or the affected decision returns a review with the old and current context, supporting or opposing evidence and source IDs. A matching setting can coexist with an unresolved premise. A new, equally scoped signed statement with the same content for the unique successor context clears the prompt. An unsigned note cannot do this. A stale time guarantee no longer contributes to coverage. These links never approve a choice, auto-edit a rule or block a file on their own. The engine does not infer links from arbitrary prose.
+
+For human review open the developer or lead view and expand the explanation exercise. Drafts remain in that page and clear on the next query. Compare facts, unknowns and next checks. Opening an exercise is not evidence of understanding.
+
 ## Acceptance gates
 
 Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to 11, including `gate4_ranking` after 4. Stop at the first failed assertion. Fix its cause before advancing. Keep effectiveness with real users separate from deterministic integration tests.

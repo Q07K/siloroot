@@ -18,6 +18,31 @@ function panel(label, attention = false) {
   add(el,'b', label, attention ? 'warn' : 'good');
   return el;
 }
+function practice(v) {
+  const s=v.verification;
+  if(!s.approved && !s.review && !s.held && !s.open_questions)return;
+  const box=panel('내 말로 설명해 보기');
+  const details=add(box,'details','');
+  add(details,'summary','동료에게 설명하기 전에 스스로 점검하기');
+  add(details,'p','지금 확실한 사실, 아직 모르는 점, 판단을 바꿀 새 근거를 하나씩 말해 보세요.');
+  const field=add(details,'textarea','');
+  field.setAttribute('aria-label','내 설명 초안');
+  field.placeholder='내가 설명할 수 있는 범위는…';
+  field.rows=3;
+  field.autocomplete='off';
+  field.spellcheck=false;
+  add(details,'small','이 칸의 글은 전송하거나 저장하지 않습니다. 조회나 역할을 바꾸면 지워집니다.');
+  const check=add(details,'details','');
+  add(check,'summary','내 설명을 현재 기록과 대조하기');
+  add(check,'p','승인 '+s.approved+'건 중 직접 일치 '+s.matched+'건, 불일치 '+s.mismatched+'건, 미검사 '+s.unchecked+'건입니다.');
+  if(s.blocked)add(check,'p','충돌이나 빠진 의존 관계가 남아 있습니다.');
+  for(const r of v.reviews){
+    add(check,'p',r.reason==='context-changed'?'예전 근거가 새 환경에도 적용된다고 말할 수 있나요?':
+      r.state==='covered'?'기록상 기간과 실제 운영 결과를 구분했나요?':
+      '보호 근거가 부족하다는 사실만으로 실제 사고가 있었다고 말하지 않았나요?');
+  }
+  add(check,'p','미결 '+s.open_questions+'건과 보류 '+s.held+'건을 구분하세요. 운영 결과를 확인할 때 어떤 자료를 보겠어요?');
+}
 function summary(v) {
   const s = v.verification;
   for (const [label, value, cls] of [
@@ -55,6 +80,17 @@ function summary(v) {
     }
   }
   for (const r of v.reviews) {
+    if (r.reason==='context-changed') {
+      const box=panel(r.operation+' · '+(r.deferred?'보류한 대안 다시 비교':'결정을 뒷받침한 전제 재확인'),true);
+      add(box,'p',(r.deferred?'보류 유지':'채택 유지')+' · '+r.claim+' = '+r.value);
+      for(const change of r.changes){
+        add(box,'p','당시 환경 '+(change.from??'미확인')+' → 현재 '+(change.to.join(' / ')||'유효한 근거 없음'));
+      }
+      add(box,'p',(r.relation==='refutes'?'당시 제약':'당시 근거')+' · '+r.premise);
+      add(box,'p','바뀐 환경에서도 같은 조건이 성립하는지 확인하세요. 기존 결정은 자동으로 바뀌지 않습니다.');
+      add(box,'small','재검토 제안 · 근거 '+r.sources.join(', '));
+      continue;
+    }
     const box = panel(r.operation+' · '+({gap:'보장 범위 재검토',covered:'기록상 보호 범위 충족',unknown:'보장 범위 확인 필요'})[r.state],r.state!=='covered');
     const time = n => n == null ? '미확인' : n % 3600 === 0 ? n/3600+'시간' : n % 60 === 0 ? n/60+'분' : n+'초';
     add(box,'p','재처리 '+time(r.retry_seconds)+' · 중복 방지 '+time(r.protection_seconds));
@@ -180,6 +216,7 @@ async function load() {
     $('id').textContent='판정 ID · '+v.decision_id;
     if(v.policy_id)add($('id'),'p','팀 기준 버전 · '+v.policy_id);
     if(role==='customer')return;
+    practice(v);
     records(v);
     if(!term)await recent(n);
   } catch {if(n===serial)$('alert').textContent='조회 기준과 저장소 상태를 확인해 주세요.';}

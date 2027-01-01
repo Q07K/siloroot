@@ -31,6 +31,11 @@ fn text(v: &Value) -> String {
         return format!("여러 조건이 함께 조회되어 대상별 추가 확인이 필요합니다. {caution}");
     }
     if let [r] = reviews {
+        if r["reason"] == "context-changed" {
+            return format!(
+                "이전 판단의 근거가 현재 환경에도 적용되는지 추가 확인이 필요합니다. {caution}"
+            );
+        }
         let retry = duration(&r["retry_seconds"]);
         if r["reason"] == "protection-withdrawn" && r["retry_seconds"].is_u64() {
             return format!(

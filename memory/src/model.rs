@@ -88,6 +88,7 @@ impl Event {
                     && matches!(
                         e.relation.as_str(),
                         "alias"
+                            | "context"
                             | "depends"
                             | "governs"
                             | "exception"

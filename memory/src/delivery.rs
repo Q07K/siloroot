@@ -133,6 +133,12 @@ pub fn reviews(v: &Value) -> Vec<String> {
         .flatten()
         .filter(|r| r["state"] != "covered")
         .map(|r| {
+            if r["reason"]=="context-changed" {
+                let brief=|x:&Value|x.to_string().chars().take(95).collect::<String>();
+                let change=&r["changes"][0];
+                let kind=if r["deferred"]==true {"보류안 재비교"} else {"결정 유지"};
+                return format!("전제 재확인 · {kind} · {} {} = {} · 환경 {} → {} · 당시 근거 {} · 적용 여부 미확인 · 출처 {}",brief(&r["operation"]),brief(&r["claim"]),brief(&r["value"]),brief(&change["from"]),brief(&change["to"]),brief(&r["premise"]),brief(&r["sources"]));
+            }
             let detail = if r["reason"] == "protection-withdrawn" {
                 format!("재처리 {} · 기존 중복 방지 근거 철회. 현재 보호 여부 미확인. 대체 근거 확인 필요",duration(&r["retry_seconds"]))
             }else if r["state"] == "gap" {

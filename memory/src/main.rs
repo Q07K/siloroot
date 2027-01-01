@@ -9,6 +9,7 @@ mod onboarding;
 mod package;
 mod plugin;
 mod portable;
+mod premise;
 mod query;
 mod questions;
 mod relevance;
