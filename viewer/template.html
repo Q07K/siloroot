@@ -691,6 +691,25 @@ body.fit #view>.gwrap{flex:1;height:auto;min-height:300px}
 #searchHits .t{overflow-wrap:anywhere}
 @media(max-width:1080px){.split.searching{grid-template-columns:200px minmax(0,1fr)}#searchHits .drow{align-items:flex-start;flex-direction:column;gap:5px}.search-filters select{max-width:165px}}
 @media(max-width:760px){.split.searching{grid-template-columns:1fr}.split.searching>.pane:first-child{display:none}.split.searching .pane-b{max-height:none}.search-filters select{max-width:44vw}}
+.workdesk{overflow:auto;min-height:0;padding:6px 4px 24px;overflow-wrap:anywhere}
+.workdesk h1{font-size:24px;margin:0 0 6px}.workdesk h2{font-size:16px;margin:0 0 12px}
+.workdesk small,.workdesk .hint{color:var(--muted);font-size:13px;line-height:1.6}
+.workdesk form,.workdesk section{padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+.workdesk form{display:grid;gap:12px;grid-template-columns:2fr 1fr auto;align-items:end;margin:16px 0}
+.workdesk label{display:grid;gap:6px;font-size:13px;font-weight:600;min-width:0}
+.workdesk input[type=text]{width:100%;min-width:0;padding:10px;box-sizing:border-box;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;font:inherit}
+.workdesk .opt{display:flex;align-items:center;grid-column:1/-1;color:var(--muted);font-weight:400}
+.workdesk button{background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;padding:10px 20px;cursor:pointer;font:inherit;font-size:14px}
+.workdesk button:disabled{opacity:.6}.workdesk .cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}
+.workdesk .wide{grid-column:1/-1}.workdesk .lead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px;background:var(--accent-bg)}
+.workdesk .flag{background:var(--warn-bg)}.workdesk .lead strong{font-size:18px}.workdesk .lead p{margin:0;width:100%}
+.workdesk .item{padding:10px 0;border-top:1px solid var(--border);font-size:14px;line-height:1.6}
+.workdesk .item small{display:block}.workdesk .chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.workdesk .chain a{border-radius:6px;background:var(--accent-bg);padding:3px 8px}
+.workdesk .event{margin-left:6px;padding:2px 0 16px 18px;border-left:2px solid var(--line);position:relative;font-size:14px}
+.workdesk .event:before{content:'';position:absolute;left:-6px;top:7px;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.workdesk .event p{white-space:pre-wrap;margin:5px 0}
+@media(max-width:900px){.workdesk .cols,.workdesk form{grid-template-columns:minmax(0,1fr)}.workdesk section,.workdesk form{padding:14px}}
 </style>
 </head>
 <body>
@@ -706,6 +725,7 @@ body.fit #view>.gwrap{flex:1;height:auto;min-height:300px}
 <a href="#objects" data-r="objects"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="nl">객체</span></a>
 <a href="#docs" data-r="docs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span class="nl">문서</span></a>
 <a href="#graph" data-r="graph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8"/></svg><span class="nl">연결</span></a>
+<a href="#work" data-r="work"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M9 5V3h6v2M8 13l3 3 5-6"/></svg><span class="nl">업무</span></a>
 </nav>
 <input class="search" id="q" type="search" placeholder="제목, 경로, 본문 검색" aria-label="문서 검색">
 </div></header>
@@ -5318,6 +5338,66 @@ if (location.search.includes('fresh=')) {
   url.searchParams.delete('fresh');
   history.replaceState(null, '', url);
 }
+function viewWork() {
+  const view=$('#view');
+  view.innerHTML='<div class="workdesk"><h1>업무 이어보기</h1><div class="hint">한 파일을 기준으로 적용 규칙과 결정 근거, 인계와 현재 검사 결과를 비교합니다.</div>'+
+    '<form><label>프로젝트 안의 파일<input type="text" name="target" placeholder="예: src/orders.rs" required maxlength="1024"></label>'+
+    '<label>기능 ID (선택)<input type="text" name="feature" placeholder="예: orders" maxlength="80"></label><button>업무 조회</button>'+
+    '<label class="opt"><input type="checkbox" name="memory">이 화면에만 개인 기억과 로컬 작업 표시</label></form>'+
+    '<div class="workout" aria-live="polite"></div></div>';
+  const form=view.querySelector('form'), out=view.querySelector('.workout'), button=form.querySelector('button');
+  const note=s=>'<div class="hint">'+esc(s)+'</div>';
+  const reasons={'no-team-policy':'팀 승인 정책 없음','no-target-check':'이 파일에 등록된 검사 없음',
+    'roadmap-entry-not-found':'로드맵에 연결된 항목 없음','policy-incomplete':'일부 규칙을 읽지 못했습니다',
+    'policy-unresolved':'적용 범위를 확인할 규칙이 있습니다','no-shared-channel':'공유 경로 없음'};
+  const issues=keys=>note(keys.map(key=>reasons[key]||key).join(' · '));
+  if(!SERVED || HOME_MODE){form.remove();out.innerHTML=note('프로젝트의 로컬 웹 뷰어에서 열어 주세요.');return;}
+  const item=(title,detail)=>'<div class="item">'+title+'<small>'+esc(detail)+'</small></div>';
+  const link=(p,label)=>byPath.has(p)?docLink(p,label):esc(label||p);
+  const section=(title,html,wide=false)=>'<section'+(wide?' class="wide"':'')+'><h2>'+title+'</h2>'+html+'</section>';
+  const states={blocked:'확인 필요',mismatch:'구현 불일치',unverified:'미검증','checked-target-only':'대상 검사 통과',
+    'review-handoff':'인계 재검토',paused:'보류',review:'검토 중',active:'진행 중',done:'완료 보고'};
+  const next={'resolve-blockers':'차단 사유를 먼저 확인하세요.','fix-checks':'실패한 검사에 연결된 기준을 확인하세요.',
+    'review-handoff':'인계에 남은 일과 실패한 검사를 확인하세요.','review-decisions':'참고 결정의 적용 범위를 확인하세요.',
+    'verify-target':'이 파일에 등록된 검사가 없습니다.','verify-outside-target':'다른 구성 요소와 배포 여부는 별도로 확인하세요.'};
+  const types={proposal:'제안',observation:'관찰',deferred:'보류',inference:'추론',explanation:'설명',question:'질문',example:'예시',withdrawal:'철회'};
+  let request=0;
+  form.oninput=()=>{request++;out.replaceChildren();button.disabled=false;};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const id=++request, data=new FormData(form), memory=data.has('memory');
+    const target=data.get('target').trim(), feature=data.get('feature').trim()||undefined;
+    button.disabled=true;out.innerHTML=note('승인 기준과 현재 파일을 대조하고 있습니다.');
+    try {
+      const r=await post('/api/work',{target,feature,memory});
+      if(id!==request) return;
+      const w=r.workState,v=r.verification;
+      let html='<section class="wide lead'+(r.blockers.length?' flag':'')+'"><strong>'+esc(states[w.state]||w.state)+'</strong>'+
+        '<span>검사 '+v.checked+'건 · 실패 '+v.failed+'건</span><span>완료 보고 '+w.reportedDone+'건</span>'+
+        '<span>배포 미확인</span><p>'+esc(next[w.next]||w.next)+'</p>'+
+        (r.blockers.length?issues(r.blockers):'')+'</section>';
+      if(r.plan) html+=section('요구사항',item(link(r.plan.path,r.plan.title),r.plan.status||'상태 미확인'),true);
+      const rules=r.required.map(a=>item(link(a.path,a.title||a.path),
+        (a.approval==='verified'?'승인 확인':'승인 미확인')+' · '+(states[a.implementation]||'미검증')+(a.text?' · '+a.text:''))).join('');
+      html+=section('적용 규칙',rules||note('이 파일에 지정된 규칙이 없습니다.'));
+      html+=section('작업 인계',r.work.map(t=>item(esc(t.owner)+' · '+esc(states[t.status]||t.status),
+        [t.stale?'이전 정책':'',t.conflict?'인계 충돌':'',t.handoff?.done,t.handoff?.failed,t.handoff?.remaining,t.handoff?.next].filter(Boolean).join(' · ')||'상세 인계 없음')).join('')||note('연결된 인계가 없습니다.'));
+      const proof=(rows,mode)=>rows.map(d=>item(link(d.path,d.title),mode+' · '+d.evidence.map(s=>s.line+'행 '+(s.text||'')).join(' / '))).join('');
+      html+=section('결정 근거',proof(r.appliedEvidence,'적용')+proof(r.candidates,'참고')||note('찾은 결정이 없습니다.'),true);
+      const trace=r.trace?.paths||[];
+      if(trace.length) html+=section('문서 관계',trace.map(t=>'<div class="item chain">'+link(t.from)+'<small>'+esc(t.direction==='incoming'?'←':'→')+' '+esc(t.relation)+' · '+t.hop+'홉</small>'+link(t.path)+'</div>').join(''),true);
+      if(r.review.length) html+=section('추가 확인',issues(r.review),true);
+      if(memory) {
+        const local=r.localMemory, prev=r.localObservation;
+        let timeline=prev?item('이전 종료 시점 · '+esc(fmtTime(Date.parse(prev.observedAt))),'검사 '+prev.checked+'건 · 실패 '+prev.failed+'건'+(prev.stale?' · 이전 정책':'')+(prev.limited?' · 일부 확인':'')):'';
+        timeline+=local.recent.map(({event:a,recordedAt})=>'<div class="event"><b>'+esc(types[a.kind]||a.kind)+' · '+esc(a.claim)+'</b> <small>'+esc(a.actor)+' · '+esc(fmtTime(Date.parse(a.occurredAt)))+'</small><p>'+esc(a.text)+'</p><small>출처 '+esc(a.source)+' · 기록 '+esc(fmtTime(Date.parse(recordedAt)))+'</small></div>').join('');
+        html+=section('개인 기억과 사건',note('개인 기록은 팀 승인 근거로 사용하지 않습니다.')+(timeline||note('저장된 사건이 없습니다.')),true);
+      }
+      out.innerHTML='<div class="cols">'+html+'</div>';
+    } catch(err) {if(id===request)out.textContent=err.message;}
+    finally {if(id===request)button.disabled=false;}
+  };
+}
 function route() {
   const h = decodeURIComponent(location.hash.slice(1) || 'recent');
   // 연결 화면을 떠나는데(위 메뉴, 검색, 뒤로 가기) 패널에 쓰던 글이 있으면 묻는다. 그만두면 주소만 #graph로 되돌리고 그래프와 패널은 그대로 둔다.
@@ -5338,6 +5418,7 @@ function route() {
   if (h === 'docs') { setNav('docs'); viewDocs($('#q').value); return; }
   if (h === 'feedback' || h.startsWith('feedback/')) { setNav('feedback'); viewFeedback(h.split('/')[1]); return; }
   if (h === 'me') { setNav('me'); viewMe(); return; }
+  if (h === 'work') { setNav('work'); viewWork(); return; }
   if (h === 'graph') {
     setNav('graph');
     const restore = parkedGraph;

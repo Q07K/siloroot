@@ -31,6 +31,7 @@ jobs:
           node-version: 24
       - run: cargo test --release --locked
       - run: node scripts/build-engine.mjs
+      - run: node --test test/preview.test.mjs
       - run: node scripts/preview-check.mjs --archive
       - uses: actions/upload-artifact@v4
         with:

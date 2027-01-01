@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -32,7 +32,11 @@ try {
   const doc=path.join(docs,'shared','decisions','preview.md');
   const text='---\ntype: decision\nstatus: 확정\ncreated: 2026-01-01\n---\n# Preview\n\n## 결정\n- Keep src/app.rs\n';
   fs.writeFileSync(doc,text);
-  fs.writeFileSync(path.join(docs,'config.json'),JSON.stringify({schema:4,mode:'project',layout:'wrapped'}));
+  const {loadConfig}=await import(pathToFileURL(file('lib/config.mjs')));
+  for(const schema of [1,2,3,4]) {
+    fs.writeFileSync(path.join(docs,'config.json'),JSON.stringify({schema,mode:'project',layout:'wrapped'}));
+    assert.equal(loadConfig(project).schema,schema);
+  }
   const brief=JSON.parse(run(['scripts/brief.mjs',project,'--target','src/app.rs']));
   assert.equal(brief.engine,'rust');
   assert.equal(brief.candidates[0].path,'shared/decisions/preview.md');

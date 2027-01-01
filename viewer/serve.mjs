@@ -21,6 +21,8 @@ import { loadIndex, syncIndex, graphTurn, preparePatch, commitPatch, changedPath
 import { sendCachedPage } from './render.mjs';
 import { summarize } from './diff.mjs';
 import { inspectWorkspace } from '../lib/task-context.mjs';
+import { workBrief } from '../lib/work-brief.mjs';
+import { nativeAvailable } from '../lib/native.mjs';
 import { loadConfig, pluginVersion, DEFAULT_DIRS } from '../lib/config.mjs';
 import { placesOf, localPlace } from '../lib/layout.mjs';
 import { trailDir, latestTrail, readTurn, safeSession, turnNew } from '../lib/trail.mjs';
@@ -31,7 +33,7 @@ const argOf = (name) => { const i = process.argv.indexOf(name); return i > 0 ? p
 const posArg = process.argv.slice(2).find((a, i, all) => !a.startsWith('--') && !(i > 0 && all[i - 1].startsWith('--')));
 if (argOf('--root') || posArg) process.env.VIEWER_ROOT = argOf('--root') || posArg;
 if (argOf('--port')) process.env.PORT = argOf('--port');
-const ROOT = path.resolve(process.env.VIEWER_ROOT || process.cwd());
+const ROOT = fs.realpathSync.native(process.env.VIEWER_ROOT || process.cwd());
 const CFG = loadConfig(ROOT) || { port: 4180, docsRoot: ROOT, dirs: { ...DEFAULT_DIRS }, stateDir: path.join(ROOT, '.siloroot', 'state') };
 // ROOT는 프로젝트 폴더(빌드 인자, /health). 문서를 읽고 쓰는 기준은 DOCS다. 감싼 배치면 프로젝트의 .siloroot/.
 const DOCS = CFG.docsRoot;
@@ -224,6 +226,23 @@ import { sharedSearch } from '../lib/search-service.mjs';
 async function api(req, res) {
   if (!trusted(req)) return send(res, 403, { error: '이 화면에서 보낸 요청만 받습니다.' });
   const body = await readBody(req);
+
+  if (req.url === '/api/work') {
+    if (!nativeAvailable() || CFG.mode!=='project' || CFG.schema<3)
+      return send(res,409,{error:'Rust 엔진이 연결된 프로젝트에서 사용할 수 있습니다.'});
+    if (!body || typeof body.target!=='string' || body.target.length>1024 ||
+        Object.keys(body).some(k=>!['target','feature','memory'].includes(k)) ||
+        (body.memory!==undefined && typeof body.memory!=='boolean') ||
+        (body.feature!==undefined && typeof body.feature!=='string'))
+      return send(res,400,{error:'대상 파일과 기능 ID를 확인하세요.'});
+    try {
+      const result=await workBrief(CFG,{...body,hops:2,sharedOnly:!body.memory});
+      return send(res,200,result);
+    } catch(e) {
+      return send(res,e instanceof RangeError?400:409,{error:e instanceof RangeError?
+        '프로젝트 안의 코드 파일 경로를 입력하세요.':'승인 기준과 작업 공간을 확인하세요.'});
+    }
+  }
 
   if (req.url === '/api/graph-sync') {
     if (body.generation !== generation) return send(res, 409, { reload: true });
