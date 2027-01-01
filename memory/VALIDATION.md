@@ -1,0 +1,47 @@
+# Field validation
+
+The targets below describe behavior in use. The [automated scenarios](tests/gates/product/scenarios.rs) and [acceptance suite](tests/gates/product/acceptance.rs) are regression checks. Keep their results separate from this evaluation.
+
+| Independent first attempts | Minimum | Current field result |
+| --- | ---: | --- |
+| Reuse of experience and knowledge | 17 of 20 (85%) | Unmeasured |
+| Human and AI collaboration | 18 of 20 (90%) | Unmeasured |
+| Team collaboration | 19 of 20 (95%) | Unmeasured |
+
+This is a proposed pilot rubric. Twenty cases describe a small sample, not a population estimate. Each column needs its own independent cases. Choose actual tasks and expected outcomes before starting. Keep prompts, identities and private material on the participant's device. Reserve examples, regression fixtures and previously tuned prompts for development. Use the same source material in each comparison. An unrun or inconclusive case cannot count as a pass. Do not replace a first attempt with a retry.
+
+## Required observations
+
+Each cell defines one behavior to verify with a fresh input. The assessor chooses the input and evidence independently of the implementation.
+
+| Case | Reuse | Human and AI | Team |
+| --- | --- | --- | --- |
+| 01 | Find a prior cause across different task names | Start an import from an ordinary request | Agree on a file from two project directories |
+| 02 | Find a relevant experience without a file hint | Verify the actual provider and build | Detect different policy versions |
+| 03 | Preserve the original evidence and its source | Restore a decision and the reason for it | Detect different task versions under the same rules |
+| 04 | Distinguish an illustrative example from an observation | Separate a tentative suggestion from a decision | Receive an approved rule with its exception |
+| 05 | Avoid an analogy based on one weak cue | Preserve an open question after progress alone | Retire a superseded rule |
+| 06 | Match vocabulary supplied by a second discipline | Distinguish a draft answer from resolution | Warn about an exception still tied to an old rule |
+| 07 | Abstain on an ambiguous term | Resume the right task after unrelated work | Identify the owner and next check for an open question |
+| 08 | Follow a live bridge and show its source | Ask for clarification on tied tasks | Transfer the reason for a hold |
+| 09 | Reject a bridge assembled from unrelated hints | Find a required rule before editing | Preserve a reviewed handoff after switching tools |
+| 10 | Stop using a withdrawn premise | Surface the exception with the rule | Receive a resolution without claiming deployment |
+| 11 | Respect a historical knowledge cutoff | Avoid injecting rules into unrelated work | Reject a stale resolution |
+| 12 | Notice a counterexample | Report a mismatch between policy and implementation | Recover missed changes in chronological order |
+| 13 | Reopen a decision after a relevant change | Show an unchecked file as unchecked | Preview changes without applying them |
+| 14 | Preserve a still-unresolved condition | Save a direct preference once | Invalidate an outdated preview |
+| 15 | Avoid repeating a rejected analogy | Skip a temporary request or refusal | Recover from interruption without partial changes |
+| 16 | Revisit after new evidence | Keep private retrieval explicit | Flag diverging histories |
+| 17 | Compare a deadline with evidence availability | Keep a customer statement within verified evidence | Reject a different authority |
+| 18 | Avoid comparing incomparable resources | Explain a new case without the viewer | Keep local and private notes out of shared bundles |
+| 19 | Reuse the structure of a different problem | Revise the explanation only as new facts warrant | Withdraw shared knowledge on both replicas |
+| 20 | Ignore irrelevant or outdated lessons | Complete work with less repeated explanation or correction | Reconcile a disputed task with another person |
+
+## Evidence and stop conditions
+
+- Keep one local row for each case with build, host, workspace alias, expected behavior, observed behavior, evidence reference, pass or fail and reason. Record which suggestion was surfaced, what the agent actually used and what the person understood separately. A delivered hook is not proof of use.
+- Record the work needed to create the data, time to first useful action, completion time, tokens, policy mistakes, incorrect resumptions, repeated explanations and corrections. Compare the legacy plugin, the Rust plugin and a readable snapshot without a plugin. Counterbalance the order across equivalent tasks to reduce learning effects.
+- Stop on any incorrect approval, unauthorized disclosure, enforcement on a wrong file, ignored conflict, lost record or unsupported customer promise. Retain the first result and retest the failure and a counterexample after correction. An aggregate score cannot override a stop.
+- Require two real collaborators and an independent explanation of a new case. An assessor must verify the reasoning and its limits, including the effect of changed evidence. Never award understanding from a click, transcript or self-reported completion alone.
+- Hold release if accuracy regresses or explanation and correction burden does not fall. Also keep the separate policy delivery check with 12 relevant and eight unrelated user-written requests. Require no silent omission and no unrelated injection.
+- No model is called by this document. A field evaluation needs its own agreed participants, session count and budget.

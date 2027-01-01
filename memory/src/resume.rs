@@ -343,7 +343,7 @@ fn latest(
     let mut high = 0;
     while let Some(row) = rows.next()? {
         let e: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
-        if e.advisory() || retired.contains(&e.id) {
+        if (e.advisory() && e.work_state.is_empty()) || retired.contains(&e.id) {
             continue;
         }
         if select_pr {
@@ -551,7 +551,11 @@ pub fn read(a: &Args) -> Result<Value> {
         .any(|d| d["implementation"] == "mismatch")
     {
         "reconcile"
-    } else if recent.is_some() || stale || matches!(change, "changed" | "missing" | "unknown") {
+    } else if view["work_conflicts"] != json!([])
+        || recent.is_some()
+        || stale
+        || matches!(change, "changed" | "missing" | "unknown")
+    {
         "inspect"
     } else {
         "continue"

@@ -59,6 +59,8 @@ fn compatible(old: &Event, e: &Event) -> bool {
         && old.claim == e.claim
         && old.path == e.path
         && old.advisory() == e.advisory()
+        && old.work_state.is_empty() == e.work_state.is_empty()
+        && (e.work_state != "resolved" || e.kind == "withdraw" || old.work_state == "open")
         && matches!(old.kind.as_str(), "adopt" | "defer")
 }
 fn check_binding(proposal: &Event, e: &Event) -> Result<()> {
@@ -114,6 +116,28 @@ pub fn decide(c: &mut Connection, packet: Value) -> Result<Value> {
         );
     } else {
         ensure!(e.kind != "withdraw", "withdraw requires predecessor");
+    }
+    if !e.work_state.is_empty() {
+        crate::resume::check_sensitive(&Args::default(), &data)?;
+        let retired = retired_ids(&history);
+        let live: Vec<_> = history
+            .iter()
+            .map(|f| &f.event)
+            .filter(|w| {
+                w.kind == "adopt"
+                    && !w.work_state.is_empty()
+                    && w.target == e.target
+                    && w.path == e.path
+                    && w.claim == e.claim
+                    && !retired.contains(&w.id)
+            })
+            .collect();
+        ensure!(
+            history.iter().any(|f| f.event == e)
+                || (live.is_empty() && e.replaces.is_empty())
+                || live.iter().any(|old| old.id == e.replaces),
+            "inspect the current work item and name the version to replace"
+        );
     }
     let signer = setting(&tx, "owner")?;
     let added = insert(&tx, &e, &format!("owner:{signer}"), "")?;
@@ -217,10 +241,8 @@ fn catch_up(c: &Connection, head: &str, revision: &str) -> Result<Value> {
             break;
         }
         size += bytes;
-        bundles.push(serde_json::from_str::<Value>(&setting(
-            c,
-            &format!("bundle/{id}"),
-        )?)?);
+        let packet: Value = serde_json::from_str(&setting(c, &format!("bundle/{id}"))?)?;
+        bundles.push(signed_envelope(&packet));
         through.clone_from(id);
     }
     ensure!(
@@ -228,6 +250,11 @@ fn catch_up(c: &Connection, head: &str, revision: &str) -> Result<Value> {
         "bundle too large"
     );
     Ok(json!({"from":start,"through":through,"more":history.len()>bundles.len(),"bundles":bundles}))
+}
+
+// Never replay unsigned annotations a sender placed beside an envelope.
+fn signed_envelope(packet: &Value) -> Value {
+    json!({"payload":packet["payload"],"signature":packet["signature"]})
 }
 
 fn remember(c: &Connection, action: &str, packet: &Value) -> Result<String> {
@@ -239,12 +266,15 @@ fn remember(c: &Connection, action: &str, packet: &Value) -> Result<String> {
     c.execute("INSERT OR REPLACE INTO settings VALUES('head',?)", [&id])?;
     c.execute(
         "INSERT INTO settings VALUES(?,?)",
-        ["bundle/".to_owned() + &id, packet.to_string()],
+        [
+            "bundle/".to_owned() + &id,
+            signed_envelope(packet).to_string(),
+        ],
     )?;
     Ok(id)
 }
 
-fn accept(c: &Connection, head: &str, packet: &Value) -> Result<usize> {
+fn accept(c: &Connection, head: &str, packet: &Value, log: &mut Vec<Value>) -> Result<usize> {
     let data = verify(c, packet)?;
     ensure!(data["parent"] == head, "fork or stale team bundle");
     let items = data["proofs"]
@@ -279,6 +309,8 @@ fn accept(c: &Connection, head: &str, packet: &Value) -> Result<usize> {
             }else{err}
         })? {
             received+=1;
+            log.push(json!({"id":e.id,"subject":e.subject,"kind":e.kind,"replaces":e.replaces,"target":e.target,
+                "claim":e.claim,"path":e.path,"reason":e.evidence,"effective":e.effective,"work_state":e.work_state}));
             c.execute("INSERT INTO settings VALUES(?,?)",[key,proof.to_string()])?;
         } else {
             ensure!(serde_json::from_str::<Value>(&setting(c,&key)?)? == *proof,"signed proof conflict");
@@ -314,7 +346,7 @@ fn file_status(a: &Args, c: &Connection) -> Result<Value> {
     let checks=v["decisions"].as_array().unwrap().iter().map(|r|
         json!({"id":r["decision"]["event"]["id"],"state":r["check"]["state"],"revision":r["check"]["revision"]})).collect::<Vec<_>>();
     Ok(
-        json!({"policy_id":v["policy_id"],"blockers":v["blockers"],"checks":checks,
+        json!({"policy_id":v["policy_id"],"work_id":v["work_id"],"blockers":v["blockers"],"checks":checks,
         "matched":v["verification"]["matched"],"mismatched":v["verification"]["mismatched"],
         "unchecked":v["verification"]["unchecked"],"review":v["verification"]["review"]}),
     )
@@ -344,8 +376,9 @@ fn receive(a: &Args, tx: rusqlite::Transaction<'_>, head: String) -> Result<Valu
     let before = file_status(a, &tx)?;
     let mut cursor = head.clone();
     let mut received = 0;
+    let mut timeline = vec![];
     for packet in packets {
-        received += accept(&tx, &cursor, packet)?;
+        received += accept(&tx, &cursor, packet, &mut timeline)?;
         cursor = remember(&tx, "receive", packet)?;
     }
     ensure!(!page || input["through"] == cursor, "incomplete page");
@@ -361,8 +394,8 @@ fn receive(a: &Args, tx: rusqlite::Transaction<'_>, head: String) -> Result<Valu
     let added = diff(&current, &old);
     let retired = diff(&old, &current);
     let items=added.iter().map(|id|&current[id]).chain(retired.iter().map(|id|&old[id])).map(|e|
-        json!({"id":e.id,"target":e.target,"claim":e.claim,"state":if current.contains_key(&e.id){&e.kind}else{"retired"},"advisory":e.advisory(),"path":e.path,"value":e.value,"unit":e.unit,"reason":e.evidence,"owner":e.owner,"replaces":e.replaces})).collect::<Vec<_>>();
-    let changes = json!({"added":added,"retired":retired,"items":items});
+        json!({"id":e.id,"target":e.target,"claim":e.claim,"state":if current.contains_key(&e.id){&e.kind}else{"retired"},"advisory":e.advisory(),"path":e.path,"value":e.value,"unit":e.unit,"reason":e.evidence,"owner":e.owner,"work_state":e.work_state,"next":e.next,"replaces":e.replaces})).collect::<Vec<_>>();
+    let changes = json!({"added":added,"retired":retired,"items":items,"timeline":timeline});
     let file = json!({"path":a.get("path"),"before":before,"after":after});
     let revision = hash(serde_json::to_vec(&(
         "inspect/v1",
@@ -447,6 +480,8 @@ pub fn sync(a: &Args) -> Result<Value> {
                     "expected peer policy_id"
                 );
                 status["policy_id"] = view["policy_id"].clone();
+                status["work_id"] = view["work_id"].clone();
+                status["work_conflicts"] = view["work_conflicts"].clone();
                 status["blockers"] = view["blockers"].clone();
                 status["comparison"] = json!(if rev.is_empty() {
                     "unknown"

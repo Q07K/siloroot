@@ -103,6 +103,20 @@ pub fn operations(e: &Event) -> Vec<&str> {
     }
     names
 }
+// Compare only matching families within one scoped operation. Custom
+// families let a project define its own requirement and resource labels.
+pub fn window(e: &Event, required: bool) -> Option<&str> {
+    match (e.claim.as_str(), required) {
+        ("retry.window" | "replay.window", true)
+        | ("dedup.window" | "idempotency.window", false) => Some("replay"),
+        ("appeal.window" | "review.window", true)
+        | ("evidence.retention" | "record.retention", false) => Some("evidence"),
+        (key, _) => key
+            .strip_prefix("span.")?
+            .strip_suffix(if required { ".required" } else { ".available" })
+            .filter(|s| !s.is_empty() && !matches!(*s, "replay" | "evidence")),
+    }
+}
 pub fn reviews(
     facts: &[Fact],
     retired: &std::collections::BTreeSet<&String>,
@@ -119,16 +133,28 @@ pub fn reviews(
         .filter_map(|f| f["event"]["id"].as_str())
         .collect::<std::collections::BTreeSet<_>>();
     let (invalid, mut rows) = crate::premise::assess(facts, retired, &visible, at)?;
+    rows.extend(windows(facts, retired, &invalid, Some(&visible), at)?);
+    Ok(rows)
+}
+
+pub fn windows(
+    facts: &[Fact],
+    retired: &std::collections::BTreeSet<&String>,
+    invalid: &std::collections::BTreeSet<String>,
+    visible: Option<&std::collections::BTreeSet<&str>>,
+    at: &str,
+) -> Result<Vec<Value>> {
+    let mut rows = vec![];
     let live: Vec<_> = facts
         .iter()
         .map(|f| &f.event)
         .filter(|e| e.kind == "adopt" && !retired.contains(&e.id) && !invalid.contains(&e.id))
         .collect();
-    let mut guards = std::collections::BTreeMap::<&str, Vec<&Event>>::new();
+    let mut guards = std::collections::BTreeMap::<(&str, &str), Vec<&Event>>::new();
     for e in &live {
-        if matches!(e.claim.as_str(), "dedup.window" | "idempotency.window") {
+        if let Some(family) = window(e, false) {
             for op in operations(e) {
-                guards.entry(op).or_default().push(e);
+                guards.entry((op, family)).or_default().push(e);
             }
         }
     }
@@ -147,22 +173,20 @@ pub fn reviews(
                 .get(&w.event.replaces)
                 .filter(|g| {
                     g.event.kind == "adopt"
-                        && matches!(
-                            g.event.claim.as_str(),
-                            "dedup.window" | "idempotency.window"
-                        )
+                        && window(&g.event, false).is_some()
                         && g.effective < w.effective
                 })
                 .map(|g| (*g, w))
         })
         .collect();
-    for e in live
-        .iter()
-        .filter(|e| matches!(e.claim.as_str(), "retry.window" | "replay.window"))
-    {
+    for e in &live {
+        let Some(family) = window(e, true) else {
+            continue;
+        };
         for op in operations(e) {
-            let group = guards.get(op).map(Vec::as_slice).unwrap_or(&[]);
-            if !visible.contains(e.id.as_str())
+            let group = guards.get(&(op, family)).map(Vec::as_slice).unwrap_or(&[]);
+            if let Some(visible) = visible
+                && !visible.contains(e.id.as_str())
                 && !group.iter().any(|g| visible.contains(g.id.as_str()))
             {
                 continue;
@@ -193,7 +217,8 @@ pub fn reviews(
             let mut withdrawn = Value::Null;
             if lost {
                 let Some((g, w)) = removed.iter().rev().find(|(g, w)| {
-                    by_id[&e.id].effective < w.effective
+                    window(&g.event, false) == Some(family)
+                        && by_id[&e.id].effective < w.effective
                         && operations(&g.event).contains(&op)
                         && g.event.conditions.iter().all(|c| e.conditions.contains(c))
                 }) else {
@@ -218,8 +243,10 @@ pub fn reviews(
                 None => "unknown",
             };
             let id = hash(serde_json::to_vec(&("retry-coverage/v1", op, &sources))?);
+            let replay = family == "replay";
             rows.push(json!({"id":id,"authority":"review-only","state":state,"operation":op,"sources":sources,
-                "retry_seconds":window,"protection_seconds":protection,"gap_seconds":gap,"evaluated_at":at,
+                "family":family,"required_seconds":window,"available_seconds":protection,
+                "retry_seconds":if replay{window}else{None},"protection_seconds":if replay{protection}else{None},"gap_seconds":gap,"evaluated_at":at,
                 "reason":if lost{"protection-withdrawn"}else if gap.is_none(){"incomparable"}else{"duration-comparison"},
                 "withdrawn":withdrawn,"subject":e.id,"implementation":"unverified"}));
         }

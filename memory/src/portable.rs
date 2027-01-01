@@ -399,6 +399,8 @@ pub fn export(a: &Args) -> Result<Value> {
         }
         let label = match e.kind.as_str() {
             "adopt" | "defer" if retired.contains(&e.id) => "효력이 끝난 이전 결정",
+            "adopt" if !e.work_state.is_empty() => "팀 검토 업무 · 정책과 별도",
+            "adopt" if e.advisory() => "팀 검토 경험·지식 · 적용 미확인",
             "adopt" => "팀 채택",
             "defer" => "팀 보류",
             "withdraw" => "팀 철회",
@@ -416,6 +418,8 @@ pub fn export(a: &Args) -> Result<Value> {
             ("종류", &e.kind),
             ("대상", &e.target),
             ("명제", &e.claim),
+            ("담당", &e.owner),
+            ("업무 상태", &e.work_state),
             ("내용", &e.value),
             ("단위", &e.unit),
             ("근거", &e.evidence),

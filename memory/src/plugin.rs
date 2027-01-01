@@ -165,6 +165,7 @@ fn handoff(r: &Value) -> Vec<String> {
     }
     out.extend(crate::delivery::rules(r));
     out.extend(crate::delivery::reviews(r));
+    out.extend(crate::delivery::assignments(r));
     out.extend(crate::delivery::lessons(r));
     for d in r["deferred"].as_array().into_iter().flatten() {
         let v = &d["event"];
@@ -445,6 +446,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             }
             notes.extend(crate::delivery::rules(&r));
             notes.extend(crate::delivery::reviews(&r));
+            notes.extend(crate::delivery::assignments(&r));
             for d in r["deferred"].as_array().into_iter().flatten() {
                 notes.push(format!(
                     "팀 서명 보류 {} · 이유 {}",
@@ -578,6 +580,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             }
             notes.extend(crate::delivery::rules(&result));
             notes.extend(crate::delivery::reviews(&result));
+            notes.extend(crate::delivery::assignments(&result));
             notes.extend(crate::delivery::lessons(&result));
             if result["candidates"]
                 .as_array()

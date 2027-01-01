@@ -500,3 +500,462 @@ fn reject_partial_forks_foreign_owners_and_private_transfers() {
     call(&b, &inspect, page, false);
     assert_eq!(get(&b, &["history"])["events"], json!([]));
 }
+
+#[test]
+fn a_reviewed_team_dictionary_recognizes_a_new_domain_and_disables_ambiguous_terms() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = peer(&p, "peer");
+    let alias = |term: &str, key: &str| json!({"category":"knowledge","claim":"signal.alias","target":"lexicon","value":term,"links":[signal(key)],"evidence":"lab glossary"});
+    let q = "보관실에 결로가 생기고 이상 진동이 감지됐어";
+    approve(
+        &p,
+        &k,
+        "lesson",
+        json!({"category":"experience","target":"robot","claim":"lab","value":"센서 접점부터 확인","evidence":"현장 기록","links":[signal("moisture"),signal("motion")]}),
+    );
+    approve(&p, &k, "water", alias("결로", "moisture"));
+    let mut unreviewed = alias("이상 진동", "motion");
+    unreviewed["kind"] = json!("proposal");
+    unreviewed["id"] = json!("guess");
+    record(&p, unreviewed);
+    assert_eq!(lessons(&p, q), json!([]));
+    approve(&p, &k, "motion", alias("이상 진동", "motion"));
+    assert_eq!(lessons(&p, q)[0]["terms"], json!(["motion", "water"]));
+    assert_eq!(lessons(&p, "결론과 이상 진동"), json!([]));
+    call(&b, &["team", "--action", "receive"], publish(&p, &k), true);
+    for h in ["codex", "claude"] {
+        assert!(prompt(&b, h, q).contains("센서 접점"));
+    }
+    approve(&p, &k, "other", alias("결로", "other"));
+    assert_eq!(lessons(&p, q), json!([]));
+    withdraw(&p, &k, "other");
+    assert_eq!(lessons(&p, q)[0]["source"], "lesson");
+    withdraw(&p, &k, "motion");
+    call(&b, &["team", "--action", "receive"], publish(&p, &k), true);
+    assert_eq!(lessons(&b, q), json!([]));
+}
+fn task(state: &str, message: &str) -> Value {
+    json!({"category":"task","work_state":state,"owner":"storage-team","target":"archive","claim":"restore","path":"restore.rs","value":message,
+ "evidence":"대상 복구 기록","next":if state=="resolved"{""}else{"별도 복구본으로 재검사"}})
+}
+#[test]
+fn team_questions_remain_separate_from_policy_across_two_replicas_and_two_hosts() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = peer(&p, "peer");
+    let recv = ["team", "--action", "receive"];
+    let check = || get(&b, &["brief", "--path", "restore.rs"]);
+    let prior = check();
+    call(
+        &p,
+        &["checkpoint"],
+        json!({"target":"archive","summary":"비공유 인계","next":"로컬 진척","evidence":"로컬 근거"}),
+        true,
+    );
+    approve(&p, &k, "ask", task("open", "복구 후 누락 건수는?"));
+    let first = publish(&p, &k);
+    assert!(!first.to_string().contains("비공유"));
+    call(&b, &recv, first, true);
+    let v = check();
+    assert_eq!(v["policy_id"], prior["policy_id"]);
+    assert_eq!(v["team_work"][0]["id"], "ask");
+    assert_ne!(v["work_id"], prior["work_id"]);
+    let status = ["team", "--action", "status", "--path", "restore.rs"];
+    assert_eq!(get(&p, &status)["work_id"], get(&b, &status)["work_id"]);
+    assert_eq!(v["verification"]["approved"], 0);
+    assert_eq!(
+        get(&b, &["brief", "--path", "other.rs"])["team_work"],
+        json!([])
+    );
+    assert_eq!(
+        get(&b, &["resume", "--target", "archive"])["team_work"][0]["owner"],
+        "storage-team"
+    );
+    assert!(
+        !get(
+            &b,
+            &["explain", "--target", "archive", "--audience", "customer"]
+        )
+        .to_string()
+        .contains("storage-team")
+    );
+    for h in ["claude", "codex"] {
+        let msg = prompt(&b, h, "archive 이어서 하자");
+        assert!(
+            msg.contains("팀 미결") && msg.contains("복구본") && msg.contains("storage-team"),
+            "{msg}"
+        );
+    }
+    let mut done = task("resolved", "누락 0건 확인");
+    done["kind"] = json!("proposal");
+    done["id"] = json!("verified");
+    record(&p, done);
+    let settle = |id: &str, prev: &str, ok: bool| {
+        call(
+            &p,
+            &["approve", "--key", &k],
+            json!({"id":id,"kind":"adopt","subject":"verified","replaces":prev,"evidence":"대조표 42번"}),
+            ok,
+        )
+    };
+    settle("arbitrary", "", false);
+    settle("closed", "ask", true);
+    settle("stale", "ask", false);
+    let second = publish(&p, &k);
+    let inspect = call(&b, &["team", "--action", "inspect"], second.clone(), true);
+    assert_eq!(inspect["changes"]["timeline"][0]["work_state"], "resolved");
+    assert_eq!(check()["team_work"][0]["work_state"], "open");
+    call(&b, &recv, second, true);
+    for h in ["claude", "codex"] {
+        let msg = prompt(&b, h, "archive 이어서 하자");
+        assert!(
+            msg.contains("팀 해결 보고")
+                && msg.contains("대조표")
+                && !msg.contains("팀 미결")
+                && !msg.contains("복구본"),
+            "{msg}"
+        );
+    }
+    assert_eq!(check()["policy_id"], prior["policy_id"]);
+    assert_eq!(check()["team_work"].as_array().unwrap().len(), 1);
+    assert_ne!(v["work_id"], check()["work_id"]);
+    assert_eq!(get(&p, &status)["work_id"], get(&b, &status)["work_id"]);
+}
+#[test]
+fn work_metadata_cannot_authorize_edits_or_expose_unreviewed_tasks() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    for (key, v) in [
+        ("category", json!("policy")),
+        ("owner", json!("")),
+        ("work_state", json!("invented")),
+        ("next", json!("")),
+        ("links", json!([{"relation":"governs","to":"all"}])),
+    ] {
+        let mut x = task("open", "test");
+        x["id"] = json!("example");
+        x["kind"] = json!("proposal");
+        x[key] = v;
+        call(&p, &["record"], x, false);
+    }
+    let mut x = task("handoff", "report");
+    x["id"] = json!("own");
+    x["kind"] = json!("proposal");
+    record(&p, x);
+    assert_eq!(
+        get(&p, &["brief", "--target", "archive"])["team_work"],
+        json!([])
+    );
+    assert_eq!(publish(&p, &k)["payload"]["data"]["proofs"], json!([]));
+    approve(&p, &k, "handoff", task("handoff", "보고 결과 확인"));
+    assert_eq!(
+        get(&p, &["brief", "--target", "archive"])["team_work"][0]["work_state"],
+        "handoff"
+    );
+    withdraw(&p, &k, "handoff");
+    assert_eq!(
+        get(&p, &["brief", "--target", "archive"])["team_work"],
+        json!([])
+    );
+}
+
+fn window_fact(target: &str, op: &str, claim: &str, n: &str, unit: &str) -> Value {
+    json!({"target":target,"claim":claim,"value":n,"unit":unit,"evidence":"signed periods","links":[{"relation":"affects","to":op}]})
+}
+
+#[test]
+fn a_gap_can_teach_another_domain_without_an_authored_lesson_or_transferring_authority() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let q = "AI 판정 이의 신청은 30일간 받는데 원문은 14일만 보관해. 21일 전 판정을 설명해 달라면?";
+    approve(
+        &p,
+        &k,
+        "window",
+        window_fact("order", "fulfill", "retry.window", "48", "hours"),
+    );
+    assert_eq!(lessons(&p, q), json!([]));
+    approve(
+        &p,
+        &k,
+        "shield",
+        window_fact("platform", "fulfill", "dedup.window", "24", "hours"),
+    );
+    let v = get(&p, &["recall", "--query", q]);
+    assert_eq!(v["lessons"][0]["provenance"], "derived");
+    assert_eq!(v["lessons"][0]["source"], "window");
+    assert_eq!(v["lessons"][0]["via"], json!(["shield"]));
+    assert_eq!(v["reviews"], json!([]));
+    assert_eq!(v["decisions"], json!([]));
+    assert_eq!(v["verification"]["review"], 0);
+    for h in ["codex", "claude"] {
+        let text = prompt(&p, h, q);
+        assert!(
+            text.contains("48시간") && text.contains("24시간") && text.contains("다른 근거"),
+            "{text}"
+        );
+    }
+    assert_eq!(lessons(&p, "원문 보관 기간을 알려 줘"), json!([]));
+    assert!(
+        !get(&p, &["explain", "--query", q, "--audience", "customer"])
+            .to_string()
+            .contains("48시간")
+    );
+    withdraw(&p, &k, "shield");
+    assert_eq!(lessons(&p, q), json!([]));
+}
+#[test]
+fn compare_only_the_right_kind_of_resource_and_report_missing_evidence() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let v = || get(&p, &["brief", "--target", "appeals"]);
+    approve(
+        &p,
+        &k,
+        "promise",
+        window_fact("appeals", "eligibility", "appeal.window", "30", "days"),
+    );
+    approve(
+        &p,
+        &k,
+        "wrong",
+        window_fact("transport", "eligibility", "dedup.window", "60", "days"),
+    );
+    assert_eq!(v()["reviews"], json!([]));
+    approve(
+        &p,
+        &k,
+        "proof",
+        window_fact(
+            "archive",
+            "eligibility",
+            "evidence.retention",
+            "336",
+            "hours",
+        ),
+    );
+    assert_eq!(v()["reviews"][0]["gap_seconds"], 16 * 86400);
+    assert_eq!(v()["reviews"][0]["family"], "evidence");
+    assert!(v()["reviews"][0]["retry_seconds"].is_null());
+    let draft = get(
+        &p,
+        &["explain", "--target", "appeals", "--audience", "customer"],
+    )["draft"]["text"]
+        .clone();
+    assert!(
+        draft.as_str().unwrap().contains("근거 보존 기간")
+            && !draft.as_str().unwrap().contains("중복 방지")
+    );
+    for h in ["codex", "claude"] {
+        let msg = prompt(&p, h, "appeals");
+        assert!(
+            msg.contains("근거 보존") && !msg.contains("재처리"),
+            "{msg}"
+        );
+    }
+    withdraw(&p, &k, "proof");
+    assert_eq!(v()["reviews"][0]["reason"], "protection-withdrawn");
+    approve(
+        &p,
+        &k,
+        "new",
+        window_fact(
+            "archive",
+            "eligibility",
+            "evidence.retention",
+            "720",
+            "hours",
+        ),
+    );
+    assert_eq!(v()["reviews"][0]["state"], "covered");
+    assert_eq!(v()["verification"]["matched"], 0);
+}
+#[test]
+fn project_defined_span_pairs_are_scoped_and_unit_aware() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let check = || get(&p, &["brief", "--target", "kits"]);
+    approve(
+        &p,
+        &k,
+        "sample",
+        window_fact("kits", "shipment", "span.cooling.required", "2", "days"),
+    );
+    approve(
+        &p,
+        &k,
+        "hot",
+        window_fact(
+            "packing",
+            "shipment",
+            "span.heating.available",
+            "72",
+            "hours",
+        ),
+    );
+    approve(
+        &p,
+        &k,
+        "location",
+        window_fact(
+            "packing",
+            "another",
+            "span.cooling.available",
+            "96",
+            "hours",
+        ),
+    );
+    assert_eq!(check()["reviews"], json!([]));
+    approve(
+        &p,
+        &k,
+        "unit",
+        window_fact(
+            "packing",
+            "shipment",
+            "span.cooling.available",
+            "3",
+            "weeks",
+        ),
+    );
+    assert_eq!(check()["reviews"][0]["state"], "unknown");
+    withdraw(&p, &k, "unit");
+    approve(
+        &p,
+        &k,
+        "cold",
+        window_fact(
+            "packing",
+            "shipment",
+            "span.cooling.available",
+            "1800",
+            "minutes",
+        ),
+    );
+    assert_eq!(check()["reviews"][0]["gap_seconds"], 18 * 3600);
+}
+
+#[test]
+fn the_next_operator_can_inspect_active_knowledge_without_receiving_an_instruction() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = peer(&p, "peer");
+    let mut entry = lesson();
+    entry["category"] = json!("knowledge");
+    entry["links"] = json!([signal("outcome.unknown"), signal("request.repeat")]);
+    approve(&p, &k, "shared", entry);
+    let mut packet = publish(&p, &k);
+    packet["note"] = json!("unsigned packet decoration");
+    call(&b, &["team", "--action", "receive"], packet, true);
+    assert!(
+        !catch_up(&b, "start")
+            .to_string()
+            .contains("unsigned packet")
+    );
+    let before = get(&b, &["brief", "--target", "billing"]);
+    assert_eq!(before["team_knowledge"][0]["event"]["id"], "shared");
+    assert_eq!(before["verification"]["approved"], 0);
+    let snapshot = d.path().join("review.md");
+    get(
+        &b,
+        &[
+            "export",
+            "--target",
+            "billing",
+            "--out",
+            snapshot.to_str().unwrap(),
+        ],
+    );
+    let md = std::fs::read_to_string(snapshot).unwrap();
+    assert!(md.contains("팀 검토 경험") && !md.contains("## 팀 채택"));
+    withdraw(&p, &k, "shared");
+    call(&b, &["team", "--action", "receive"], publish(&p, &k), true);
+    assert_eq!(
+        get(&b, &["brief", "--target", "billing"])["team_knowledge"],
+        json!([])
+    );
+}
+#[test]
+fn mixed_version_pages_list_withdrawals_even_when_the_net_change_is_empty() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = peer(&p, "peer");
+    approve(&p, &k, "temp", task("handoff", "시한부 프로젝트"));
+    publish(&p, &k);
+    withdraw(&p, &k, "temp");
+    publish(&p, &k);
+    let page = catch_up(&p, "start");
+    let v = call(&b, &["team", "--action", "inspect"], page, true);
+    assert_eq!(v["changes"]["added"], json!([]));
+    assert_eq!(v["changes"]["retired"], json!([]));
+    assert_eq!(v["changes"]["timeline"][1]["kind"], "withdraw");
+    assert_eq!(v["changes"]["timeline"][1]["replaces"], "temp");
+    assert_eq!(get(&b, &["history"])["events"], json!([]));
+}
+#[test]
+fn review_evidence_is_invalidated_when_its_required_environment_changes() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    approve(
+        &p,
+        &k,
+        "provider",
+        json!({"target":"checkout","claim":"vendor","value":"provider-A","evidence":"pinned contract"}),
+    );
+    let mut e = lesson();
+    e["links"] = json!([{"relation":"context","to":"provider"}]);
+    record(&p, e);
+    assert_eq!(lessons(&p, QUESTION)[0]["source"], "lost-reply");
+    let stamp = get(&p, &["history"])["events"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["recorded"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    withdraw(&p, &k, "provider");
+    assert_eq!(lessons(&p, QUESTION), json!([]));
+    assert_eq!(
+        get(&p, &["recall", "--query", QUESTION, "--known-at", &stamp])["lessons"][0]["source"],
+        "lost-reply"
+    );
+}
+#[test]
+fn many_matching_examples_warn_about_omissions_and_never_become_mandatory() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    get(&p, &["init"]);
+    let rows: Vec<_> = (0..7)
+        .map(|n| {
+            let mut e = lesson();
+            e["id"] = json!(format!("lesson-{n}"));
+            e
+        })
+        .collect();
+    record(&p, json!(rows));
+    let v = get(&p, &["brief", "--query", QUESTION, "--limit", "3"]);
+    assert_eq!(v["lessons"].as_array().unwrap().len(), 3);
+    assert_eq!(v["lessons_partial"], true);
+    assert_eq!(v["blockers"], json!([]));
+    assert_eq!(
+        get(&p, &["recall", "--query", QUESTION, "--limit", "30"])["lessons"]
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
+    for h in ["codex", "claude"] {
+        assert!(prompt(&p, h, QUESTION).contains("다른 경험 후보"));
+    }
+}

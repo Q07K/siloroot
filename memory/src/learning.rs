@@ -173,11 +173,87 @@ struct Anchor<'a> {
     via: Vec<String>,
 }
 
-fn anchors<'a>(a: &Args, active: &BTreeMap<&str, &'a Fact>, view: &Value) -> Vec<Anchor<'a>> {
+// Teams can teach the engine language for new domains by signing a
+// knowledge proposal with claim signal.alias. A term with two live
+// meanings never supplies both halves of an analogy.
+fn vocabulary(q: &str, active: &BTreeMap<&str, &Fact>) -> BTreeMap<String, BTreeSet<String>> {
+    let tokenize = |s: &str| {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let words = tokenize(q);
+    let mut found = BTreeMap::<Vec<String>, BTreeMap<String, BTreeSet<String>>>::new();
+    for f in active
+        .values()
+        .filter(|f| signed(f) && f.event.advisory() && f.event.claim == "signal.alias")
+    {
+        let e = &f.event;
+        if e.category != "knowledge"
+            || !e.path.is_empty()
+            || !e.conditions.is_empty()
+            || e.links.len() != 1
+            || e.value.chars().count() > 80
+        {
+            continue;
+        }
+        let phrase = tokenize(&e.value);
+        if phrase.is_empty() || phrase.iter().map(|w| w.chars().count()).sum::<usize>() < 2 {
+            continue;
+        }
+        let matches = words.windows(phrase.len()).any(|slice| {
+            let last = slice.len() - 1;
+            slice[..last] == phrase[..last]
+                && slice[last].strip_prefix(&phrase[last]).is_some_and(|s| {
+                    matches!(
+                        s,
+                        "" | "이"
+                            | "가"
+                            | "를"
+                            | "을"
+                            | "은"
+                            | "는"
+                            | "와"
+                            | "과"
+                            | "에서"
+                            | "에"
+                            | "으로"
+                            | "도"
+                            | "때문에"
+                    )
+                })
+        });
+        if matches {
+            found
+                .entry(phrase)
+                .or_default()
+                .entry(e.links[0].to.clone())
+                .or_default()
+                .insert(e.id.clone());
+        }
+    }
+    let mut glossary = BTreeMap::<String, BTreeSet<String>>::new();
+    for senses in found.into_values().filter(|m| m.len() == 1) {
+        for (name, ids) in senses {
+            glossary.entry(name).or_default().extend(ids);
+        }
+    }
+    glossary
+}
+
+fn anchors<'a>(
+    a: &Args,
+    active: &BTreeMap<&str, &'a Fact>,
+    view: &Value,
+    glossary: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<Anchor<'a>> {
     let mut rows = Vec::new();
     let q = a.get("query");
     if !q.is_empty() {
-        let keys = cues(q);
+        let mut keys = cues(q);
+        keys.extend(glossary.keys().cloned());
         if keys.len() >= 2 {
             rows.push(Anchor {
                 event: None,
@@ -189,6 +265,13 @@ fn anchors<'a>(a: &Args, active: &BTreeMap<&str, &'a Fact>, view: &Value) -> Vec
     let mut ids = BTreeSet::new();
     for item in view["decisions"].as_array().into_iter().flatten() {
         if let Some(id) = item["decision"]["event"]["id"].as_str() {
+            ids.insert(id);
+        }
+    }
+    for item in view["team_work"].as_array().into_iter().flatten() {
+        if item["work_state"] != "resolved"
+            && let Some(id) = item["id"].as_str()
+        {
             ids.insert(id);
         }
     }
@@ -255,7 +338,10 @@ pub fn suggest(
 ) -> Result<()> {
     view["lessons"] = json!([]);
     view["lessons_partial"] = json!(false);
-    if !facts.iter().any(|f| f.event.kind == "experience") && library.is_empty() {
+    let text = cues(a.get("query"));
+    let compare_periods = text.contains("deadline.promise") && text.contains("record.retention");
+    if !compare_periods && !facts.iter().any(|f| f.event.kind == "experience") && library.is_empty()
+    {
         return Ok(());
     }
     let retired = retired_ids(facts);
@@ -266,7 +352,8 @@ pub fn suggest(
         .filter(|f| !retired.contains(&f.event.id) && !obsolete.contains(&f.event.id))
         .map(|f| (f.event.id.as_str(), f))
         .collect();
-    let triggers = anchors(a, &active, view);
+    let glossary = vocabulary(a.get("query"), &active);
+    let triggers = anchors(a, &active, view, &glossary);
     if triggers.is_empty() {
         return Ok(());
     }
@@ -284,12 +371,75 @@ pub fn suggest(
         }
     }
     let mut ranked = Vec::new();
-    for f in active
-        .values()
-        .copied()
-        .filter(|f| f.event.kind == "experience" || (f.event.advisory() && signed(f)))
-    {
+    if compare_periods {
+        // Use previously established window comparisons as worked examples.
+        // Never copy their sizes or their scope to the question being asked.
+        let now = now();
+        let (invalid, _) = crate::premise::assess(facts, &retired, &BTreeSet::new(), &now)?;
+        for prior in crate::experience::windows(facts, &retired, &invalid, None, &now)? {
+            if prior["state"] != "gap"
+                || prior["family"] != "replay"
+                || view["reviews"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|r| r["id"] == prior["id"])
+            {
+                continue;
+            }
+            let Some(base) = prior["subject"].as_str().and_then(|id| active.get(id)) else {
+                continue;
+            };
+            let id = hash(serde_json::to_vec(&(
+                "analogy/window/v1",
+                scope(a),
+                &prior["id"],
+                a.get("target"),
+                a.get("path"),
+                a.get("query"),
+            ))?);
+            let previous = feedback.get(id.as_str());
+            let outcome = previous.map(
+                |e| json!({"id":e.id,"status":e.value,"reason":e.evidence,"recorded_as":"report"}),
+            );
+            let via = prior["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|x| *x != &prior["subject"])
+                .collect::<Vec<_>>();
+            let evidence = format!(
+                "다른 업무에서 재처리 {}와 중복 방지 {} 사이에 {} 차이. 실제 사고 여부는 미확인",
+                crate::delivery::duration(&prior["required_seconds"]),
+                crate::delivery::duration(&prior["available_seconds"]),
+                crate::delivery::duration(&prior["gap_seconds"])
+            );
+            let row = json!({"id":id,"source":base.event.id,"from":prior["operation"],"anchor":null,"via":via,"terms":[],
+                "authority":"review-only","state":"analogy","provenance":"derived","recorded":base.recorded,"occurred":base.event.occurred,
+                "signals":["deadline.promise","record.retention"],"value":"요청을 받는 기간과 근거를 조회할 수 있는 기간을 따로 확인",
+                "evidence":evidence,"then":null,"possible":[],"unverified":[],"differences":["replay"],"counterevidence":[],
+                "next":"이번 보존 기간이 이의 신청 기간을 덮는지, 원문이 없어도 쓸 수 있는 다른 근거가 있는지 확인하세요.",
+                "feedback":outcome});
+            ranked.push((
+                (
+                    previous.is_some(),
+                    std::cmp::Reverse(0),
+                    std::cmp::Reverse(2),
+                    true,
+                    base.event.id.as_str(),
+                ),
+                row,
+            ));
+        }
+    }
+    for f in active.values().copied().filter(|f| {
+        f.event.kind == "experience"
+            || (f.event.advisory() && f.event.work_state.is_empty() && signed(f))
+    }) {
         let src = &f.event;
+        if src.claim == "signal.alias" {
+            continue;
+        }
         if src
             .links
             .iter()
@@ -356,6 +506,12 @@ pub fn suggest(
         counter_ids.sort_unstable();
         counter_ids.dedup();
         let anchor_id = anchor.event.map(|e| e.id.as_str());
+        let terms = matched
+            .iter()
+            .filter(|_| anchor_id.is_none())
+            .filter_map(|k| glossary.get(k))
+            .flatten()
+            .collect::<BTreeSet<_>>();
         let id = hash(serde_json::to_vec(&(
             "lesson/v1",
             scope(a),
@@ -365,6 +521,7 @@ pub fn suggest(
             &matched,
             &possible,
             &counter_ids,
+            &terms,
             a.get("target"),
             a.get("path"),
             a.get("query"),
@@ -380,7 +537,7 @@ pub fn suggest(
         let response = prior.map(
             |e| json!({"id":e.id,"status":e.value,"reason":e.evidence,"recorded_as":"report"}),
         );
-        let row = json!({"id":id,"source":src.id,"from":src.target,"anchor":anchor_id,"via":anchor.via,
+        let row = json!({"id":id,"source":src.id,"from":src.target,"anchor":anchor_id,"via":anchor.via,"terms":terms,
             "authority":"review-only","state":state,"provenance":if signed(f){"team-reviewed"}else{"reported"},
             "recorded":f.recorded,"occurred":src.occurred,"signals":matched,
             "value":src.value,"evidence":original,"review_reason":if signed(f){Some(&src.evidence)}else{None},

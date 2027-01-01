@@ -130,6 +130,41 @@ The Rust query compares current signed statements with compatible conditions. A 
 
 If the last applicable guarantee is withdrawn while a retry rule is active, `reviews` returns `unknown` with reason `protection-withdrawn`. The internal view links the previous duration and the withdrawal evidence. The customer projection reports an additional review without disclosing either event. Check the actual implementation separately. A different operation cannot clear this review. A new applicable guarantee can.
 
+For a review or appeal deadline and retained material, use `appeal.window` or `review.window` with `evidence.retention` or `record.retention`. For other domains use a matching pair such as `span.cooling.required` and `span.cooling.available`. A comparison needs the same family and operation. A replay guarantee cannot fill a retention gap. Read `required_seconds`, `available_seconds` and `gap_seconds`. Missing or incompatible evidence does not establish an actual failure. With no matching coverage history, a missing review does not imply success.
+
+## Reusing an experience in another task
+
+Try these commands in an initialized sample project. They use the shared store.
+
+```sh
+echo '{"id":"lesson-1","kind":"experience","target":"billing","claim":"duplicate","value":"Check the original transaction first","evidence":"A retry after a timeout led to two charges","next":"Check whether the new service deduplicates requests."}' | siloroot record
+siloroot recall --query "Should we retry a timed out upload?"
+```
+
+The same question in Korean or English can bring an experience into a different task even when its name and file have changed. A checkpoint note of kind `experience` is also eligible. The Rust engine matches at least two cues in the same situation. It can follow a live signed dependency, implementation, explanation or context link and records the bridge in `via`. It does not combine unrelated single-word hits. A reviewed technique with a `mitigates` link to a named condition of a deferred choice may prompt a comparison. Every condition still requires checking.
+
+The built-in vocabulary covers a small number of patterns including an unknown result followed by a repeat, a deadline paired with evidence retention, and recovery after an outage. A current, signed replay gap can serve as an analogy for a retention question even without an authored lesson. The dates, quantities and authority do not transfer. Ordinary phrasing, negation, multiple meanings and new domains can still produce misses and false matches. Never use the absence of an analogy as proof.
+
+To teach a project its own terms, record separate proposals and use the normal review and signing process for each. An approved knowledge entry with claim `signal.alias` maps a phrase to one signal. Ambiguous phrases do not supply a signal. Use two distinct signals for a reusable lesson. This example defines both the terms and a cross-task lesson.
+
+```json
+[
+  {"kind":"proposal","category":"knowledge","id":"a","target":"lab","claim":"signal.alias","value":"condensation","evidence":"Lab vocabulary","links":[{"relation":"signal","to":"moisture"}]},
+  {"kind":"proposal","category":"knowledge","id":"b","target":"lab","claim":"signal.alias","value":"irregular vibration","evidence":"Lab vocabulary","links":[{"relation":"signal","to":"motion"}]},
+  {"kind":"proposal","category":"experience","id":"c","target":"motor","claim":"drift","value":"Inspect sensor contacts","evidence":"Calibration record B","next":"Check if this unit uses the same sensor","links":[{"relation":"signal","to":"moisture"},{"relation":"signal","to":"motion"}]}
+]
+```
+
+After adoption, try `siloroot recall --query "Condensation and irregular vibration in the cold room"`. Newly tagged `knowledge` and `experience` entries with a `signal` link are advisory. Keep mandatory requirements in separate proposals. Use `brief --target motor` to inspect `team_knowledge`. Local examples, interpretations and unapproved proposals never count as observed experience. Unsigned experience reports are labeled separately. A signed `refutes` link points at the exact source event. A withdrawn context stops the suggestion. Customer drafts exclude personal and internal advisory details.
+
+To report what happened, repeat the same selector with `reflect`. Supply a current lesson ID and a short, non-sensitive reason. The default store is shared locally. Use `--private` consistently for a private lookup and its feedback.
+
+```sh
+echo '{"id":"REPLACE_WITH_LESSON_ID","status":"not-applicable","reason":"This endpoint already returns the previous result."}' | siloroot reflect --query "Should we retry a timed out upload?"
+```
+
+Use `useful`, `not-applicable` or `uncertain`. To amend feedback include its latest report ID as `previous`. A rejected suggestion is skipped in automatic delivery for that exact lookup. A changed basis or new counterexample can reopen it. Reports never approve a rule, resolve a task or establish human understanding. The explicit lookup retains the report. Hooks show up to two suggestions subject to the existing output budget. Use `--limit 30` for more.
+
 ## Personal records and readable snapshots
 
 ### Automatic preference capture
@@ -212,6 +247,31 @@ The signing command is for trusted human operation only. The core pins one autho
 When a file is known, its path and active signed rules determine enforcement. An explicit signed link may pull in further rules. The handoff topic can supply related deferrals, but those outside the file scope do not affect its decision ID.
 
 If receiving a signed bundle reports an event ID collision, keep the original database and the failed bundle. The transaction leaves the local event and transfer head intact. Initialize a separate empty directory with the same trusted team and public owner and replay the signed bundles from the first one in order. Compare the results with the preserved local notes before switching. Receiving only a later bundle cannot repair the gap.
+
+### Reviewed team work
+
+A shared task can carry an outstanding question across devices. Send the following to `record` and review it before approval.
+
+```json
+{"id":"work-1","kind":"proposal","category":"task","work_state":"open","target":"archive","path":"restore.rs","claim":"restore-count","value":"Were all rows restored?","owner":"storage-team","next":"Compare the restored copy with the source","evidence":"Restore trial 42"}
+```
+
+A reviewer adopts the exact version as usual. `owner` identifies the assignee and grants no signing rights. The state can be `handoff`, `open` or `resolved`. To close an open question, propose the result and evidence using the same target, claim and path. Adopt it with `replaces` set to the current open decision ID. Review a changed task before acting. In a brief, `team_work` and `work_id` are separate from `policy_id` and local checkpoint questions. A resolution is a report, never proof of deployment. A member's local handoffs and responses are excluded from signed team transfers.
+
+### Previewing missed changes
+
+Ask the receiving workspace for `local_head` from `siloroot team --action status`. Use `start` when the head is empty. On a workspace with the published history, export the missing signed sequence. The publishing key is unnecessary for this read. Transfer the file through the team's existing channel.
+
+```sh
+siloroot team --action catch-up --revision RECEIVER_HEAD > page.json
+# In the receiving workspace
+siloroot team --action inspect --path restore.rs < page.json
+siloroot team --action receive --path restore.rs --revision REVIEWED_REVISION < page.json
+```
+
+Inspection checks signatures and ancestry, compares active versions and reports the timeline, including intervening withdrawals. It simulates the file check in a transaction and rolls it back. Only comparably checked fields have file fingerprints. An omitted path previews team changes without a file check. Inspect the same page again after a change to a checked file, version or base. Pages require a matching preview revision. A single legacy packet still supports direct receive. A revision identifies a preview and does not prove consent. A failed page leaves the original head intact. Follow `more` with the last applied head. An empty page means no missing published packets from that source. Forks require a separate workspace for reconciliation. There is no automatic network synchronization or untrusted change to the pinned authority.
+
+See [field validation](VALIDATION.md) for the product targets and remaining evidence.
 
 ## Migration and recovery
 

@@ -133,17 +133,16 @@ pub fn assess(
                 supported.push((&f.event, link.relation.as_str()));
             }
         }
-        let reaches_operation = matches!(
-            evidence.claim.as_str(),
-            "dedup.window" | "idempotency.window"
-        ) && live.iter().any(|r| {
-            visible.contains(r.id.as_str())
-                && matches!(r.claim.as_str(), "retry.window" | "replay.window")
-                && crate::experience::operations(evidence)
-                    .iter()
-                    .any(|op| crate::experience::operations(r).contains(op))
-                && evidence.conditions.iter().all(|c| r.conditions.contains(c))
-        });
+        let family = crate::experience::window(evidence, false);
+        let reaches_operation = family.is_some()
+            && live.iter().any(|r| {
+                visible.contains(r.id.as_str())
+                    && crate::experience::window(r, true) == family
+                    && crate::experience::operations(evidence)
+                        .iter()
+                        .any(|op| crate::experience::operations(r).contains(op))
+                    && evidence.conditions.iter().all(|c| r.conditions.contains(c))
+            });
         if supported.is_empty() {
             supported.push((*evidence, "context"));
         }

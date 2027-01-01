@@ -64,15 +64,51 @@ pub struct Event {
     pub next: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub legacy_status: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub work_state: String,
 }
 impl Event {
     /// An explicitly tagged team lesson is advisory even after review.
     /// Older knowledge policies without signals keep their original semantics.
     pub fn advisory(&self) -> bool {
-        matches!(self.category.as_str(), "experience" | "knowledge")
-            && self.links.iter().any(|l| l.relation == "signal")
+        !self.work_state.is_empty()
+            || matches!(self.category.as_str(), "experience" | "knowledge")
+                && self.links.iter().any(|l| l.relation == "signal")
     }
     pub fn validate(&self) -> Result<()> {
+        if !self.work_state.is_empty() {
+            ensure!(
+                self.category == "task"
+                    && matches!(self.kind.as_str(), "proposal" | "adopt" | "withdraw")
+                    && matches!(self.work_state.as_str(), "handoff" | "open" | "resolved")
+                    && !self.owner.trim().is_empty()
+                    && self.owner.chars().count() <= 96
+                    && (self.work_state == "resolved" || !self.next.trim().is_empty())
+                    && self.next.chars().count() <= 512
+                    && !self.next.chars().any(char::is_control)
+                    && !self.owner.chars().any(char::is_control)
+                    && self
+                        .links
+                        .iter()
+                        .all(|l| matches!(l.relation.as_str(), "signal" | "related" | "alias")),
+                "team work needs a task, owner, state and a next check"
+            );
+            ensure!(
+                self.kind != "adopt" || self.work_state != "resolved" || !self.replaces.is_empty(),
+                "resolution requires an open team task"
+            );
+        }
+        if self.claim == "signal.alias" && self.advisory() {
+            ensure!(
+                self.category == "knowledge"
+                    && self.path.is_empty()
+                    && self.conditions.is_empty()
+                    && self.links.len() == 1
+                    && self.value.chars().count() <= 80
+                    && self.value.chars().filter(|c| c.is_alphanumeric()).count() >= 2,
+                "a vocabulary entry requires one signal and a short project phrase"
+            );
+        }
         ensure!(
             safe(&self.id) && safe(&self.target) && safe(&self.claim),
             "invalid identity"

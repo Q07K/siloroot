@@ -139,6 +139,12 @@ pub fn reviews(v: &Value) -> Vec<String> {
                 let kind=if r["deferred"]==true {"보류안 재비교"} else {"결정 유지"};
                 return format!("전제 재확인 · {kind} · {} {} = {} · 환경 {} → {} · 당시 근거 {} · 적용 여부 미확인 · 출처 {}",brief(&r["operation"]),brief(&r["claim"]),brief(&r["value"]),brief(&change["from"]),brief(&change["to"]),brief(&r["premise"]),brief(&r["sources"]));
             }
+            if r["family"]!="replay" {
+                let resource=if r["family"]=="evidence" {"근거 보존"}else{"가용 기간"};
+                let gap=if r["state"]=="gap"{format!("차이 {}",duration(&r["gap_seconds"]))}
+                    else if r["reason"]=="protection-withdrawn"{"기존 근거 철회".into()}else{"조건이나 단위 미확인".into()};
+                return format!("기간 재검토 · {} · 필요 {} · {resource} {} · {gap} · 대체 근거 확인 필요 · 출처 {}",r["operation"],duration(&r["required_seconds"]),duration(&r["available_seconds"]),r["sources"]);
+            }
             let detail = if r["reason"] == "protection-withdrawn" {
                 format!("재처리 {} · 기존 중복 방지 근거 철회. 현재 보호 여부 미확인. 대체 근거 확인 필요",duration(&r["retry_seconds"]))
             }else if r["state"] == "gap" {
@@ -195,7 +201,9 @@ pub fn lessons(v: &Value) -> Vec<String> {
         } else {
             String::new()
         };
-        let provenance = if row["provenance"] == "team-reviewed" {
+        let provenance = if row["provenance"] == "derived" {
+            "기록에서 추론한 비교 사례"
+        } else if row["provenance"] == "team-reviewed" {
             "팀 검토 경험"
         } else {
             "미승인 경험 보고"
@@ -204,6 +212,43 @@ pub fn lessons(v: &Value) -> Vec<String> {
     }
     if all.len() > 2 || v["lessons_partial"] == true {
         lines.push("다른 경험 후보가 더 있음 · 같은 조건으로 recall --limit 30 조회".into());
+    }
+    lines
+}
+
+pub fn assignments(v: &Value) -> Vec<String> {
+    let mut lines = vec![];
+    if v["work_conflicts"]
+        .as_array()
+        .is_some_and(|x| !x.is_empty())
+    {
+        lines.push(format!(
+            "팀 업무 버전 충돌 · {} · 담당자에게 확인할 때까지 해결로 판단하지 마세요.",
+            v["work_conflicts"]
+        ));
+    }
+    let short = |x: &Value| {
+        x.as_str()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(100)
+            .collect::<String>()
+    };
+    for work in v["team_work"].as_array().into_iter().flatten() {
+        let state = match work["work_state"].as_str() {
+            Some("open") => "팀 미결",
+            Some("resolved") => "팀 해결 보고",
+            _ => "팀 인계",
+        };
+        let step = if work["work_state"] == "resolved" {
+            String::new()
+        } else {
+            format!(" · 다음 확인 {}", short(&work["next"]))
+        };
+        lines.push(format!("{state} · {} · 담당 {} · {} · 근거 {}{step} · 업무 기록, 정책이나 도구 권한 아님 · 출처 {}",short(&work["target"]),short(&work["owner"]),short(&work["value"]),short(&work["evidence"]),short(&work["id"])));
     }
     lines
 }

@@ -36,6 +36,22 @@ fn text(v: &Value) -> String {
                 "이전 판단의 근거가 현재 환경에도 적용되는지 추가 확인이 필요합니다. {caution}"
             );
         }
+        if r["family"] != "replay" {
+            let item = if r["family"] == "evidence" {
+                "근거 보존 기간"
+            } else {
+                "가용 기간"
+            };
+            if r["state"] == "gap" {
+                return format!(
+                    "기록상 필요한 기간과 {item}에 {} 차이가 있어 해당 기간 전체에 대한 추가 확인이 필요합니다. {caution}",
+                    duration(&r["gap_seconds"])
+                );
+            }
+            return format!(
+                "요청하신 기간 전체에 대해 {item}과 실제 적용 범위를 확인해야 합니다. {caution}"
+            );
+        }
         let retry = duration(&r["retry_seconds"]);
         if r["reason"] == "protection-withdrawn" && r["retry_seconds"].is_u64() {
             return format!(

@@ -527,6 +527,69 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     }
     out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
     out["reviews"] = json!(crate::experience::reviews(&facts, &retired, &out, &at)?);
+    if a.get("audience") != "customer" {
+        let retired = retired_ids(&library);
+        let tasks: Vec<_> = library
+            .iter()
+            .filter(|f| !f.event.work_state.is_empty())
+            .cloned()
+            .collect();
+        let matches_prompt = if target.is_empty() && path.is_empty() {
+            crate::relevance::related(&prompt, &tasks, &retired, &BTreeSet::new())
+        } else {
+            vec![]
+        };
+        let mut pending = Vec::new();
+        let mut keys = BTreeSet::new();
+        let mut conflicts = BTreeSet::new();
+        for f in &tasks {
+            let e = &f.event;
+            if e.kind != "adopt" || retired.contains(&e.id) {
+                continue;
+            }
+            let here = if !path.is_empty() {
+                applies(e, path)
+                    || e.path.is_empty()
+                        && (target == e.target || authorized_targets.contains(e.target.as_str()))
+            } else {
+                matches(e) || matches_prompt.iter().any(|t| t.event.id == e.id)
+            };
+            if !here {
+                continue;
+            }
+            if !keys.insert((&e.target, &e.claim, &e.path)) {
+                conflicts.insert(&e.claim);
+            }
+            pending.push(e);
+        }
+        pending.sort_by_key(|e| (&e.target, &e.claim, &e.id));
+        out["team_work"] = json!(pending);
+        out["work_conflicts"] = json!(conflicts);
+        let mut references = library
+            .iter()
+            .filter(|f| {
+                let e = &f.event;
+                e.work_state.is_empty()
+                    && e.kind == "adopt"
+                    && !retired.contains(&e.id)
+                    && (matches(e) || target.is_empty() && path.is_empty() && score(e, &terms) > 0)
+            })
+            .collect::<Vec<_>>();
+        references.sort_by_key(|f| &f.event.id);
+        out["knowledge_partial"] = json!(references.len() > limit);
+        references.truncate(limit);
+        out["team_knowledge"] = json!(references);
+        if !path.is_empty() {
+            out["work_id"] = json!(hash(serde_json::to_vec(&(
+                "work/v1",
+                scope(a),
+                setting(c, "team")?,
+                setting(c, "owner")?,
+                path,
+                &out["team_work"]
+            ))?));
+        }
+    }
     if !overview && a.get("audience") != "customer" {
         crate::learning::suggest(c, a, &facts, &library, &mut out)?;
     }
@@ -617,7 +680,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"verification":out["verification"],"deployment":"unknown","publication":"requires-review","draft":draft});
         } else if role == "lead" {
             out = json!({"decision_id":out["decision_id"],"audience":role,"blockers":blockers,"summary":summaries,"work":work,"verification":out["verification"],
-                "lessons":out["lessons"],"lessons_partial":out["lessons_partial"],"reviews":out["reviews"],"unresolved_exceptions":out["unresolved_exceptions"],"questions":out["questions"],"deferred":pending});
+                "team_knowledge":out["team_knowledge"],"knowledge_partial":out["knowledge_partial"],"work_id":out["work_id"],"team_work":out["team_work"],"work_conflicts":out["work_conflicts"],"lessons":out["lessons"],"lessons_partial":out["lessons_partial"],"reviews":out["reviews"],"unresolved_exceptions":out["unresolved_exceptions"],"questions":out["questions"],"deferred":pending});
         } else {
             out["audience"] = json!(role);
         }
