@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { packGraph } from '../viewer/graph-gl.mjs';
+import { graphGPU, packGraph } from '../viewer/graph-gl.mjs';
 import { renderPage } from '../viewer/render.mjs';
 
 const kinds = ['link', 'code', 'prop'];
@@ -53,4 +53,57 @@ test('오프라인 뷰어 스크립트에도 WebGL 코드가 들어감', () => {
   assert.match(script, /drawArraysInstanced/);
   assert.doesNotMatch(script, /__PACK_GRAPH__|__GRAPH_GPU__/);
   assert.doesNotThrow(() => new Function(script));
+});
+
+for (const high of [true, false]) test('확대와 점 이동 후 선 복원과 마지막 좌표 저장 ' + (high ? 'R16F' : 'R8'), () => {
+  const draws = [], writes = [];
+  const gl = new Proxy({
+    getExtension: () => high ? {} : null,
+    getShaderParameter: () => true,
+    getProgramParameter: (_, key) => key === 'LINK_STATUS',
+    checkFramebufferStatus: () => 'FRAMEBUFFER_COMPLETE',
+    getError: () => 'NO_ERROR',
+    createProgram: () => ({}),
+    drawArraysInstanced: (_, start, steps, count) => draws.push(count),
+    texSubImage2D: (...args) => writes.push(args[8][args[9]]),
+  }, { get: (obj, key) => obj[key] ?? (/^[A-Z]/.test(key) ? key : () => {}) });
+  const gpu = graphGPU({ getContext: () => gl, dataset: {} }, false);
+  const coords = new Float32Array(2048);
+  coords[4] = 1;
+  gpu.upload({ nodes: [{}, {}, {}], edges: new Uint32Array([0,1,1,2]), at: () => [0] }, coords, new Uint8Array(9));
+  gpu.resize(800, 600);
+  const frame = (zoom, x, moving, focus = -1) => gpu.draw(800, 600, 1, zoom, 100, x, 0, focus, moving);
+  frame(1, 0, false);
+  for (const zoom of [2, 4, 8]) frame(zoom, 0, true);
+  assert.deepEqual(draws, [2]);
+  frame(8, 0, false);
+  for (const x of [10, 20, 30]) frame(8, x, true);
+  assert.deepEqual(draws, [2, 2, 2]);
+  frame(8, 30, false);
+  draws.length = 0;
+  for (const x of [.25, .5, .75]) {
+    coords[0] = x;
+    gpu.move(0);
+    frame(8, 30, true, 0);
+  }
+  assert.deepEqual(draws, [1, 1, 1, 1]);
+  assert.deepEqual(writes, []);
+  frame(8, 30, false, 0);
+  assert.deepEqual(draws.slice(-2), [high ? 1 : 2, 1]);
+  assert.deepEqual(writes, [.75]);
+  // 이동 중에는 강조 선을 그리되 놓을 때 다른 점을 가리켜도 원래 점의 선을 복구한다.
+  for (let i = 1; i <= 32; i++) {
+    draws.length = 0;
+    coords[0] += .01;
+    gpu.move(0);
+    frame(8, 30, true, 0);
+    frame(8, 30, false);
+    assert.deepEqual(draws, [1, 1, high && i < 32 ? 1 : 2]);
+  }
+  // 이동 프레임 전에 놓았다면 기존 위치의 선까지 제거한다.
+  draws.length = 0;
+  gpu.move(0);
+  frame(8, 30, false);
+  assert.deepEqual(draws, [2]);
+  assert.equal(writes.length, 34);
 });

@@ -55,6 +55,43 @@ test('첫 화면에 SiloRoot 이름이 있다', async () => {
   assert.match(await r.text(), /SiloRoot/);
 });
 
+test('저장 화면은 설치 글꼴을 별도로 받고 최신 문서 변경을 대조함', async () => {
+  const cold = await (await fetch(base + '/?fresh')).text();
+  assert.match(cold, /data:font\/woff2;base64,/);
+  const page = await fetch(base + '/');
+  assert.equal(page.headers.get('x-siloroot-graph'), 'cached');
+  const html = await page.text();
+  assert.doesNotMatch(html, /data:font\/woff2;base64,/);
+  assert.match(html, /\/fonts\/PretendardVariable\.woff2/);
+  const font = await fetch(base + '/fonts/PretendardVariable.woff2');
+  assert.equal(font.headers.get('content-type'), 'font/woff2');
+  assert.equal(Buffer.from(await font.arrayBuffer()).toString('ascii', 0, 4), 'wOF2');
+  const { generation, checking } = JSON.parse(html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert(checking);
+  const rel = '02-study/sync.md';
+  try {
+    write(root, rel, '# 방금 만든 문서');
+    assert.deepEqual(await (await post('/api/graph-sync', { generation })).json(), { paths: [rel] });
+  } finally { fs.unlinkSync(path.join(root, rel)); }
+});
+
+test('사전 대조 후 추가된 문서와 같은 색인을 연 두 화면의 변경 확인을 놓치지 않음', async () => {
+  const { generation } = await (await fetch(base + '/data?web')).json();
+  const pages = await Promise.all([fetch(base + '/'), fetch(base + '/')]);
+  for (const r of pages) {
+    assert.equal(r.headers.get('x-siloroot-graph'), 'cached');
+    await r.text();
+  }
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const rel = '02-study/late.md';
+  try {
+    write(root, rel, '# 대조 이후 작성');
+    assert.equal((await post('/api/graph-sync', { generation: 'old' })).status, 409);
+    const replies = await Promise.all([post('/api/graph-sync', { generation }), post('/api/graph-sync', { generation })]);
+    for (const r of replies) assert.deepEqual(await r.json(), { paths: [rel] });
+  } finally { fs.unlinkSync(path.join(root, rel)); }
+});
+
 test('웹 전용 본문과 변경 선은 전체 빌드와 같은 경로와 행을 사용한다', async () => {
   const rel = '02-study/a.md';
   const before = fs.readFileSync(path.join(root, rel), 'utf8');

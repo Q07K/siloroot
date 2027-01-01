@@ -1,0 +1,40 @@
+name: Rust plugin preview
+on:
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'Cargo.*'
+      - 'scripts/**'
+      - 'lib/**'
+      - 'viewer/**'
+      - 'skills/**'
+      - '.github/workflows/preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: cargo test --release --locked
+      - run: node scripts/build-engine.mjs
+      - run: node scripts/preview-check.mjs --archive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: siloroot-preview-${{ matrix.os }}
+          path: target/siloroot-preview-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14

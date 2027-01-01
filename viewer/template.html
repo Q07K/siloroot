@@ -123,6 +123,67 @@ pre.diff .a{background:var(--add-bg);color:var(--add-ink)}pre.diff .d{background
 .dv .md pre{padding:16px 18px;border-radius:10px;line-height:1.6}
 .dv .md table{font-size:14.5px;margin:16px 0 20px}
 .dv .md th,.dv .md td{padding:8px 12px}
+/* 두 표를 함께 가진 계획 문서에서만 사용한다. 옆 패널도 문서 너비에 맞춰 접힌다. */
+.dv.planview .doc{display:block;max-width:1080px;margin:auto}
+.dv.planview aside.side,.dv.planview table[hidden],.dv .planboard [hidden]{display:none}
+.dv.planview .tocfabw{display:flex;position:relative;bottom:auto;height:auto}
+.dv.planview .tocfab{transform:none}
+.dv.planview .tocfab>button{border-radius:8px;height:32px;padding:0 10px;box-shadow:none}
+.dv.planview .tocpop{top:calc(100% + 6px);bottom:auto;max-width:80cqw}
+.dv.planview .dhead{padding-bottom:16px;margin-bottom:18px}
+.planboard{font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums;--done:#33826f;--doing:#3974aa;--waiting:var(--faint);--blocked:#b34844}
+@media(prefers-color-scheme:dark){.planboard{--done:#8ad5bc;--doing:#99caff;--blocked:#ffafa1}}
+.planboard button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+.planboard button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.planbar,.planfilters,.plantitle,.planlabel,.planstatus{display:flex;align-items:center;gap:8px}
+.planbar,.planfilters{flex-wrap:wrap}
+.planbar{justify-content:space-between;margin-bottom:14px}
+.planfilters{gap:4px}
+.planfilters button,.planboard .plantoggle{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;font-size:13px;font-weight:550;min-height:32px}
+.planfilters button[aria-pressed=true]{background:var(--accent-strong);color:var(--on-accent)}
+.planfilters button:disabled{opacity:.55;cursor:default}
+.planfilters button:not(:disabled):hover,.planboard .plantoggle:hover{box-shadow:inset 0 0 0 1px var(--line)}
+.planfilters b{font-weight:650}
+.planboard .plantoggle{color:var(--muted);border:1px solid var(--line);margin-left:auto}
+.planboard svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.planboard [data-state="0"]{--tone:var(--done)}
+.planboard [data-state="1"]{--tone:var(--doing)}
+.planboard [data-state="2"]{--tone:var(--waiting)}
+.planboard [data-state="3"]{--tone:var(--blocked)}
+.planfilters button[data-state]::before,.planstatus::before{content:"";display:inline-block;background:var(--tone);width:7px;height:7px;border-radius:50%;flex:none}
+.planfilters button[aria-pressed=true]::before{background:currentColor}
+.planstatus{font-weight:600;font-size:13px;white-space:nowrap;color:var(--tone);gap:6px}
+.plangrid{display:grid;grid-template-columns:minmax(0,1.26fr) minmax(0,1fr);column-gap:24px;align-items:start}
+.planboard .planrow{display:grid;grid-template-columns:28px minmax(0,1fr) 50px 64px 16px;gap:10px;align-items:center;width:100%;min-height:42px;padding:9px 12px;border-bottom:1px solid var(--border);font-weight:560;overflow-wrap:anywhere;scroll-margin-top:calc(var(--dvtop,0px) + 60px)}
+.planboard .planrow:hover{background:var(--surface)}
+.planboard .plantotal{font-size:13px;color:var(--muted);margin-left:auto;white-space:nowrap}
+.planboard .plantotal+.plantoggle{margin-left:4px}
+.planboard .planrow[aria-pressed=true]{background:var(--accent-bg);border-radius:8px;border-color:transparent;box-shadow:inset 3px 0 var(--accent)}
+.planrow[aria-pressed=true] .planstatus{color:var(--ink)}
+.planrow .planid,.planratio,.planrow svg{color:var(--faint);font-weight:500;font-size:13px}
+.planratio{text-align:center}
+.plandetail{grid-column:2;grid-row:1 / span var(--rows);position:sticky;top:calc(var(--dvtop,0px) + 60px);padding:22px 24px;border-radius:12px;background:var(--surface);border:1px solid var(--border);overflow-wrap:anywhere}
+.planlabel{font-size:13px;font-weight:650;color:var(--muted);justify-content:space-between}
+.plantitle{font-weight:700;font-size:21px;letter-spacing:-.02em;margin:8px 0 20px}
+.planrail{display:flex;gap:4px;margin:8px 0 14px;height:7px}
+.planrail i{background:var(--tone);border-radius:4px;flex:1}
+.planrail i[data-state="2"]{background:var(--border)}
+.planitem{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--border);padding:13px 0}
+.planitem:last-child{padding-bottom:0}
+@container dv (max-width:819px){
+  .plangrid{display:block}
+  .plandetail{position:static;margin:5px 0 12px;padding:16px}
+  .planrow[aria-pressed=true] svg{transform:rotate(90deg)}
+}
+@container dv (max-width:520px){
+  .planfilters{width:100%}
+  .planboard .plantotal{margin:0 auto 0 6px}
+  .planboard .planrow{grid-template-columns:21px minmax(0,1fr) 54px 12px;gap:5px;padding:10px 6px}
+  .planratio{display:none}
+  .planfilters button{padding:5px 7px}
+  .planitem{font-size:13px}
+  .plantitle{font-size:18px}
+}
 /* 문서 머리: 한 줄 속성(종류 · 상태 · 날짜 · 태그 · 연필), 제목, 개수 단추(관련 · 가리킴 · 가리켜짐 · 피드백)와 그 목록 */
 .dhead{position:relative;padding-bottom:20px;margin-bottom:30px;border-bottom:1px solid var(--border)}
 .doc-context{font-size:13px;color:var(--muted);overflow-wrap:anywhere;margin:8px 0 12px;line-height:1.7}
@@ -1198,7 +1259,7 @@ function renderDocView(host, p, opts) {
   host.innerHTML = docViewHtml({ pathLine: '<p class="path" style="margin:0 0 10px">' + esc(p.split('/').join(' / ')) + '</p>', fm: d.fm, title: d.title, body: md(d.text, d.linkMap, d.path), mtime: d.mtime, lists, fbs: feedbackFor(p), edit: SERVED, comment: SERVED });
   host.querySelector('.dv')?.insertAdjacentHTML('beforebegin', contextDetails(d.context));
   if (SERVED) { wireDocTools(host, d, opts); wireCommentBox(host); }
-  return wireDocView(host);
+  return wireDocView(host, d.fm);
 }
 
 // 다른 작업 공간 문서(빌드가 D.extTexts에 실은 것)를 같은 문서 뷰로 그린다. 읽기만 한다(편집, 댓글 없음).
@@ -1211,13 +1272,105 @@ function renderExtDocView(host, p, opts) {
   const title = fmo.title || (D.extTitles && D.extTitles[p]) || p.slice(i + 1).split('/').pop();
   host.innerHTML = docViewHtml({ pathLine: '<p class="path" style="margin:0 0 10px">' + esc(wsName) + ' / ' + esc(p.slice(i + 1).split('/').join(' / ')) + '</p>', fm: fmo, title: String(title),
     body: text ? md(text, {}, '') : '<p class="note">본문을 읽지 못했습니다.</p>', mtime: 0, lists, fbs: [], edit: false, comment: false });
-  return wireDocView(host);
+  return wireDocView(host, fmo);
+}
+
+// 표의 순서와 상태를 보존한다. 낯선 열이나 연결할 수 없는 행이 있으면 원문 그대로 둔다.
+const planStates = ['완료', '진행 중', '대기', '차단'];
+function planStages(main, tasks) {
+  if (main.length < 2 || tasks.length < 2 || main[0].join('|') !== '단계|작업|상태' ||
+      tasks[0].join('|') !== '단계|세부 작업|상태') return;
+  const stages = new Map();
+  for (const rows of [main, tasks]) {
+    for (const row of rows.slice(1)) {
+      const [id, title, state] = row;
+      if (row.length !== 3 || !/^\d+$/.test(id) || !title || !planStates.includes(state)) return;
+      if (rows === main) {
+        if (stages.has(id)) return;
+        stages.set(id, { id, title, state, items: [] });
+      } else {
+        if (!stages.has(id)) return;
+        stages.get(id).items.push({ title, state });
+      }
+    }
+  }
+  if ([...stages.values()].some(s => !s.items.length)) return;
+  return [...stages.values()];
+}
+function wirePlan(dv, art) {
+  const main = art.querySelector(':scope > table'), tasks = main?.nextElementSibling;
+  if (tasks?.tagName !== 'TABLE') return;
+  const rows = table => Array.from(table.rows, r => Array.from(r.cells, c => c.textContent.trim()));
+  const stages = planStages(rows(main), rows(tasks));
+  if (!stages) return;
+  const icon = path => '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="' + path + '"/></svg>';
+  const badge = state => '<span class="planstatus" data-state="' + planStates.indexOf(state) + '">' + esc(state) + '</span>';
+  const done = s => s.items.filter(i => i.state === '완료').length;
+  const board = document.createElement('section');
+  board.className = 'planboard';
+  board.setAttribute('aria-label', '단계별 진행 현황');
+  const modes = ['', ...planStates];
+  board.innerHTML = '<div class="planbar"><div class="planfilters" role="group" aria-label="단계 상태">' +
+    modes.map((state, i) => {
+      const count = stages.filter(s => !state || s.state === state).length;
+      return '<button type="button"' + (i ? ' data-state="' + (i - 1) + '"' : '') + (count ? '' : ' disabled') + '>' +
+        (state || '전체') + ' <b>' + count + '</b></button>';
+    }).join('') + '</div><span class="plantotal">세부 작업 <b>' + stages.reduce((n,s) => n + done(s), 0) +
+    '</b> / ' + stages.reduce((n,s) => n + s.items.length, 0) + ' 완료</span><button type="button" class="plantoggle"></button></div>' +
+    '<div class="plangrid">' + stages.map(s => '<button type="button" class="planrow"><span class="planid">' +
+      s.id.padStart(2, '0') + '</span><span>' + esc(s.title) + '</span><span class="planratio" aria-label="세부 작업 완료 ' +
+      done(s) + '개, 전체 ' + s.items.length + '개">' + done(s) + ' / ' + s.items.length + '</span>' + badge(s.state) +
+      icon('m6 4 4 4-4 4') + '</button>').join('') + '</div>';
+  const grid = board.querySelector('.plangrid'), filters = board.querySelector('.planfilters'), toggle = board.querySelector('.plantoggle');
+  const buttons = [...grid.children], detail = document.createElement('div');
+  detail.className = 'plandetail';
+  detail.setAttribute('aria-live', 'polite');
+  dv.classList.add('planview');
+  board.querySelector('.planbar').append(dv.querySelector('.tocfabw'));
+  main.before(board);
+  let selected = -1;
+  const initial = dv.closest('#view') && !dv.closest('.xb') ? new URLSearchParams(location.search).get('stage') : null;
+  function select(i, clicked) {
+    const s = stages[i], button = buttons[i];
+    selected = i;
+    buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+    detail.innerHTML = '<div class="planlabel">' + s.id + '단계' + badge(s.state) + '</div>' +
+      '<div class="plantitle">' + esc(s.title) + '</div>' +
+      '<div class="planlabel">세부 작업<span>' + done(s) + ' / ' + s.items.length + ' 완료</span></div>' +
+      '<div class="planrail" aria-hidden="true">' + s.items.map(item => '<i data-state="' + planStates.indexOf(item.state) + '"></i>').join('') + '</div>' +
+      s.items.map(item => '<div class="planitem"><span>' + esc(item.title) + '</span>' + badge(item.state) + '</div>').join('');
+    button.after(detail);
+    if (clicked && getComputedStyle(grid).display === 'block') button.scrollIntoView({block:'start'});
+  }
+  function filter(i) {
+    const state = modes[i];
+    [...filters.children].forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+    buttons.forEach((b, j) => b.hidden = !!state && stages[j].state !== state);
+    grid.style.setProperty('--rows', buttons.filter(b => !b.hidden).length);
+    if (selected < 0 || buttons[selected].hidden) {
+      let next = selected < 0 ? stages.findIndex(s => s.id === initial) : -1;
+      if (next < 0) next = stages.findIndex((s,j) => !buttons[j].hidden && s.state === '진행 중');
+      select(next < 0 ? buttons.findIndex(b => !b.hidden) : next);
+    }
+  }
+  function showTable(on) {
+    main.hidden = tasks.hidden = !on;
+    grid.hidden = filters.hidden = on;
+    toggle.innerHTML = on ? icon('M2 3h4v4H2zM2 9h4v4H2zM9 4h5M9 10h5') + '단계별 보기'
+      : icon('M2 3h12v10H2zM2 6h12M2 9h12M6 3v10') + '원본 표 보기';
+  }
+  buttons.forEach((b,j) => b.addEventListener('click', () => select(j, true)));
+  [...filters.children].forEach((b,j) => b.addEventListener('click', () => filter(j)));
+  toggle.addEventListener('click', () => showTable(!grid.hidden));
+  showTable(false);
+  filter(0);
 }
 
 // 목차, 머리의 목록 상자, 줄어든 머리, 지금 읽는 절, 읽은 만큼 줄. 스크롤은 문서 화면이면 창, 패널이면 패널 몸통(.xb)
-function wireDocView(host) {
+function wireDocView(host, fm) {
   const dv = host.querySelector('.dv'); if (!dv) return false;
   const art = dv.querySelector('#art'), head = dv.querySelector('.dhead');
+  if (fm?.type === 'plan') wirePlan(dv, art);
   const hs = [...art.querySelectorAll('h1, h2, h3')];
   const toc = dv.querySelector('#toc'), fabw = dv.querySelector('.tocfabw'), fab = dv.querySelector('.tocfab'), tpop = dv.querySelector('.tocpop');
   const bar = dv.querySelector('.hbar'), hpop = dv.querySelector('.hpop'), sec = dv.querySelector('.hsec'), prog = dv.querySelector('.hprog i');
@@ -3230,6 +3383,7 @@ function viewFullGraph(carry) {
     request();
   }
   function moveLabel(el, x, y) { el.setAttribute('transform', 'translate(' + x + ',' + y + ')'); }
+  const labels = new Map();
   function annotate() {
     for (const { g, k } of marks) moveLabel(g, ...xy(k));
     for (const { line, j } of segments) {
@@ -3241,23 +3395,35 @@ function viewFullGraph(carry) {
       line.setAttribute('d', 'M' + u + (dx || dy ? 'C' + ctrl(.38) + ' ' + ctrl(.62) + ' ' : 'L') + v);
     }
     const focus = new Set([...marks.map(m => m.k), ...nw, ...added, hover, GS.sel]);
-    dots.replaceChildren();
+    for (const [k, g] of labels) if (!focus.has(k)) { g.remove(); labels.delete(k); }
     for (const k of focus) {
       const n = nodes[k];
       if (!n) continue;
       const [x, y] = xy(k);
-      const g = element(dots, 'g', { class: 'nd', 'data-k': k, 'data-path': n.id });
+      let g = labels.get(k);
+      if (!g) {
+        g = element(dots, 'g', { class: 'nd', 'data-k': k, 'data-path': n.id });
+        labels.set(k, g);
+        element(g, 'text', { class: 'lb', x: 6 });
+        if (added.has(k)) element(g, 'circle', { class: 'born', r: 5, fill: 'var(--accent)' });
+      }
       moveLabel(g, x, y);
-      const text = element(g, 'text', { class: 'lb', x: 6 });
-      if (added.has(k)) element(g, 'circle', { class: 'born', r: 5, fill: 'var(--accent)' });
-      text.textContent = (nw.has(k) ? '새 · ' : '') + n.d.title.slice(0, 45);
+      if (!added.has(k) && g.childElementCount > 1) g.lastElementChild.remove();
+      const title = (nw.has(k) ? '새 · ' : '') + n.d.title.slice(0, 45);
+      if (g.firstChild.textContent !== title) g.firstChild.textContent = title;
     }
   }
+  let camera;
+  const totals = nodes.length.toLocaleString() + '개 · 연결 ' + (edges.length/2).toLocaleString() + '개 · ';
   function draw() {
     raf = null;
     if (disposed || !board.isConnected) return;
     const scale = zoom * unit;
-    gpu.draw(width, height, dpr, zoom, unit, tx, ty, hover >= 0 ? hover : GS.sel ?? -1, !!(drag || settle));
+    const focus = drag?.active && drag.k >= 0 ? drag.k : hover >= 0 ? hover : GS.sel ?? -1;
+    gpu.draw(width, height, dpr, zoom, unit, tx, ty, focus, !!(drag || settle));
+    annotate();
+    if (camera && camera.zoom === zoom && camera.tx === tx && camera.ty === ty) return;
+    camera = { zoom, tx, ty };
     vp.setAttribute('transform', 'translate(' + tx + ',' + ty + ') scale(' + zoom + ')');
     for (const g of disks) {
       const x = width/2 + tx + g.x * scale, y = height/2 + ty + g.y * scale;
@@ -3266,23 +3432,25 @@ function viewFullGraph(carry) {
       moveLabel(g.label, x, y - scale - 6);
       g.label.style.display = scale < 28 ? 'none' : '';
     }
-    annotate();
-    zoomBox.textContent = nodes.length.toLocaleString() + '개 · 연결 ' + (edges.length/2).toLocaleString() + '개 · ' + Math.round(zoom*100) + '%';
+    zoomBox.textContent = totals + Math.round(zoom*100) + '%';
   }
   function request() { if (!disposed && !raf) raf = requestAnimationFrame(draw); }
   function resize() {
     if (!board.isConnected) return;
+    if (drag) drag.rect = null;
     width = Math.max(1, board.clientWidth);
     height = Math.max(1, board.clientHeight);
     dpr = Math.min(2, devicePixelRatio || 1);
     const rx = disks.reduce((v, g) => Math.max(v, Math.abs(g.x)+1.12), 1);
     const ry = disks.reduce((v, g) => Math.max(v, Math.abs(g.y)+1.12), 1);
     unit = Math.max(.1, Math.min((width-30)/rx, (height-62)/ry) / 2);
+    camera = null;
     gpu.resize(Math.round(width*dpr), Math.round(height*dpr));
     request();
   }
   function locate(e) {
-    const r = board.getBoundingClientRect();
+    const r = drag?.rect || board.getBoundingClientRect();
+    if (drag) drag.rect = r;
     return [e.clientX-r.left-width/2, e.clientY-r.top-height/2];
   }
   function near(x, y) {
@@ -3550,18 +3718,22 @@ async function viewGraph(carry) {
   // 겹친 노드 떼어 놓기. 공간 격자(칸 = 가장 큰 두 노드 + 여백)로 이웃 칸의 노드끼리만 견준다
   function separateNodes(ks) {
     const C = 2 * 16 + NODE_GAP + 2;
+    const radii = ks.map(k => rad(nodes[k]));
+    const pairs = [], key = (x, y) => x * 65536 + y;
     for (let it = 0; it < 200; it++) {
       let moved = false;
-      const grid = new Map(), key = (x, y) => x + ',' + y;
+      const grid = new Map();
       ks.forEach((k, i) => { const n = nodes[k], g = key(Math.floor(n.x / C), Math.floor(n.y / C)); if (!grid.has(g)) grid.set(g, []); grid.get(g).push(i); });
-      const pairs = [];
+      pairs.length = 0;
       ks.forEach((k, i) => { const n = nodes[k], gx = Math.floor(n.x / C), gy = Math.floor(n.y / C); for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const j of grid.get(key(gx + ox, gy + oy)) || []) if (j > i) pairs.push(i, j); });
       for (let q = 0; q < pairs.length; q += 2) {
         const i = pairs[q], j = pairs[q + 1];
         const A = nodes[ks[i]], B = nodes[ks[j]];
-        let dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy);
-        const need = rad(A) + rad(B) + NODE_GAP;
-        if (d >= need) continue;
+        let dx = B.x - A.x, dy = B.y - A.y;
+        const need = radii[i] + radii[j] + NODE_GAP;
+        // 소수점 한 자리로 그리므로 0.01 미만의 간격 오차로 200회 반복하지 않는다.
+        if (dx * dx + dy * dy >= (need - .01) ** 2) continue;
+        let d = Math.hypot(dx, dy);
         if (d < 0.01) { dx = Math.cos(i + j); dy = Math.sin(i + j); d = 1; }
         const push = (need - d) / 2, ux = dx / d, uy = dy / d;
         A.x -= ux * push; A.y -= uy * push; B.x += ux * push; B.y += uy * push;
@@ -3640,7 +3812,7 @@ async function viewGraph(carry) {
     l._d = d;
     cachedLines = null;
     noteLink(i);
-    queueCanvas();
+    if (fanQuick) queueCanvas(); // 정밀 계산은 마지막 묶음에서 한 번만 다시 칠한다.
     if (svgShown(lEls[i])) lEls[i].setAttribute('d', d);
   };
   const bez = (P, s) => { const u = 1 - s; return { x: u * u * u * P[0].x + 3 * u * u * s * P[1].x + 3 * u * s * s * P[2].x + s * s * s * P[3].x, y: u * u * u * P[0].y + 3 * u * u * s * P[1].y + 3 * u * s * s * P[2].y + s * s * s * P[3].y }; };
@@ -3782,7 +3954,8 @@ async function viewGraph(carry) {
       sigTick++;
       try { while (i < links.length && performance.now() - t0 < 8) { const l = links[i]; if (visibleLink(l)) setD(i, edgeD(l)); i++; } }
       finally { fanQuick = true; }
-      if (i < links.length) setTimeout(slice, 0); else trailPlace();
+      if (i < links.length) setTimeout(slice, 0);
+      else { trailPlace(); queueCanvas(); }
     };
     setTimeout(slice, 0);
   }
@@ -3998,7 +4171,7 @@ async function viewGraph(carry) {
   // ---- 연결 선 캔버스 ----
   // 선마다 Path2D를 모양이 바뀔 때만 새로 만들고, 굵기·투명도가 같은 선끼리 묶어 한 번에 긋는다
   const glc = $('#glc'), gctx = glc.getContext('2d');
-  let canvasQueued = false, summary = false, cachedLines = null, raster, settleTimer;
+  let canvasQueued = false, summary = false, cachedLines = null, raster, settleTimer, preview;
   // 확대 중에는 현재 캔버스 범위 안에서만 같은 비트맵을 이동한다.
   // 가장자리가 새로 보이거나 이동을 멈추면 원래 경로에서 다시 그린다.
   function reuseCanvas() {
@@ -4007,7 +4180,7 @@ async function viewGraph(carry) {
     if (!m) return false;
     const scale = m.a / raster.a;
     const x = m.e - raster.left - scale * raster.x, y = m.f - raster.top - scale * raster.y;
-    if (scale < 1 || scale > 2 || x > 0.25 || y > 0.25 ||
+    if (scale < .9999 || x > 0.25 || y > 0.25 ||
         x + raster.w * scale < raster.w - .25 || y + raster.h * scale < raster.h - .25) return false;
     glc.style.transformOrigin = '0 0';
     glc.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')';
@@ -4118,6 +4291,7 @@ async function viewGraph(carry) {
   }
   function drawCanvas() {
     if (!glc.isConnected) return;
+    if (preview) { endPreview(); apply(); }
     clearTimeout(settleTimer);
     const cv = glc, ctx = gctx;
     cv.style.transform = '';
@@ -4213,7 +4387,44 @@ async function viewGraph(carry) {
   }
   // 이름표 크기: 그래프 판(viewBox)이 화면에 맞춰 줄어든 만큼도 되돌려야 이름표가 화면에서 늘 11.5px로 보인다.
   // 1/GS.k만 쓰면 판이 절반으로 줄어든 화면에서 이름표도 5~6px로 작아졌다. 크게 확대하면 점이 커지므로 이름표도 조금(최대 1.35배) 키운다.
+  // 동일 범위 안에서는 두 레이어에 같은 이동·확대를 적용한다. 휠 입력마다 SVG 레이아웃을 읽지 않는다.
+  function endPreview() {
+    if (!preview) return;
+    clearTimeout(preview.timer);
+    preview = null;
+    svgEl.style.transform = glc.style.transform = '';
+    svgEl.style.willChange = glc.style.willChange = '';
+    vp.setAttribute('transform', 'translate(' + GS.x + ',' + GS.y + ') scale(' + GS.k + ')');
+  }
+  function zoomPreview(e) {
+    if (!dense || drag || summary || !raster || canvasQueued) return false;
+    if (!preview) {
+      if (glc.style.transform) return false;
+      const rect = svgEl.getBoundingClientRect();
+      preview = { k: GS.k, x: 0, y: 0, rect, inverse: svgEl.getScreenCTM().inverse() };
+      svgEl.style.transformOrigin = glc.style.transformOrigin = '0 0';
+      svgEl.style.willChange = glc.style.willChange = 'transform';
+      clearTimeout(settleTimer);
+    }
+    const p = preview, r = p.rect;
+    const next = Math.max(.25, Math.min(6, GS.k * Math.exp(-e.deltaY * .0015)));
+    const f = next / GS.k, scale = next / p.k;
+    const x = (e.clientX - r.left) * (1 - f) + p.x * f;
+    const y = (e.clientY - r.top) * (1 - f) + p.y * f;
+    if (next < .65 || x > .25 || y > .25 || x + r.width * scale < r.width - .25 ||
+        y + r.height * scale < r.height - .25) { endPreview(); return false; }
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(p.inverse);
+    GS.x = pt.x - (pt.x - GS.x) * f;
+    GS.y = pt.y - (pt.y - GS.y) * f;
+    GS.k = next; p.x = x; p.y = y;
+    svgEl.style.transform = glc.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')';
+    $('#gzoom').textContent = Math.round(next * 100) + '%';
+    clearTimeout(p.timer);
+    p.timer = setTimeout(() => { if (svgEl.isConnected) apply(); else endPreview(); }, 180);
+    return true;
+  }
   function apply() {
+    endPreview();
     vp.setAttribute('transform', 'translate(' + GS.x.toFixed(1) + ',' + GS.y.toFixed(1) + ') scale(' + GS.k.toFixed(3) + ')');
     const ctm = svgEl.getScreenCTM(), fitS = !ctm || !ctm.a ? 1 : ctm.a;
     const grow = Math.min(1.35, Math.max(1, Math.sqrt(GS.k / LABEL_ZOOM)));
@@ -4241,7 +4452,7 @@ async function viewGraph(carry) {
     paint(true);
     trailPlace();
   }
-  const toVB = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(svgEl.getScreenCTM().inverse());
+  const toVB = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(drag?.inverse || svgEl.getScreenCTM().inverse());
   function zoomAt(px, py, f) { const nk = Math.max(0.25, Math.min(6, GS.k * f)); GS.x = px - (px - GS.x) * (nk / GS.k); GS.y = py - (py - GS.y) * (nk / GS.k); GS.k = nk; apply(); }
   function place(k) { const n = nodes[k]; nEls[k].setAttribute('transform', 'translate(' + n.x.toFixed(1) + ',' + n.y.toFixed(1) + ')'); }
 
@@ -4332,7 +4543,57 @@ async function viewGraph(carry) {
     for (let k = 0; k + 1 < nums.length; k += 2) { const x = +nums[k], y = +nums[k + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     l._bb = [x0, y0, x1, y1];
   }
+  function movePoint(d) {
+    const n = nodes[d.k];
+    n.x += d.dx; n.y += d.dy; d.dx = d.dy = 0;
+    keepInLand(n);
+    n.hx = n.x; n.hy = n.y;
+    place(d.k);
+  }
+  // 폴더가 정지한 상태에서 점 하나를 놓으면 같은 원 안에서만 겹침을 풀고 선의 끝을 맞춘다.
+  function settlePoint(d) {
+    if (raf) cancelAnimationFrame(raf);
+    raf = null; pinned = null;
+    if (d.changed) movePoint(d);
+    const n = nodes[d.k], affected = new Set(inc[d.k]);
+    clampIn(n, rad(n) + 12);
+    const ks = folderNodes.get(n.d.folder).map(p => ix.get(p.id)).filter(visibleNode);
+    separateNodes(ks);
+    for (const k of ks) {
+      const p = nodes[k];
+      if (k !== d.k && p.x === p.hx && p.y === p.hy) continue;
+      keepInLand(p);
+      p.hx = p.x; p.hy = p.y; p.vx = p.vy = 0;
+      place(k);
+      for (const i of inc[k]) affected.add(i);
+    }
+    for (const i of affected) {
+      const l = links[i], a = nodes[l.a], b = nodes[l.b];
+      l.rest = Math.hypot(a.x - b.x, a.y - b.y);
+      if (visibleLink(l)) setD(i, edgeD(l));
+    }
+    trailPlace();
+  }
   function loop() {
+    // 빠른 포인터 입력은 프레임당 한 번만 반영한다.
+    if (dense && drag?.k != null && drag.moved >= 3) {
+      if (drag.changed) {
+        movePoint(drag);
+        // 폴더가 움직이지 않아 다발 경로와 점의 충돌 상자는 놓을 때만 다시 계산한다.
+        for (const i of inc[drag.k]) {
+          if (!svgShown(lEls[i])) continue;
+          const l = links[i];
+          l._d = edgeD(l);
+          l._bb = l._bbd = null;
+          lEls[i].setAttribute('d', l._d);
+        }
+        trailPlace();
+        drag.changed = false;
+      }
+      raf = drag.local ? null : requestAnimationFrame(loop);
+      return;
+    }
+    if (dense && !drag && performance.now() < zoomUntil) { raf = requestAnimationFrame(loop); return; }
     simStep();
     if (!drag) alpha *= 0.93;
     settleFrames = drag ? 0 : settleFrames + 1;
@@ -4662,9 +4923,15 @@ async function viewGraph(carry) {
     };
     requestAnimationFrame(step);
   }
-  svgEl.addEventListener('wheel', e => { e.preventDefault(); revealT++; zoomUntil = performance.now() + 100; const p = toVB(e); zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  svgEl.addEventListener('wheel', e => {
+    e.preventDefault(); revealT++; zoomUntil = performance.now() + 180;
+    if (zoomPreview(e)) return;
+    const p = toVB(e);
+    zoomAt(p.x, p.y, Math.exp(-e.deltaY * .0015));
+  }, { passive: false });
   svgEl.addEventListener('pointerdown', e => {
     revealT++;
+    if (preview) apply();
     const nd = e.target.closest('.nd'), hl = !nd && hulls ? e.target.closest('.hull') : null, p = toVB(e);
     drag = nd ? { k: +nd.dataset.k, sx: p.x, sy: p.y, moved: 0 }
       : summary && hl && workspaceView?.groups.get(hl.dataset.f)?.count ?
@@ -4672,10 +4939,16 @@ async function viewGraph(carry) {
       : hl && hulls.has(hl.dataset.f) ? { hull: hl.dataset.f, sx: p.x, sy: p.y, moved: 0 }
       : { pan: true, sx: p.x, sy: p.y, ox: GS.x, oy: GS.y, moved: 0, go: (e.target.closest('.alab.go') || {}).dataset };
     if (drag.hull) svgEl.classList.add('hdrag');
+    if (dense && nd) {
+      drag.inverse = svgEl.getScreenCTM().inverse();
+      drag.local = !raf && hulls?.has(nodes[drag.k].d.folder);
+      drag.dx = drag.dy = 0;
+    }
     coarseTrunk = !drag.pan;
     svgEl.setPointerCapture(e.pointerId); svgEl.classList.add('panning');
   });
   svgEl.addEventListener('pointermove', e => {
+    if (preview) return;
     if (!drag) { const nd = e.target.closest('.nd'), k = nd ? +nd.dataset.k : null; if (k !== hoverK) { hoverK = k; paint(); } return; }
     const p = toVB(e), dx = p.x - drag.sx, dy = p.y - drag.sy;
     if (drag.pan) { drag.moved = Math.max(drag.moved, Math.hypot(dx, dy)); GS.x = drag.ox + dx; GS.y = drag.oy + dy; apply(); return; }
@@ -4685,19 +4958,29 @@ async function viewGraph(carry) {
       moveHull(drag.hull, dx / GS.k, dy / GS.k); pushHulls(drag.hull); pushAreas(drag.hull); drawHulls(); drag.sx = p.x; drag.sy = p.y; wake(); return; }
     // 끄는 동안은 그 점과 이웃만 또렷하게
     if (hoverK !== drag.k) { hoverK = drag.k; paint(); }
+    if (dense) {
+      drag.dx += dx / GS.k; drag.dy += dy / GS.k;
+      drag.sx = p.x; drag.sy = p.y; drag.changed = true;
+      if (!drag.local) { pinned = drag.k; wake(); }
+      else if (!raf) raf = requestAnimationFrame(loop);
+      return;
+    }
     const n = nodes[drag.k]; n.x += dx / GS.k; n.y += dy / GS.k;
     keepInLand(n);
-    if (hulls) growFor(n); n.hx = n.x; n.hy = n.y; drag.sx = p.x; drag.sy = p.y; pinned = drag.k;
+    if (hulls) growFor(n);
+    n.hx = n.x; n.hy = n.y; drag.sx = p.x; drag.sy = p.y; pinned = drag.k;
     place(drag.k);
     wake();
   });
-  svgEl.addEventListener('pointerup', e => {
+  function finishDrag(e) {
     if (!drag) return;
     const d = drag; drag = null; svgEl.classList.remove('panning'); svgEl.classList.remove('hdrag');
+    if (d.local && d.moved >= 3) settlePoint(d);
+    else if (d.changed) movePoint(d);
     // 자리 잡는 움직임이 없으면 바로 정밀하게, 있으면 멈춘 뒤 loop가 정밀하게 다시 그린다
     if (coarseTrunk && !raf) { coarseTrunk = false; refineLinks(); }
     // 두 번 누르기의 두 번째: 그래프가 옮겨 가는 중이라 영토 덩어리, 영토 제목, 빈 곳에 떨어져도 무시한다(dblclick이 문서 화면으로 간다)
-    if (d.moved < 3 && recentTap(e)) { /* 무시 */ }
+    if (d.moved < 3 && (e.type !== 'pointerup' || recentTap(e))) { /* 무시 */ }
     else if (d.folder && d.moved < 3) {
       if (!panelOpen() || leavePanelOk()) {
         closeDocPanel();
@@ -4719,10 +5002,16 @@ async function viewGraph(carry) {
       else if (d.pan) unpick();
       else if (pick(d.k)) lastTap = { k: d.k, x: e.clientX, y: e.clientY, t: performance.now() };
     }
-    else if (!d.pan) { hoverK = null; if (grown.size) releaseHulls(d.k); paint(); }
+    else if (!d.pan) {
+      hoverK = null;
+      if (dense && hulls && !d.local) growFor(nodes[d.k]);
+      if (grown.size) releaseHulls(d.k);
+      paint();
+    }
     // 끄는 동안 문서가 바뀌었으면 놓은 뒤에 반영한다(패널에 쓰는 중이면 graphCatchUp이 계속 미룬다)
     if (graphWaiting) setTimeout(graphCatchUp, 0);
-  });
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) svgEl.addEventListener(event, finishDrag);
   svgEl.addEventListener('pointerleave', () => { if (!drag && hoverK != null) { hoverK = null; paint(); } });
   // 다른 작업 공간 영토 제목: 그 뷰어 그래프를 새 탭으로 연다(꺼져 있으면 openExternal이 알린다).
   // pointerdown이 svg에 포인터를 잡아서(setPointerCapture) click은 늘 svg로 온다. 그래서 누른 자리의 제목을 drag.go에 기억했다가 끌지 않고 놓으면 연다
@@ -4776,6 +5065,7 @@ async function viewGraph(carry) {
   // 옆 막대를 접고 펴도 창 크기는 그대로라 resize가 오지 않으므로, 여기서 패널 자리와 너비도 다시 정한다
   const ro = window.ResizeObserver && new ResizeObserver(() => {
     if (!svgEl.isConnected) { ro.disconnect(); return; }
+    if (drag) drag.inverse = null;
     apply();
     const xb = $('#xpanel');
     if (xb) xpLayout(xb);
@@ -4901,8 +5191,6 @@ async function viewGraph(carry) {
     nodes.forEach(n => { n.hx = n.x; n.hy = n.y; });
     svgEl.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     nodes.forEach((n, k) => place(k));
-    sigTick++;
-    links.forEach((l, i) => { if (visibleLink(l)) setD(i, edgeD(l)); });
     drawHulls();
   }
   apply();
@@ -4914,12 +5202,14 @@ async function viewGraph(carry) {
     if (pushed) {
       movingF.clear(); links.forEach(l => { delete l.loose; });
       nodes.forEach((n, k) => { n.x = n.hx; n.y = n.hy; keepInLand(n); n.hx = n.x; n.hy = n.y; place(k); });
-      sigTick++; links.forEach((l, i) => { if (visibleLink(l)) setD(i, edgeD(l)); });
       drawHulls();
     }
   }
   clearLabelSpots();
-  links.forEach((l, i) => noteLink(i));
+  // 원과 이름표의 위치가 정해진 뒤 한 번만 경로를 만든다.
+  sigTick++;
+  links.forEach((l, i) => { if (visibleLink(l)) setD(i, edgeD(l)); });
+  trailPlace();
   for (const h of hulls ? hulls.values() : []) { h._px = h.cx; h._py = h.cy; h._pr = h.r; }
   refineLinks();
   // 패널 문서가 그래프에 보이면 강조를 그 점에 둔다. 패널을 열고 닫을 때도 맞추게 건다(그래프가 사라지면 스스로 비운다)

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { scanDocuments, readDocument } from '../lib/documents.mjs';
+import { scanDocuments, readDocument, compareDocuments } from '../lib/documents.mjs';
 import { makeIndex } from '../lib/links.mjs';
 import { checkDocuments, workspaceRefs } from '../lib/document-check.mjs';
 import { groupOf } from '../lib/layout.mjs';
@@ -45,11 +45,20 @@ export function watchRefs(doc, index, wsRef) {
   return { watch, aliases };
 }
 
-export function saveIndex(cfg, record) {
+// 문서 배열만 한 줄로 구분한다. 정상 JSON으로도 읽히며 재열기 때 이 바이트를 그대로 전송한다.
+export function webJSON(data) {
+  const head = JSON.stringify({ ...data, docs: undefined }).slice(0, -1);
+  return (head + ',"docs":\n' + JSON.stringify(data.docs) + '\n}').replace(/</g, '\\u003c');
+}
+
+export function saveIndex(cfg, record, dataJSON = webJSON(record.data)) {
   const file = fileOf(cfg), temp = file + '.' + crypto.randomUUID() + '.tmp';
   try {
     record.key = signature(cfg, record.data);
-    fs.writeFileSync(temp, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+    // 첫 빌드는 HTML용으로 이미 직렬화한 문서와 숫자 선을 그대로 쓴다.
+    const json = '{"data":' + dataJSON + ',"stamps":' + JSON.stringify(record.stamps) +
+      ',"aliases":' + JSON.stringify(record.aliases) + ',"key":' + JSON.stringify(record.key) + '}';
+    fs.writeFileSync(temp, json, { flag: 'wx', mode: 0o600 });
     fs.renameSync(temp, file);
     return true;
   } catch {
@@ -58,9 +67,31 @@ export function saveIndex(cfg, record) {
   }
 }
 
-export function loadIndex(cfg) {
+function indexStamp(file) {
+  const st = fs.statSync(file, { throwIfNoEntry: false });
+  return st && [st.ino, st.size, st.mtimeMs, st.ctimeMs].join(':');
+}
+
+// 바로 뒤따르는 변경 확인에서 문서와 선 전체를 다시 파싱하지 않는다.
+export function syncIndex(cfg, snapshot) {
   try {
-    const record = JSON.parse(fs.readFileSync(fileOf(cfg), 'utf8'));
+    return snapshot?.stamp && snapshot.stamp === indexStamp(fileOf(cfg)) &&
+      snapshot.key === signature(cfg, snapshot.data) ? snapshot : null;
+  } catch { return null; }
+}
+
+export function loadIndex(cfg, page) {
+  try {
+    const stamp = page && indexStamp(fileOf(cfg));
+    const bytes = fs.readFileSync(fileOf(cfg));
+    const start = page ? bytes.indexOf(10) : -1, end = start < 0 ? -1 : bytes.indexOf(10, start + 1);
+    let record, raw;
+    if (end > start && bytes.toString('utf8', start - 7, start) === '"docs":' && bytes[end + 1] === 0x7d) {
+      // 전체를 파싱해 검사하되, 응답에는 검증한 문서 배열 이외의 색인 내부 정보가 섞이지 않게 한다.
+      record = JSON.parse(bytes.toString('utf8', 0, start) + '[]' + bytes.toString('utf8', end + 1));
+      raw = bytes.subarray(start + 1, end);
+      record.data.docs = JSON.parse(raw);
+    } else record = JSON.parse(bytes);
     const { data, stamps, aliases } = record;
     if (record.key !== signature(cfg, data) || !data.generation || data.skipped.length ||
         !Array.isArray(data.docs) || data.docs.length !== stamps.length ||
@@ -73,20 +104,18 @@ export function loadIndex(cfg) {
       count += d.arcs.length;
     }
     if (count !== data.edgeCount) return null;
+    if (page) {
+      if (raw && !raw.includes('<')) page.docs = raw;
+      page.sync = { key: record.key, stamp, stamps, data: { generation: data.generation,
+        extTitles: data.extTitles, docs: data.docs.map(d => ({ path: d.path })) } };
+    }
     if (data.changes.first) { data.changes.first = false; data.prevBuiltAt = data.builtAt; }
     return record;
   } catch { return null; }
 }
 
 export async function changedPaths(cfg, record) {
-  const { files, skipped } = await scanDocuments(cfg);
-  if (skipped.length) return null;
-  const current = new Map(files.map(f => [f.path, f.stamp])), changed = [];
-  record.data.docs.forEach((d, i) => {
-    if (current.get(d.path) !== record.stamps[i]) changed.push(d.path);
-    current.delete(d.path);
-  });
-  return changed.concat([...current.keys()]);
+  return compareDocuments(cfg, record.data.docs, record.stamps);
 }
 
 export function graphTurn(cfg, data) {

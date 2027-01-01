@@ -17,8 +17,8 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { scanDocuments, readDocument } from '../lib/documents.mjs';
-import { loadIndex, graphTurn, preparePatch, commitPatch, changedPaths } from './graph-index.mjs';
-import { renderPage } from './render.mjs';
+import { loadIndex, syncIndex, graphTurn, preparePatch, commitPatch, changedPaths } from './graph-index.mjs';
+import { sendCachedPage } from './render.mjs';
 import { summarize } from './diff.mjs';
 import { inspectWorkspace } from '../lib/task-context.mjs';
 import { loadConfig, pluginVersion, DEFAULT_DIRS } from '../lib/config.mjs';
@@ -48,9 +48,9 @@ const STATUS = {
 };
 const KINDS = ['표현', '내용', '구조', '기타'];
 
-let graphIndex, generation, lastPatch;
-function currentIndex() {
-  const record = loadIndex(CFG);
+let graphIndex, generation, lastPatch, pendingSync, syncTimer;
+function currentIndex(page) {
+  const record = loadIndex(CFG, page);
   return record && (!generation || record.data.generation === generation) ? record : null;
 }
 
@@ -62,9 +62,12 @@ function buildWeb(dataOnly = false) {
 }
 function build(extra) {
   graphIndex = null;
+  // 작은 파일이 많은 최초 색인에서 디스크 대기를 겹친다. 서버와 사용자 지정 풀은 건드리지 않는다.
+  const env = { ...process.env, VIEWER_ROOT: ROOT };
+  if (extra.includes('--persist-graph')) env.UV_THREADPOOL_SIZE ??= '12';
   const output = execFileSync(process.execPath, [path.join(here, 'build.mjs'), ROOT, ...extra, '--graph-json'], {
     cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
-    windowsHide: true, env: { ...process.env, VIEWER_ROOT: ROOT },
+    windowsHide: true, env,
   });
   try { graphIndex = JSON.parse(output); } catch { /* 큰 그래프는 새 메시지에서 다시 빌드한다 */ }
 }
@@ -100,12 +103,14 @@ function safeImage(rel) {
 // 연결 그래프는 알림을 받으면 /data로 최신 데이터를 받아 점과 선만 고친다.
 const clients = new Set();
 let pending = new Set(), timer = null;
+let revision = 0, watching = false;
 function onChange(rel) {
-  if (!rel) return;
+  if (!rel) { revision++; return; }
   const p = rel.split(path.sep).join('/');
   if (p.split('/').some((seg) => seg.startsWith('.') || seg.startsWith('_') || seg === 'node_modules')) return;
-  if (!/\.(md|markdown|svg|png|jpe?g|gif|webp)$/i.test(p)) return;
   if (!inDocs(path.join(DOCS, rel))) return; // 뷰어 생성물(state)은 알리지 않는다
+  revision++; // 폴더 이름 변경도 미리 시작한 대조를 무효화한다.
+  if (!/\.(md|markdown|svg|png|jpe?g|gif|webp)$/i.test(p)) return;
   graphIndex = null;
   lastPatch = null;
   pending.add(p);
@@ -116,7 +121,25 @@ function onChange(rel) {
     for (const res of clients) res.write(msg);
   }, 400);
 }
-try { fs.watch(DOCS, { recursive: true }, (_e, f) => onChange(f)); } catch (e) { console.error('파일 감시를 시작하지 못했습니다:', e.message); }
+try {
+  const watcher = fs.watch(DOCS, { recursive: true }, (_e, f) => onChange(f));
+  watching = true;
+  watcher.on('error', () => { watching = false; revision++; });
+  watcher.on('close', () => { watching = false; });
+} catch (e) { console.error('파일 감시를 시작하지 못했습니다:', e.message); }
+
+// 브라우저가 화면을 만드는 동안 지문을 비교한다. 같은 색인의 동시 요청은 한 번만 읽는다.
+let checking;
+function startCheck(record) {
+  if (checking && checking.revision === revision && checking.stamp === record.stamp &&
+      checking.key === record.key && checking.generation === record.data.generation) return checking;
+  const task = { revision, stamp: record.stamp, key: record.key, generation: record.data.generation };
+  checking = task;
+  task.result = new Promise(resolve => setImmediate(resolve))
+    .then(() => changedPaths(CFG, record)).catch(() => null)
+    .finally(() => { if (checking === task) checking = null; });
+  return task;
+}
 
 // 읽는 문서 흔적(.siloroot/state/trail/)이 바뀌면 가장 최근 세션의 흔적을 이름 단 알림(event: trail)으로 보낸다.
 // 훅이 연달아 붙여도 150ms 모아 한 번 보낸다. 흔적 파일이 생기기 전에 연 화면도 받도록 폴더를 먼저 만든다.
@@ -203,9 +226,14 @@ async function api(req, res) {
   const body = await readBody(req);
 
   if (req.url === '/api/graph-sync') {
-    const record = currentIndex();
-    if (!record || body.generation !== generation) return send(res, 409, { reload: true });
-    const paths = await changedPaths(CFG, record);
+    if (body.generation !== generation) return send(res, 409, { reload: true });
+    const record = (pendingSync?.data.generation === generation && syncIndex(CFG, pendingSync)) || currentIndex();
+    pendingSync = null;
+    if (!record) return send(res, 409, { reload: true });
+    const task = record.check;
+    let paths = task && await task.result;
+    // 사전 대조 중 변경됐거나 감시가 끊겼으면 요청 시점의 실제 파일로 다시 확인한다.
+    if (!task || !watching || task.revision !== revision || !paths) paths = await changedPaths(CFG, record);
     if (!paths || paths.length > 32 || body.generation !== generation) return send(res, 409, { reload: true });
     return send(res, 200, { paths });
   }
@@ -331,6 +359,11 @@ http.createServer(async (req, res) => {
   try {
     if (!HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(403); res.end(); return; }
     if (req.method === 'POST' && req.url.startsWith('/api/')) return await api(req, res);
+    if (req.method === 'GET' && req.url === '/fonts/PretendardVariable.woff2') {
+      const font = fs.readFileSync(path.join(here, 'fonts', 'PretendardVariable.woff2'));
+      res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'private, max-age=86400' });
+      res.end(font); return;
+    }
     if (req.method === 'GET' && req.url.startsWith('/file?')) {
       const img = safeImage(new URL(req.url, 'http://x').searchParams.get('path'));
       if (!img) { res.writeHead(404); res.end(); return; }
@@ -367,13 +400,19 @@ http.createServer(async (req, res) => {
       return send(res, 200, { siloroot: true, root: ROOT, viewers, version: VERSION, pid: process.pid });
     }
     if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?'))) {
-      const cached = new URL(req.url, 'http://localhost').searchParams.has('fresh') ? null : currentIndex();
+      const page = {};
+      const cached = new URL(req.url, 'http://localhost').searchParams.has('fresh') ? null : currentIndex(page);
       if (cached) {
         const { data } = cached;
         generation = data.generation;
+        pendingSync = page.sync;
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => { pendingSync = null; }, 15000).unref();
         if ((data.turn?.at ?? null) !== (readTurn(CFG)?.at ?? null)) data.turn = graphTurn(CFG, data);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-siloroot-graph': 'cached' });
-        res.end(renderPage({ ...data, checking: true })); return;
+        sendCachedPage(res, data, page.docs);
+        if (watching) pendingSync.check = startCheck(pendingSync);
+        return;
       }
       buildWeb();
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });

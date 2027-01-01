@@ -52,7 +52,13 @@ export function graphGPU(canvas, dark) {
     uniform highp sampler2D pos;
     uniform vec2 scale, offset;
     uniform float zoom, pixel;
-    vec4 node(uint i) { return texelFetch(pos, ivec2(int(i & 511u), int(i >> 9u)), 0); }
+    uniform int movingNode;
+    uniform vec2 movingPosition;
+    vec4 node(uint i) {
+      vec4 p=texelFetch(pos, ivec2(int(i & 511u), int(i >> 9u)), 0);
+      if(int(i)==movingNode) p.xy=movingPosition;
+      return p;
+    }
     vec4 project(vec2 p) { return vec4((p*scale+offset)*vec2(1.,-1.),0.,1.); }
   `;
   const edgeV = shared + `
@@ -228,6 +234,8 @@ export function graphGPU(canvas, dark) {
     function setup({ p, loc }, k = zoom * unit, x = tx, y = ty, steps = segments) {
       gl.useProgram(p);
       gl.uniform1i(loc.pos, 0);
+      gl.uniform1i(loc.movingNode, p === lines.p ? -1 : pending);
+      if (pending >= 0 && p !== lines.p) gl.uniform2f(loc.movingPosition, pos[4*pending], pos[4*pending+1]);
       gl.uniform2f(loc.scale, 2 * k / width, 2 * k / height);
       gl.uniform2f(loc.offset, 2 * x / width, 2 * y / height);
       if (loc.segments) gl.uniform1f(loc.segments, steps);
@@ -237,47 +245,65 @@ export function graphGPU(canvas, dark) {
       gl.drawArraysInstanced(gl.LINE_STRIP, 0, steps + 1, n);
       gl.bindVertexArray(null);
     }
-    // 전체 선을 누적한 화면에서 새로 보이는 부분이 빠지는 경우에만 이동 중 다시 그린다.
+    // 조작 중에는 전체 선의 누적값을 재투영하고, 멈추면 최종 배율에서 다시 누적한다.
     const k = zoom * unit;
-    let ratio = 1, dx = 0, dy = 0;
+    let restore = -1;
+    if (pending >= 0 && (!moving || focus !== pending)) {
+      // 끌 때 뺀 선만 새 위치에서 더한다. 아직 빼지 않은 빠른 클릭·이동은 전체 갱신한다.
+      if (cache?.edited && high && cache.moves < 32) restore = pending;
+      else cache = null;
+      update(pending);
+      pending = -1;
+    }
+    let overview = false;
     if (cache) {
-      ratio = cache.k / k;
-      dx = (cache.tx - tx * ratio) / width;
-      dy = (ty * ratio - cache.ty) / height;
+      const ratio = cache.k / k;
+      const dx = (cache.tx - tx * ratio) / width;
+      const dy = (ty * ratio - cache.ty) / height;
       const contained = Math.abs(dx) + ratio / 2 <= .5 && Math.abs(dy) + ratio / 2 <= .5;
       const all = maxX * cache.k + Math.abs(cache.tx) < width / 2 &&
         maxY * cache.k + Math.abs(cache.ty) < height / 2;
       const changed = ratio !== 1 || dx || dy;
-      if ((!moving && pending >= 0) || (changed && (!moving || (!contained && !all) || ratio < .5)) || (!moving && cache.edited)) cache = null;
+      overview = moving && changed && !contained && !all;
+      if (overview || (!moving && changed)) cache = null;
     }
-    if (!cache || pending >= 0) {
+    if (!cache || restore >= 0 || (pending >= 0 && !cache.edited)) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      if (cache) {
-        // 이동 전 좌표의 텍셀이 남아 있을 때 그 점에 닿은 선만 빼고 새 자리에서 다시 더한다.
+      if (!cache) {
+        // 확대된 화면 밖으로 이동할 때는 매 프레임 대신 전체 범위를 한 번만 준비한다.
+        const fit = Math.min(width / (2.02 * maxX), height / (2.02 * maxY), unit);
+        cache = overview ? { k: fit, tx: 0, ty: 0, steps: 6 } : { k, tx, ty, steps: segments };
+        cache.moves = 0;
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        setup(lines, cache.k, cache.tx, cache.ty, cache.steps);
+        gl.uniform1f(lines.loc.amount, high ? 1 : 1 / 255);
+        drawLinks(whole, edges.length / 2, cache.steps);
+      } else if (restore >= 0) {
+        select(restore);
+        setup(lines, cache.k, cache.tx, cache.ty, cache.steps);
+        gl.uniform1f(lines.loc.amount, 1);
+        drawLinks(local, related, cache.steps);
+        cache.edited = false;
+        // 같은 픽셀의 반정밀도 덧셈·뺄셈 오차가 계속 누적되지 않게 한다.
+        cache.moves++;
+      }
+      if (pending >= 0) {
+        // 원래 자리에 닿는 선만 한 번 뺀다. 이동 중인 선은 아래 강조 패스에서 모두 그린다.
         select(pending);
         setup(lines, cache.k, cache.tx, cache.ty, cache.steps);
         gl.uniform1f(lines.loc.amount, high ? 1 : 1 / 255);
         gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT);
         drawLinks(local, related, cache.steps);
         gl.blendEquation(gl.FUNC_ADD);
-        update(pending);
-        drawLinks(local, related, cache.steps);
         cache.edited = true;
-      } else {
-        if (pending >= 0) update(pending);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        setup(lines);
-        gl.uniform1f(lines.loc.amount, high ? 1 : 1 / 255);
-        drawLinks(whole, edges.length / 2);
-        cache = { k, tx, ty, steps: segments };
-        ratio = 1; dx = dy = 0;
       }
-      pending = -1;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+    const ratio = cache.k / k;
+    const dx = (cache.tx - tx * ratio) / width, dy = (ty * ratio - cache.ty) / height;
     select(focus);
     gl.disable(gl.BLEND);
     gl.useProgram(film.p);
