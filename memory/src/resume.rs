@@ -265,6 +265,48 @@ fn topic(
     }
     (wanted, excluded, has_topic)
 }
+// A review request can reach a work item through a structured PR target.
+// Never choose a PR by recency, CI status, or words in an untrusted note.
+pub fn reviewing(prompt: &str) -> bool {
+    let q = prompt.to_lowercase();
+    let words = q
+        .split(|c: char| !c.is_alphanumeric())
+        .collect::<std::collections::BTreeSet<_>>();
+    let context = words.contains("ci")
+        || words.contains("pr")
+        || q.contains("pull request")
+        || q.contains("브랜치");
+    let merge = words.contains("merge")
+        || words
+            .iter()
+            .any(|word| word.starts_with("병합") || word.starts_with("머지"));
+    (merge
+        && ![
+            "파일",
+            "데이터",
+            "문서",
+            "csv",
+            "셀",
+            "배열",
+            "files",
+            "sort",
+        ]
+        .iter()
+        .any(|x| q.contains(x)))
+        || (context
+            && (merge
+                || ["합쳐", "합칠", "합치", "합해", "승인해", "리뷰", "검토해"]
+                    .iter()
+                    .any(|x| q.contains(x))))
+}
+fn pr_numbers(q: &str) -> std::collections::BTreeSet<&str> {
+    static IDS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)(?:^|[^a-z0-9])(?:pr[ #./-]*|pull request[ #]*|#)([0-9]+)").unwrap()
+    });
+    IDS.captures_iter(q)
+        .map(|s| s.get(1).unwrap().as_str())
+        .collect()
+}
 fn latest(
     c: &rusqlite::Connection,
     target: &str,
@@ -281,6 +323,12 @@ fn latest(
     let scope = setting(c, "scope")?;
     let q = prompt.to_lowercase();
     let (terms, excluded, specific) = topic(&q);
+    let review = reviewing(prompt);
+    let numbers = pr_numbers(&q);
+    let select_pr = review || (!numbers.is_empty() && (terms.contains("pr") || q.contains("pr#")));
+    if select_pr && numbers.len() > 1 {
+        return Ok((None, "ambiguous"));
+    }
     let files = crate::relevance::file_hints(prompt);
     if files.len() > 1 {
         return Ok((None, "ambiguous"));
@@ -291,6 +339,19 @@ fn latest(
     let mut high = 0;
     while let Some(row) = rows.next()? {
         let e: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        if select_pr {
+            let name = e.target.to_lowercase();
+            let Some(id) = name
+                .strip_prefix("pr-")
+                .or_else(|| name.strip_prefix("pr/"))
+                .filter(|s| !s.is_empty() && s.bytes().all(|d| d.is_ascii_digit()))
+            else {
+                continue;
+            };
+            if !numbers.is_empty() && !numbers.contains(id) {
+                continue;
+            }
+        }
         if let Some(name) = files.first() {
             if !crate::relevance::file_matches(&e.path, name) {
                 continue;
@@ -314,7 +375,7 @@ fn latest(
         if !tokens.is_disjoint(&excluded) {
             continue;
         }
-        let score = if files.is_empty() {
+        let score = if files.is_empty() && !select_pr {
             terms.intersection(&tokens).count()
         } else {
             1
@@ -336,14 +397,14 @@ fn latest(
                 scope: scope.clone(),
             });
         }
-        if !specific {
+        if !specific && !select_pr {
             break;
         }
     }
     if tied {
         return Ok((None, "ambiguous"));
     }
-    if specific && best.is_none() {
+    if (specific || select_pr) && best.is_none() {
         return Ok((None, "unmatched"));
     }
     Ok((best, ""))
@@ -387,6 +448,7 @@ pub fn read(a: &Args) -> Result<Value> {
     args.opts.insert("target".into(), e.target.clone());
     args.opts.insert("path".into(), e.path.clone());
     let mut view = query::view(&tx, &args)?;
+    view["review"] = json!(reviewing(a.get("query")));
     let mut refs = vec![];
     let mut stale = false;
     for link in e.links.iter().filter(|l| l.relation == "supports").take(4) {

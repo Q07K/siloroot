@@ -42,13 +42,26 @@ pub fn suggestions(c: &Connection, a: &Args, facts: &[Fact]) -> Result<Vec<Value
         if changed.is_empty() {
             continue;
         }
-        let token = hash(serde_json::to_vec(&(&e.id, &sources))?);
+        let token = hash(serde_json::to_vec(&(
+            &a.cmd,
+            a.get("session"),
+            &e.id,
+            &sources,
+        ))?);
         if a.cmd.ends_with("/UserPromptSubmit")
-            && c.execute("INSERT OR IGNORE INTO receipts VALUES(?)", [&token])? == 0
+            && c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM receipts WHERE id=?)",
+                [&token],
+                |r| r.get::<_, bool>(0),
+            )?
         {
             continue;
         }
-        suggestions.push(json!({"subject":e.id,"alternative":e.value,"changed":changed,"remaining":remaining,"sources":sources,"state":"review-only","next":e.next}));
+        let mut item = json!({"subject":e.id,"alternative":e.value,"changed":changed,"remaining":remaining,"sources":sources,"state":"review-only","next":e.next});
+        if a.cmd.ends_with("/UserPromptSubmit") {
+            item["receipt"] = json!(token);
+        }
+        suggestions.push(item);
     }
     Ok(suggestions)
 }

@@ -11,7 +11,7 @@ pub fn rules(v: &Value) -> Vec<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|d| (&d["decision"]["event"], d["implementation"].as_str()));
+        .map(|d| (&d["decision"]["event"], Some(d)));
     let related = v["related_decisions"]
         .as_array()
         .into_iter()
@@ -33,8 +33,17 @@ pub fn rules(v: &Value) -> Vec<String> {
             e["target"],
             e["path"]
         );
-        if let Some(s) = state {
-            line.push_str(&format!(" · 구현 {s}"));
+        if let Some(d) = state {
+            line.push_str(&format!(" · 구현 {}", d["implementation"]));
+            if let Some(x) = d["check"]
+                .get("actual")
+                .filter(|x| x.is_boolean() || x.is_number())
+            {
+                line.push_str(&format!(" · 현재 값 {x}"));
+            }
+            if v.get("checkpoint").is_some() {
+                line.push_str(&format!(" · 이유 {}", e["evidence"]));
+            }
         }
         if e["conditions"].as_array().is_some_and(|a| !a.is_empty()) {
             line.push_str(&format!(" · 조건 {}", e["conditions"]));

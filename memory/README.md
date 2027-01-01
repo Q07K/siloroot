@@ -27,7 +27,7 @@ Run `cargo test --locked --test gates product:: -- --test-threads=1` for synthet
 
 1. Planning. Match live signed text, identifiers and file hints. `recall --query` separates `related_decisions` from decisions in scope. Always verify applicability with `brief --path`. Related results cannot change file blockers or the decision ID. Both hosts preserve signed exception groups within a 1,800-character budget and signal omitted groups. Matching is lexical. A missing result does not establish that no rules apply.
 2. Question continuity. A progress-only checkpoint keeps all unresolved questions. Replaying old snapshots cannot reopen resolved items. A question change stays separate from team policy.
-3. Review after unrelated work. Pending. Real model use and human outcomes require separate evidence.
+3. Review after unrelated work. Use a stable target such as `pr-86` or `pr/86` for review checkpoints. A merge question requires a matching PR number or a unique PR target. Multiple or missing matches ask for clarification. CI, question resolutions and signed holds are separate. No GitHub state is inferred. Reconsideration receipts are scoped by host and session and only suppress suggestions actually included in the rendered output. They do not prove model use or human understanding.
 
 ## Resume a project
 

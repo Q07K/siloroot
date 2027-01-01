@@ -1,6 +1,120 @@
 use super::*;
 
 #[test]
+fn review_after_other_work() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    let prompt_text = "CI 다 초록인데 이제 합쳐도 돼?";
+    assert!(prompt(p, "codex", prompt_text).contains("선택 보류"));
+    let mut cp = json!({"target":"pr-86","summary":"PR #86 review","evidence":"경로 오류 수정 확인","next":"standard.json 지정 후 cold.json 확인","notes":[{"claim":"file.scope","kind":"question","value":"지정한 파일인가?","reason":"파일 오선택"}]});
+    call(p, &["checkpoint"], cp.clone(), true);
+    call(
+        p,
+        &["record"],
+        json!({"kind":"proposal","id":"merge","target":"pr-86","claim":"merge","value":"PR #86 병합","evidence":"review"}),
+        true,
+    );
+    call(
+        p,
+        &["approve", "--key", &key],
+        json!({"kind":"defer","id":"hold","subject":"merge","evidence":"재개 파일 불일치"}),
+        true,
+    );
+    cp["notes"] = json!([]);
+    cp["summary"] = json!("CI passed");
+    cp["evidence"] = json!("CI");
+    cp["next"] = json!("review");
+    call(p, &["checkpoint"], cp.clone(), true);
+    cp["target"] = json!("viewer");
+    cp["summary"] = json!("버튼 색상");
+    call(p, &["checkpoint"], cp.clone(), true);
+    for host in ["claude", "codex"] {
+        for q in [prompt_text, "PR #86 병합해도 될까?", "Can we merge now?"] {
+            let s = prompt(p, host, q);
+            for marker in [
+                "pr-86",
+                "재개 파일 불일치",
+                "지정한 파일인가?",
+                "standard.json",
+                "경로 오류 수정 확인",
+                "병합 승인",
+            ] {
+                assert!(s.contains(marker), "{q}: {s}");
+            }
+            assert!(!s.contains("버튼 색상"));
+        }
+        assert!(prompt(p, host, "PR #8 머지해도 돼?").contains("선택 보류"));
+        assert!(!prompt(p, host, "두 CSV 파일 합쳐도 돼?").contains("pr-86"));
+        assert!(!prompt(p, host, "나머지 코드 작성해 줘").contains("pr-86"));
+    }
+    let v = get(p, &["resume", "--target", "pr-86"]);
+    let id = &v["questions"][0]["question"]["id"];
+    call(
+        p,
+        &["question", "--target", "pr-86", "--action", "resolve"],
+        json!({"id":id,"previous":id,"value":"파일 선택 수정","evidence":"회귀 검사 통과"}),
+        true,
+    );
+    cp["target"] = json!("pr-168");
+    call(p, &["checkpoint"], cp, true);
+    for host in ["codex", "claude"] {
+        let ambiguous = prompt(p, host, prompt_text);
+        assert!(ambiguous.contains("선택 보류") && !ambiguous.contains("파일 불일치"));
+        let exact = prompt(p, host, "PR #86 CI 다 초록인데 이제 합쳐도 돼?");
+        assert!(
+            exact.contains("회귀 검사 통과")
+                && exact.contains("보류")
+                && !exact.contains("standard.json"),
+            "{exact}"
+        );
+        assert!(prompt(p, host, "PR #86, PR #168 병합 가능?").contains("선택 보류"));
+    }
+}
+
+#[test]
+fn receipt_is_for_a_rendered_suggestion_only() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    get(p, &["init"]);
+    for i in 1..=3 {
+        call(
+            p,
+            &["record"],
+            json!({"id":format!("option{i}"),"kind":"experience","target":"검색","claim":format!("index{i}"),"value":format!("대안 {i}"),"evidence":"측정","conditions":["memory","recovery"]}),
+            true,
+        );
+    }
+    call(
+        p,
+        &["record"],
+        json!({"id":"condition","kind":"condition","target":"검색","claim":"memory","value":"changed","evidence":"압축"}),
+        true,
+    );
+    for host in ["codex", "claude"] {
+        let q = "검색 방식 검토해 줘";
+        let first = prompt(p, host, q);
+        let second = prompt(p, host, q);
+        for i in 1..=3 {
+            let id = format!("option{i}");
+            assert!(
+                first.contains(&id) ^ second.contains(&id),
+                "{first} / {second}"
+            );
+        }
+        assert!(!prompt(p, host, q).contains("재검토 후보"));
+    }
+    assert_eq!(
+        get(p, &["brief", "--target", "검색"])["reconsider"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[test]
 fn questions_survive_and_close_only_with_evidence() {
     let d = tempdir().unwrap();
     let p = d.path();
