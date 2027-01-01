@@ -290,3 +290,232 @@ fn gate4() {
     get(p, &["migrate", "--action", "rollback"]);
     assert_eq!(get(p, &["history"])["events"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn gate5() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let a = root.as_path();
+    let key = owner(a);
+    let b = d.path().join("member");
+    std::fs::create_dir(&b).unwrap();
+    let owner = get(a, &["init"]);
+    get(
+        &b,
+        &[
+            "init",
+            "--team",
+            "shop",
+            "--owner",
+            owner["owner"].as_str().unwrap(),
+        ],
+    );
+    let mut policy = event("v1", "proposal", "3");
+    policy["category"] = json!("policy");
+    policy["path"] = json!("src/pay.json");
+    policy["source"] = json!("json:/max");
+    call(a, &["record"], policy, true);
+    call(
+        a,
+        &["approve", "--key", &key],
+        json!({"id":"a","kind":"adopt","subject":"v1","evidence":"signed"}),
+        true,
+    );
+    let mut design = event("v2", "proposal", "DangerDialog");
+    design["category"] = json!("design");
+    design["claim"] = json!("confirm");
+    design["path"] = json!("ui/");
+    design["links"] = json!([{"relation":"governs","to":"a"}]);
+    call(a, &["record"], design, true);
+    call(
+        a,
+        &["approve", "--key", &key],
+        json!({"id":"b","kind":"adopt","subject":"v2","evidence":"approved"}),
+        true,
+    );
+    let packet = get(a, &["team", "--action", "publish", "--key", &key]);
+    let receive = ["team", "--action", "receive"];
+    let mut fake = packet.clone();
+    fake["payload"]["data"]["proofs"] = json!([]);
+    call(&b, &receive, fake, false);
+    assert_eq!(call(&b, &receive, packet.clone(), true)["received"], 2);
+    call(&b, &receive, packet, false);
+    let dir = b.join("src");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("pay.json"), r#"{"max":2,"color":"blue"}"#).unwrap();
+    let mut handoff = event("work", "handoff", "pending");
+    handoff["path"] = json!("src/pay.json");
+    handoff["next"] = json!("check retries");
+    handoff["owner"] = json!("backend");
+    call(&b, &["record"], handoff, true);
+    let r = get(&b, &["check", "--path", "src/pay.json"]);
+    assert_eq!(r["work"][0]["event"]["owner"], "backend");
+    assert_eq!(
+        get(&dir, &["brief", "--path", "pay.json"])["decision_id"],
+        r["decision_id"]
+    );
+    let results = r["decisions"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert!(results.iter().any(|d| d["implementation"] == "mismatch"));
+    assert!(results.iter().any(|d| d["implementation"] == "unverified"));
+    let mut fork = event("v3", "proposal", "5");
+    fork["path"] = json!("src/");
+    call(a, &["record"], fork, true);
+    call(
+        a,
+        &["approve", "--key", &key],
+        json!({"id":"fork","kind":"adopt","subject":"v3","evidence":"conflicting"}),
+        true,
+    );
+    let next = get(a, &["team", "--action", "publish", "--key", &key]);
+    call(&b, &receive, next, true);
+    for _ in 0..2 {
+        assert_eq!(
+            get(&dir, &["brief", "--path", "pay.json"])["blockers"],
+            json!(["claim-conflict"])
+        );
+    }
+}
+
+#[test]
+fn gate6() {
+    use std::io::{BufRead, BufReader, Read};
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    let mut x = event("search", "experience", "method B");
+    x["conditions"] = json!(["memory", "recovery"]);
+    x["next"] = json!("measure recovery");
+    call(p, &["record"], x, true);
+    let cmd = ["brief", "--target", "payment"];
+    assert_eq!(get(p, &cmd)["reconsider"], json!([]));
+    let mut change = event("new", "condition", "resolved");
+    change["claim"] = json!("memory");
+    call(p, &["record"], change, true);
+    let result = get(p, &cmd);
+    assert_eq!(result["reconsider"][0]["remaining"], json!(["recovery"]));
+    assert_eq!(result["decisions"], json!([]));
+    let msg = json!({"cwd":p,"hook_event_name":"UserPromptSubmit","prompt":"payment"});
+    let hook = ["hook", "--host", "codex"];
+    assert!(
+        call(p, &hook, msg.clone(), true)
+            .to_string()
+            .contains("recovery")
+    );
+    assert!(!call(p, &hook, msg, true).to_string().contains("recovery"));
+    struct Server(std::process::Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut server = Server(
+        Command::new(BIN)
+            .arg("serve")
+            .current_dir(p)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let line = BufReader::new(server.0.stdout.take().unwrap())
+        .lines()
+        .next()
+        .unwrap()
+        .unwrap();
+    let url = serde_json::from_str::<Value>(&line).unwrap()["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let host = url.trim_start_matches("http://");
+    let request = |method: &str, path: &str, origin: &str, body: &str| {
+        let mut socket = std::net::TcpStream::connect(host).unwrap();
+        write!(socket,"{method} {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let mut r = String::new();
+        socket.read_to_string(&mut r).unwrap();
+        r
+    };
+    let v = request("GET", "/api/brief?target=payment", &url, "");
+    assert!(v.contains(result["decision_id"].as_str().unwrap()));
+    assert!(request("GET", "/api/brief?private=true", &url, "").contains("400 Bad"));
+    assert!(request("POST", "/api/decision", "http://foreign", "{}").contains("403 Forbidden"));
+    assert!(request("POST", "/api/decision", &url, "{}").contains("403 Forbidden"));
+    call(p, &["record"], event("prop", "proposal", "3"), true);
+    let packet = call(
+        p,
+        &["sign", "--key", &key],
+        json!({"id":"approved","kind":"adopt","subject":"prop","evidence":"checked"}),
+        true,
+    );
+    assert!(request("POST", "/api/decision", &url, &packet.to_string()).contains("200 OK"));
+    assert_eq!(
+        get(p, &cmd)["decisions"][0]["decision"]["event"]["id"],
+        "approved"
+    );
+}
+
+#[test]
+fn gate7() {
+    use sha2::{Digest, Sha256};
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    get(p, &["init"]);
+    call(p, &["record"], event("v1", "proposal", "3"), true);
+    for host in ["codex", "claude"] {
+        for generation in 1..=2 {
+            let out = d.path().join(format!("{host}-{generation}"));
+            let info = get(
+                p,
+                &["package", "--out", out.to_str().unwrap(), "--host", host],
+            );
+            assert_eq!(info["host"], host);
+            let base = out.join("plugins/siloroot-memory");
+            let bin = base.join("bin").join(info["binary"].as_str().unwrap());
+            assert_eq!(
+                format!("{:x}", Sha256::digest(std::fs::read(&bin).unwrap())),
+                info["sha256"]
+            );
+            let hooks = std::fs::read_to_string(base.join("hooks/hooks.json")).unwrap();
+            assert!(!hooks.contains("node "));
+            assert!(hooks.contains("PostToolUse"));
+            let b = Command::new(&bin)
+                .current_dir(p)
+                .args(["brief", "--target", "payment"])
+                .output()
+                .unwrap();
+            assert!(b.status.success());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&b.stdout).unwrap()["candidates"][0]["event"]["id"],
+                "v1"
+            );
+            let mut child = Command::new(&bin)
+                .current_dir(p)
+                .args(["hook", "--host", host])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(
+                    json!({"cwd":p,"hook_event_name":"SessionStart"})
+                        .to_string()
+                        .as_bytes(),
+                )
+                .unwrap();
+            let response = child.wait_with_output().unwrap();
+            assert!(response.status.success());
+            assert!(
+                String::from_utf8(response.stdout)
+                    .unwrap()
+                    .contains("SiloRoot Rust")
+            );
+            std::fs::rename(&out, d.path().join(format!("retired-{host}-{generation}"))).unwrap();
+            assert_eq!(get(p, &["history"])["events"][0]["event"]["id"], "v1");
+        }
+    }
+}

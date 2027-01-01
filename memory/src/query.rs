@@ -38,6 +38,47 @@ fn score(e: &Event, terms: &[String]) -> usize {
         })
         .sum()
 }
+fn implementation(a: &Args, e: &Event) -> Result<Option<Value>> {
+    let Some(pointer) = e.source.strip_prefix("json:") else {
+        return Ok(None);
+    };
+    let p = a.get("path");
+    if p.is_empty()
+        || !p.ends_with(".json")
+        || p != e.path
+        || !pointer.starts_with('/')
+        || p.split('/').any(|s| s.starts_with('.'))
+    {
+        return Ok(None);
+    }
+    let file = a.root.join(p);
+    if !file.exists() {
+        return Ok(Some(json!({"state":"unverified","reason":"missing"})));
+    }
+    regular(&file)?;
+    ensure!(
+        file.canonicalize()? == file && file.metadata()?.len() <= 2097152,
+        "unsafe check"
+    );
+    let raw = std::fs::read(&file)?;
+    let parsed = serde_json::from_slice::<Value>(&raw).ok();
+    let value = parsed.as_ref().and_then(|d| d.pointer(pointer));
+    let state = match value {
+        None => "unverified",
+        Some(v)
+            if v.as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| v.to_string())
+                == e.value =>
+        {
+            "match"
+        }
+        _ => "mismatch",
+    };
+    Ok(Some(
+        json!({"state":state,"revision":hash(raw),"claim":e.claim,"subject":e.id}),
+    ))
+}
 pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     ensure!(
         !a.has("private") || !a.has("audience"),
@@ -68,13 +109,54 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .iter()
         .filter_map(|f| (!f.event.replaces.is_empty()).then_some(&f.event.replaces))
         .collect::<BTreeSet<_>>();
+    // Traverse only explicit active authority edges. Suggestions cannot change applicability.
+    let mut required: BTreeSet<&str> = facts
+        .iter()
+        .filter(|f| f.event.kind == "adopt" && !retired.contains(&f.event.id) && matches(&f.event))
+        .map(|f| f.event.id.as_str())
+        .collect();
+    let mut blockers = BTreeSet::new();
+    loop {
+        let n = required.len();
+        for f in &facts {
+            let e = &f.event;
+            if e.kind != "adopt" || retired.contains(&e.id) {
+                continue;
+            }
+            for edge in &e.links {
+                if matches!(edge.relation.as_str(), "governs" | "exception")
+                    && (required.contains(edge.to.as_str()) || related.contains(edge.to.as_str()))
+                {
+                    required.insert(&e.id);
+                }
+                if required.contains(e.id.as_str())
+                    && matches!(edge.relation.as_str(), "depends" | "implements")
+                {
+                    if facts.iter().any(|x| {
+                        x.event.kind == "adopt"
+                            && x.event.id == edge.to
+                            && !retired.contains(&x.event.id)
+                    }) {
+                        required.insert(&edge.to);
+                    } else {
+                        blockers.insert("missing-dependency");
+                    }
+                }
+            }
+        }
+        if required.len() == n {
+            break;
+        }
+    }
     let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
     let mut pending = vec![];
     let mut candidates = vec![];
     let mut work = vec![];
     for f in &facts {
         let e = &f.event;
-        let direct = matches(e) || e.path.is_empty() && related.contains(e.target.as_str());
+        let direct = required.contains(e.id.as_str())
+            || matches(e)
+            || e.path.is_empty() && related.contains(e.target.as_str());
         let weight = score(e, &terms);
         if matches!(
             e.kind.as_str(),
@@ -87,15 +169,18 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             continue;
         }
         match e.kind.as_str() {
-            "adopt" => groups.entry((&e.target, &e.claim)).or_default().push(f),
+            "adopt" => groups
+                .entry((if path.is_empty() { &e.target } else { &e.claim }, &e.claim))
+                .or_default()
+                .push(f),
             "defer" => pending.push(f),
             "handoff" | "report" => work.push(f),
             _ => {}
         }
     }
-    let mut blockers = BTreeSet::new();
+
     let mut decisions = vec![];
-    for ((entity, claim), rows) in groups {
+    for ((_entity, claim), rows) in groups {
         let values = rows
             .iter()
             .map(|f| (&f.event.value, &f.event.unit, &f.event.conditions))
@@ -114,12 +199,17 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                     && x.unit == e.unit
                     && (!a.has("revision") || x.revision == a.get("revision"))
             });
-            let state = match obs {
+            let manual = match obs {
                 Some(o) if o.event.value != e.value => "mismatch",
                 Some(_) => "reported-match",
                 None => "unverified",
             };
-            decisions.push(json!({"target":entity,"claim":claim,"decision":f,"observation":obs,"implementation":state,"deployment":"unknown"}));
+            let check = implementation(a, e)?;
+            let state = check
+                .as_ref()
+                .and_then(|r| r["state"].as_str())
+                .unwrap_or(manual);
+            decisions.push(json!({"target":e.target,"claim":claim,"decision":f,"observation":obs,"implementation":state,"check":check,"deployment":"unknown"}));
         }
     }
     candidates
@@ -132,6 +222,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .map(|(_, f)| f)
         .collect::<Vec<_>>();
     let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
+    out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
     out["decision_id"] = json!(hash(serde_json::to_vec(&json!([
         out["decisions"],
         out["blockers"],

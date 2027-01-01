@@ -1,0 +1,54 @@
+use crate::{Args, model::*};
+use anyhow::Result;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+pub fn suggestions(c: &Connection, a: &Args, facts: &[Fact]) -> Result<Vec<Value>> {
+    let mut suggestions = Vec::new();
+    for f in facts {
+        let e = &f.event;
+        if !matches!(e.kind.as_str(), "defer" | "experience")
+            || e.conditions.is_empty()
+            || facts.iter().any(|g| g.event.replaces == e.id)
+        {
+            continue;
+        }
+        if e.target != a.get("target")
+            && !crate::query::applies(e, a.get("path"))
+            && !a.get("query").contains(&e.target)
+        {
+            continue;
+        }
+        let mut changed = vec![];
+        let mut remaining = vec![];
+        let mut sources = vec![];
+        for key in &e.conditions {
+            let latest = facts.iter().rev().find(|x| {
+                x.event.kind == "condition"
+                    && x.event.target == e.target
+                    && x.event.claim == *key
+                    && x.recorded > f.recorded
+            });
+            match latest {
+                Some(x) if x.event.value == "changed" || x.event.value == "resolved" => {
+                    changed.push(key);
+                    sources.push(&x.event.id);
+                    if x.event.value != "resolved" {
+                        remaining.push(key)
+                    }
+                }
+                _ => remaining.push(key),
+            }
+        }
+        if changed.is_empty() {
+            continue;
+        }
+        let token = hash(serde_json::to_vec(&(&e.id, &sources))?);
+        if a.cmd.ends_with("/UserPromptSubmit")
+            && c.execute("INSERT OR IGNORE INTO receipts VALUES(?)", [&token])? == 0
+        {
+            continue;
+        }
+        suggestions.push(json!({"subject":e.id,"alternative":e.value,"changed":changed,"remaining":remaining,"sources":sources,"state":"review-only","next":e.next}));
+    }
+    Ok(suggestions)
+}

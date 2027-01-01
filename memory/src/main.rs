@@ -1,10 +1,12 @@
 mod db;
+mod experience;
 mod migrate;
 mod model;
 mod package;
 mod plugin;
 mod query;
 mod team;
+mod web;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -60,6 +62,16 @@ impl Args {
             locate(&env::current_dir()?)?
         };
         ensure!(a.root.is_dir(), "root required");
+        if !a.has("root") && a.has("path") {
+            let relative = a.get("path");
+            ensure!(model::safe(relative), "unsafe path");
+            let file = env::current_dir()?.canonicalize()?.join(relative);
+            let p = file
+                .strip_prefix(&a.root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            a.opts.insert("path".into(), p);
+        }
         Ok(a)
     }
 }
@@ -86,6 +98,8 @@ fn run(a: &Args) -> Result<Value> {
         "hook" => plugin::hook(a.get("host"), db::input()?),
         "package" => package::command(a),
         "migrate" => migrate::command(a),
+        "team" => team::sync(a),
+        "serve" => web::serve(a),
         _ => bail!("unknown command"),
     }
 }
@@ -93,7 +107,9 @@ fn main() {
     match Args::parse().and_then(|a| run(&a)) {
         Ok(mut v) => {
             if !v.is_null() {
-                v["schema"] = json!(1);
+                if v.get("hookSpecificOutput").is_none() {
+                    v["schema"] = json!(1);
+                }
                 println!("{v}");
             }
         }

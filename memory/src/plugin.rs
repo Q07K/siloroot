@@ -100,6 +100,12 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         }
         a.opts.insert("query".into(), q.into());
         let r = query::command(&a)?;
+        for x in r["reconsider"].as_array().into_iter().flatten().take(2) {
+            notes.push(format!(
+                "재검토 후보 {} · 변경 {} · 확인 필요 {}",
+                x["subject"], x["changed"], x["remaining"]
+            ));
+        }
         for f in r["candidates"].as_array().into_iter().flatten().take(3) {
             let e = &f["event"];
             notes.push(format!(

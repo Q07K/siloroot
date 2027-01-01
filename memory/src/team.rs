@@ -157,3 +157,84 @@ pub fn command(a: &Args) -> Result<Value> {
         decide(&mut c, packet)
     }
 }
+
+pub fn sync(a: &Args) -> Result<Value> {
+    use rusqlite::OptionalExtension;
+    ensure!(!a.has("private"), "private export forbidden");
+    let mut c = open(a, false)?;
+    ensure!(!setting(&c, "team")?.is_empty(), "team required");
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let head = tx
+        .query_row("SELECT v FROM settings WHERE k='head'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+        .unwrap_or_default();
+    let (packet, report) = match a.get("action") {
+        "publish" => {
+            let mut query =
+                tx.prepare("SELECT v FROM settings WHERE k LIKE 'proof/%' ORDER BY rowid")?;
+            let mut proofs = Vec::new();
+            for item in query.query_map([], |r| r.get::<_, String>(0))? {
+                proofs.push(serde_json::from_str::<Value>(&item?)?)
+            }
+            let packet = sign(a, &tx, json!({"parent":head,"proofs":proofs}))?;
+            (packet.clone(), packet)
+        }
+        "receive" => {
+            let packet = input()?;
+            let data = verify(&tx, &packet)?;
+            ensure!(data["parent"] == head, "fork or stale team bundle");
+            let items = data["proofs"]
+                .as_array()
+                .ok_or_else(|| anyhow::anyhow!("invalid bundle"))?;
+            let mut received = 0;
+            for proof in items {
+                let obj = verify(&tx, proof)?;
+                let p: Event = serde_json::from_value(obj["proposal"].clone())?;
+                let e: Event = serde_json::from_value(obj["decision"].clone())?;
+                ensure!(
+                    matches!(p.kind.as_str(), "proposal" | "candidate")
+                        && matches!(e.kind.as_str(), "adopt" | "withdraw" | "defer")
+                        && e.subject == p.id
+                        && e.claim == p.claim
+                        && e.value == p.value
+                        && e.target == p.target
+                        && e.path == p.path,
+                    "bad transfer"
+                );
+                // The signed decision carries its complete version. Never import local notes or a recipient's proposal from the wire.
+                let actor = format!("owner:{}", setting(&tx, "owner")?);
+                if insert(&tx, &e, &actor, "")? {
+                    received += 1;
+                }
+                tx.execute(
+                    "INSERT OR IGNORE INTO settings VALUES(?,?)",
+                    ["proof/".to_owned() + &e.id, proof.to_string()],
+                )?;
+            }
+            let id = hash(packet["payload"].to_string());
+            (
+                packet,
+                json!({"received":received,"head":id,"implementation":"unverified"}),
+            )
+        }
+        "status" => {
+            return Ok(
+                json!({"local_head":head,"team":setting(&tx,"team")?,"peer_current":"unknown"}),
+            );
+        }
+        _ => anyhow::bail!("publish, receive, status"),
+    };
+    let id = hash(packet["payload"].to_string());
+    tx.execute("INSERT OR REPLACE INTO settings VALUES('head',?)", [id])?;
+    tx.execute(
+        "INSERT INTO settings VALUES(?,?)",
+        [
+            "bundle/".to_owned() + &hash(packet["payload"].to_string()),
+            packet.to_string(),
+        ],
+    )?;
+    tx.commit()?;
+    Ok(report)
+}
