@@ -111,7 +111,11 @@ siloroot team --action publish --key /absolute/path/outside/project/owner.key > 
 # On a member initialized with the same team and pinned public key
 siloroot team --action receive < bundle.json
 siloroot team --action status
+siloroot team --action status --path src/cancel.rs
+siloroot team --action status --path src/cancel.rs --revision OTHER_WORKSPACE_POLICY_ID
 ```
+
+Compare the same project-relative file in two workspaces. `policy_id` covers the team, pinned signer, file, current signed rules, scoped holds and blockers. A matching ID says nothing about the local implementation. Check it separately. `last_transfer` distinguishes publishing from receiving, and `pending_transfer` counts proofs outside the latest local bundle. A supplied peer ID compares snapshots only. Current remote state remains unknown.
 
 The signing command is for trusted human operation only. The core pins one authority per scope. The signed proposal includes the exact version, conditions and links. To replace it, sign a new version with `replaces` set to the prior decision ID and optionally an `effective` date. Use `defer` or `withdraw` as appropriate. Deliver bundles in order. A stale or divergent parent is rejected. Each publish advances the local head. Keep each bundle for offline peers. Publishing does not establish receipt. Peer freshness is unknown until checked separately.
 

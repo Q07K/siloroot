@@ -220,13 +220,54 @@ pub fn sync(a: &Args) -> Result<Value> {
             )
         }
         "status" => {
-            return Ok(
-                json!({"local_head":head,"team":setting(&tx,"team")?,"peer_current":"unknown"}),
-            );
+            let last: Option<String> = tx
+                .query_row("SELECT v FROM settings WHERE k='last-transfer'", [], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            let pending: i64 = tx.query_row(
+                "SELECT count(*) FROM settings WHERE k LIKE 'proof/%' AND k NOT IN (
+                 SELECT 'proof/' || json_extract(j.value,'$.payload.data.decision.id')
+                 FROM settings b, json_each(b.v,'$.payload.data.proofs') j WHERE b.k=?)",
+                [format!("bundle/{head}")],
+                |r| r.get(0),
+            )?;
+            let mut status = json!({"local_head":head,"team":setting(&tx,"team")?,"peer_current":"unknown","last_transfer":last,"pending_transfer":pending});
+            if !a.get("path").is_empty() {
+                let mut args = Args {
+                    cmd: "brief".into(),
+                    root: a.root.clone(),
+                    ..Default::default()
+                };
+                args.opts.insert("path".into(), a.get("path").into());
+                let view = crate::query::view(&tx, &args)?;
+                let rev = a.get("revision");
+                ensure!(
+                    rev.is_empty()
+                        || (rev.len() == 64 && rev.bytes().all(|x| x.is_ascii_hexdigit())),
+                    "expected peer policy_id"
+                );
+                status["policy_id"] = view["policy_id"].clone();
+                status["blockers"] = view["blockers"].clone();
+                status["comparison"] = json!(if rev.is_empty() {
+                    "unknown"
+                } else if view["policy_id"] == rev {
+                    "same"
+                } else {
+                    "different"
+                });
+            } else {
+                ensure!(!a.has("revision"), "provide a file to compare");
+            }
+            return Ok(status);
         }
         _ => anyhow::bail!("publish, receive, status"),
     };
     let id = hash(packet["payload"].to_string());
+    tx.execute(
+        "INSERT OR REPLACE INTO settings VALUES('last-transfer',?)",
+        [a.get("action")],
+    )?;
     tx.execute("INSERT OR REPLACE INTO settings VALUES('head',?)", [id])?;
     tx.execute(
         "INSERT INTO settings VALUES(?,?)",

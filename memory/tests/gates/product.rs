@@ -1,6 +1,117 @@
 use super::*;
 
 #[test]
+fn compare_real_file_rules_across_two_workspaces() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let a = root.as_path();
+    let key = owner(a);
+    let b = d.path().join("review");
+    std::fs::create_dir(&b).unwrap();
+    let signer = get(a, &["init"]);
+    get(
+        &b,
+        &[
+            "init",
+            "--team",
+            "shop",
+            "--owner",
+            signer["owner"].as_str().unwrap(),
+        ],
+    );
+    let path = "src/cancel.rs";
+    for p in [a, b.as_path()] {
+        std::fs::create_dir(p.join("src")).unwrap();
+        std::fs::write(p.join(path), "//fixture").unwrap();
+    }
+    get(a, &["init", "--private"]);
+    call(
+        a,
+        &["personal", "--private", "--target", "orders"],
+        json!({"claim":"secret","value":"personal-only","evidence":"local","source":"user-stated"}),
+        true,
+    );
+    order_rules(a, &key, true);
+    for (id, value) in [
+        ("design", "DangerDialog"),
+        ("convention", "typed errors"),
+        ("task", "retest cancellation"),
+        ("roadmap", "review before release"),
+    ] {
+        approve(
+            a,
+            &key,
+            id,
+            json!({"target":"ui","path":"ui/","category":id,"owner":"team-A","claim":id,"value":value,"evidence":"review","links":[{"relation":"governs","to":"rule3"}]}),
+        );
+    }
+    let status = ["team", "--action", "status", "--path", path];
+    assert_eq!(get(a, &status)["pending_transfer"], 10);
+    let packet = get(a, &["team", "--action", "publish", "--key", &key]);
+    assert!(!packet.to_string().contains("personal-only"));
+    let receive = ["team", "--action", "receive"];
+    let mut invalid = packet.clone();
+    invalid["payload"]["data"]["proofs"][0]["payload"]["data"]["decision"]["value"] =
+        json!("changed");
+    call(&b, &receive, invalid, false);
+    assert_eq!(get(&b, &["brief", "--path", path])["decisions"], json!([]));
+    call(&b, &receive, packet, true);
+    let first = get(a, &status);
+    assert_eq!(first["last_transfer"], "publish");
+    assert_eq!(first["pending_transfer"], 0);
+    let id = first["policy_id"].as_str().unwrap();
+    let compare = [
+        "team",
+        "--action",
+        "status",
+        "--path",
+        path,
+        "--revision",
+        id,
+    ];
+    let peer = get(&b, &compare);
+    assert_eq!(peer["last_transfer"], "receive");
+    assert_eq!(peer["comparison"], "same");
+    assert_eq!(peer["peer_current"], "unknown");
+    for (p, host) in [(a, "codex"), (b.as_path(), "claude")] {
+        let msg = call(
+            p,
+            &["hook", "--host", host],
+            json!({"cwd":p,"hook_event_name":"PreToolUse","tool_input":{"file_path":path}}),
+            true,
+        );
+        let text = msg["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        for s in [
+            "rule3",
+            "rule4",
+            "DangerDialog",
+            "typed errors",
+            "team-A",
+            "retest cancellation",
+            "review before release",
+        ] {
+            assert!(text.contains(s), "{text}");
+        }
+        assert!(!text.contains("personal-only"));
+    }
+    call(
+        a,
+        &["approve", "--key", &key],
+        json!({"id":"remove","kind":"withdraw","subject":"prop-rule4","evidence":"expired","replaces":"rule4"}),
+        true,
+    );
+    assert_eq!(get(a, &compare)["comparison"], "different");
+    assert_eq!(get(a, &status)["pending_transfer"], 1);
+    assert_eq!(get(&b, &compare)["comparison"], "same");
+    let next = get(a, &["team", "--action", "publish", "--key", &key]);
+    call(&b, &receive, next, true);
+    assert_eq!(get(&b, &status)["policy_id"], get(a, &status)["policy_id"]);
+    assert_eq!(get(&b, &compare)["comparison"], "different");
+}
+
+#[test]
 fn personal_and_portable_snapshot() {
     let d = tempdir().unwrap();
     let root = project(&d);

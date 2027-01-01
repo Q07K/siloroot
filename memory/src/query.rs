@@ -435,6 +435,27 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         out["import_history"] = json!({"status":status,"batch":batch});
     }
     out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
+    // Scope and signed rules are comparable across replicas. Local receive
+    // times, observations, notes and file contents must not enter this ID.
+    if !path.is_empty() {
+        let mut rules = out["decisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["decision"]["event"].clone())
+            .chain(scoped_pending.iter().map(|f| json!(f.event)))
+            .collect::<Vec<_>>();
+        rules.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        out["policy_id"] = json!(hash(serde_json::to_vec(&(
+            "file-rules/v1",
+            scope(a),
+            setting(c, "team")?,
+            setting(c, "owner")?,
+            path,
+            rules,
+            &blockers
+        ))?));
+    }
     out["decision_id"] = json!(hash(serde_json::to_vec(&json!([
         out["decisions"],
         out["blockers"],

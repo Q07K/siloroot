@@ -142,11 +142,18 @@ pub fn related<'a>(
         let n = ids.len();
         for f in &live {
             let e = &f.event;
-            for edge in e.links.iter().filter(|l| l.relation == "exception") {
-                if ids.contains(edge.to.as_str()) {
+            for edge in &e.links {
+                if matches!(edge.relation.as_str(), "exception" | "governs")
+                    && ids.contains(edge.to.as_str())
+                {
                     ids.insert(&e.id);
                 }
-                if ids.contains(e.id.as_str()) && active.contains(edge.to.as_str()) {
+                if matches!(
+                    edge.relation.as_str(),
+                    "exception" | "depends" | "implements"
+                ) && ids.contains(e.id.as_str())
+                    && active.contains(edge.to.as_str())
+                {
                     ids.insert(&edge.to);
                 }
             }

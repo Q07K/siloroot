@@ -45,6 +45,9 @@ pub fn rules(v: &Value) -> Vec<String> {
                 line.push_str(&format!(" · 이유 {}", e["evidence"]));
             }
         }
+        if let Some(owner) = e["owner"].as_str().filter(|x| !x.is_empty()) {
+            line.push_str(&format!(" · 담당 {owner}"));
+        }
         if e["conditions"].as_array().is_some_and(|a| !a.is_empty()) {
             line.push_str(&format!(" · 조건 {}", e["conditions"]));
         }
