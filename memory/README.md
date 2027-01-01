@@ -4,7 +4,7 @@ Rust-native standalone preview. Build with `cargo build --locked` from this dire
 
 ## Acceptance gates
 
-Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to 10, including `gate4_ranking` after 4. Stop at the first failed assertion. Fix its cause before advancing. Keep effectiveness with real users separate from deterministic integration tests.
+Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to 11, including `gate4_ranking` after 4. Stop at the first failed assertion. Fix its cause before advancing. Keep effectiveness with real users separate from deterministic integration tests.
 
 | Gate | Required evidence |
 | --- | --- |
@@ -19,6 +19,7 @@ Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to
 | 8 | Reopen work, recheck live settings, distinguish drift, missing files, questions, authority and private data |
 | 9 | Retrieve both sides of a suspected exception, invalidate old references, restore the previous snapshot |
 | 10 | Replay two hosts and a new session, verify reasons, current values, separate topics and next steps |
+| 11 | Signed file scope remains stable after questions and handoffs, true conflicts still block both hosts |
 
 ## Resume a project
 
@@ -31,7 +32,7 @@ siloroot resume --target payments
 siloroot serve
 ```
 
-The latest handoff wins by default, followed by file reports or signed events if no handoff exists. Ask “저번에 하던 거 이어서 하자” or “continue” in a new conversation. Topic words can select a different handoff. Check the returned target before changing code. Use `resume --target` for an exact selection. Use `trace` to verify calls. A new checkpoint replaces the topic summary for retrieval but keeps its history. Include unresolved questions again. Optional `refs` contains up to four exact imported candidate IDs. Inactive references require a new lookup. Private scope requires explicit CLI access. Do not put secrets or transcripts in shared memory.
+The latest handoff wins by default, followed by file reports or signed events if no handoff exists. Ask “저번에 하던 거 이어서 하자” or “continue” in a new conversation. Use `resume --query "결제를 이어서 하자"` for topic matching. The CLI, prompt hooks and `/api/resume?query=...` use the same selector. Only a topic-free prompt defaults to the latest work. Unmatched or tied topics return `clarify` with no checkpoint or next action. This is token matching with limited particle and exclusion handling. A direct missing target returns `empty`. Check the returned target before changing code. Use `resume --target` for an exact selection. Use `trace` to verify calls. A new checkpoint replaces the topic summary for retrieval but keeps its history. Include unresolved questions again. Optional `refs` contains up to four exact imported candidate IDs. Inactive references require a new lookup. Private scope requires explicit CLI access. Do not put secrets or transcripts in shared memory.
 
 The file digest only flags change. A signed proposal bound to a JSON path and pointer can recheck a value. Numeric and boolean values can be shown. Other checks may require manual verification. No deployment status is inferred. The importer links likely exceptions to a nearby statement using headings and list syntax. Treat these links as unverified hints.
 
@@ -79,7 +80,11 @@ siloroot team --action status
 
 The signing command is for trusted human operation only. The core pins one authority per scope. The signed proposal includes the exact version, conditions and links. To replace it, sign a new version with `replaces` set to the prior decision ID and optionally an `effective` date. Use `defer` or `withdraw` as appropriate. Deliver bundles in order. A stale or divergent parent is rejected. Each publish advances the local head. Keep each bundle for offline peers. Publishing does not establish receipt. Peer freshness is unknown until checked separately.
 
+When a file is known, its path and active signed rules determine enforcement. An explicit signed link may pull in further rules. The handoff topic can supply related deferrals, but those outside the file scope do not affect its decision ID.
+
 ## Migration and recovery
+
+Import changes and rollbacks are timestamped in the same transaction as the active batch. Historical reads select the batch at the earlier of `--known-at` and `--as-of`, including linked evidence from that snapshot. An old database without activation history returns `import_history.status=unavailable` and `partial=true` for untracked times. Reapplying the same reviewed snapshot starts tracking without backdating. Current handoffs still mark replaced references inactive.
 
 1. Back up the source. Initialize a separate empty destination. From there run `siloroot migrate --action plan --source /old/project`. The source must contain `.siloroot/shared`. The optional `--scope reviewed` restricts shared input to hashes in the previous preview's reviewed snapshot.
 2. Review the per-file ledger. Run the same command with `--action apply --revision HASH` using the plan revision. The importer reads Markdown only at this boundary. Each extracted candidate retains text, evidence and a source version. Line-based extraction is lossy and requires human review for exceptions, identity and approval. No consent or historical approval is inferred.

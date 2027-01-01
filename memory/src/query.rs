@@ -95,7 +95,7 @@ fn neighbors(c: &Connection, refs: &[&Fact]) -> Result<(Vec<Value>, bool)> {
         "SELECT e.body,edge.id,edge.dest FROM edges edge
         JOIN events e ON e.id=CASE WHEN edge.id=?1 THEN edge.dest ELSE edge.id END
         JOIN events origin ON origin.id=?1 AND origin.batch=e.batch
-        JOIN batches b ON b.id=e.batch AND b.active=1
+        JOIN batches b ON b.id=e.batch
         WHERE (edge.id=?1 OR edge.dest=?1) AND edge.relation='exception'
         ORDER BY e.rowid LIMIT 9",
     )?;
@@ -164,8 +164,24 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             .filter(|s| !s.is_empty())
             .map(|s| s.to_lowercase()),
     );
+    let snapshot = if a.has("known-at") || a.has("as-of") {
+        Some(historical_batch(
+            c,
+            std::cmp::min(known.as_str(), asof.as_str()),
+        )?)
+    } else {
+        None
+    };
     let facts = if a.cmd == "resume" {
         filtered(c, &known, &asof, Some(&[]))?
+    } else if let Some((batch, _)) = &snapshot {
+        filtered_batch(
+            c,
+            &known,
+            &asof,
+            if overview { None } else { Some(&filter) },
+            Some(batch),
+        )?
     } else if overview {
         facts(c, &known, &asof)?
     } else {
@@ -179,20 +195,31 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                 && path.is_empty()
                 && terms.iter().any(|term| term == &e.target.to_lowercase()))
     };
-    let mut related = BTreeSet::new();
-    for f in &facts {
-        if matches(&f.event) {
-            related.insert(f.event.target.as_str());
-        }
-    }
     let retired = facts
         .iter()
         .filter_map(|f| (!f.event.replaces.is_empty()).then_some(&f.event.replaces))
         .collect::<BTreeSet<_>>();
-    // Traverse only explicit active authority edges. Suggestions cannot change applicability.
+    // Topic matching can retrieve context, but only live adoptions anchored
+    // to this path may introduce targets into the enforcement graph.
+    let in_scope = |e: &Event| {
+        if path.is_empty() {
+            matches(e)
+        } else {
+            applies(e, path)
+        }
+    };
+    let authorized_targets = facts
+        .iter()
+        .map(|f| &f.event)
+        .filter(|e| e.kind == "adopt" && !retired.contains(&e.id) && in_scope(e))
+        .map(|e| e.target.as_str())
+        .collect::<BTreeSet<_>>();
+    let scoped = |e: &Event| {
+        in_scope(e) || (e.path.is_empty() && authorized_targets.contains(e.target.as_str()))
+    };
     let mut required: BTreeSet<&str> = facts
         .iter()
-        .filter(|f| f.event.kind == "adopt" && !retired.contains(&f.event.id) && matches(&f.event))
+        .filter(|f| f.event.kind == "adopt" && !retired.contains(&f.event.id) && scoped(&f.event))
         .map(|f| f.event.id.as_str())
         .collect();
     let mut blockers = BTreeSet::new();
@@ -205,7 +232,8 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             }
             for edge in &e.links {
                 if matches!(edge.relation.as_str(), "governs" | "exception")
-                    && (required.contains(edge.to.as_str()) || related.contains(edge.to.as_str()))
+                    && (required.contains(edge.to.as_str())
+                        || authorized_targets.contains(edge.to.as_str()))
                 {
                     required.insert(&e.id);
                 }
@@ -235,6 +263,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .collect::<BTreeSet<_>>();
     let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
     let mut pending = vec![];
+    let mut scoped_pending = vec![];
     let mut candidates = vec![];
     let mut work = vec![];
     // Only boost statements already matching the query. A contextual word
@@ -251,9 +280,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     }
     for f in &facts {
         let e = &f.event;
-        let direct = required.contains(e.id.as_str())
-            || matches(e)
-            || e.path.is_empty() && related.contains(e.target.as_str());
+        let direct = required.contains(e.id.as_str()) || matches(e) || scoped(e);
         let mut weight = score(e, &terms) * 10;
         if weight > 0 {
             if f.actor == "import" {
@@ -302,11 +329,23 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             continue;
         }
         match e.kind.as_str() {
-            "adopt" => groups
-                .entry((if path.is_empty() { &e.target } else { &e.claim }, &e.claim))
+            "adopt" if required.contains(e.id.as_str()) => groups
+                .entry((
+                    if path.is_empty() {
+                        (e.target.as_str(), e.path.as_str())
+                    } else {
+                        ("", "")
+                    },
+                    &e.claim,
+                ))
                 .or_default()
                 .push(f),
-            "defer" => pending.push(f),
+            "defer" => {
+                pending.push(f);
+                if scoped(e) {
+                    scoped_pending.push(f);
+                }
+            }
             "handoff" | "report" => work.push(f),
             _ => {}
         }
@@ -366,12 +405,16 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
     let (linked, more) = neighbors(c, &refs)?;
     out["linked_candidates"] = json!(linked);
-    out["partial"] = json!(partial || more);
+    out["partial"] =
+        json!(partial || more || snapshot.as_ref().is_some_and(|(_, s)| *s == "unavailable"));
+    if let Some((batch, status)) = snapshot {
+        out["import_history"] = json!({"status":status,"batch":batch});
+    }
     out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
     out["decision_id"] = json!(hash(serde_json::to_vec(&json!([
         out["decisions"],
         out["blockers"],
-        out["deferred"]
+        scoped_pending
     ]))?));
     if let Some(role) = a.opts.get("audience") {
         ensure!(

@@ -145,6 +145,23 @@ fn gate9() {
     );
     let find = |s: &str| get(p, &["recall", "--query", s, "--limit", "1"]);
     let before = find("3000행");
+    let first = chrono::Utc::now().to_rfc3339();
+    let historical = |t: &str| {
+        get(
+            p,
+            &[
+                "recall",
+                "--query",
+                "3000행",
+                "--known-at",
+                t,
+                "--as-of",
+                t,
+                "--limit",
+                "1",
+            ],
+        )
+    };
     let handoff = json!({"target":"csv","summary":"CSV 한도 검토","next":"관리자 확인","evidence":"기준 대조","refs":[before["candidates"][0]["event"]["id"]]});
     call(p, &["checkpoint"], handoff.clone(), true);
     assert_eq!(
@@ -157,6 +174,12 @@ fn gate9() {
     apply("# CSV\n\n## 기준\n- 3000행\n### 예외 사항\n- 6000행");
     std::fs::remove_file(path).unwrap();
     let now = find("6000행");
+    let second = chrono::Utc::now().to_rfc3339();
+    get(p, &["rebuild"]);
+    let h = historical(&first);
+    assert_eq!(h["import_history"]["status"], "replayed");
+    assert_eq!(h["candidates"], before["candidates"]);
+    assert_eq!(h["linked_candidates"], before["linked_candidates"]);
     assert_eq!(get(p, &["resume"])["references"][0]["status"], "inactive");
     call(p, &["checkpoint"], handoff, false);
     assert_eq!(
@@ -173,6 +196,14 @@ fn gate9() {
         "6000행"
     );
     get(p, &["migrate", "--action", "rollback"]);
+    assert_eq!(
+        historical(&second)["linked_candidates"][0]["event"]["value"],
+        "6000행"
+    );
+    assert_eq!(
+        historical(&first)["linked_candidates"],
+        before["linked_candidates"]
+    );
     assert_eq!(
         find("3000행")["linked_candidates"],
         before["linked_candidates"]
@@ -243,6 +274,38 @@ fn gate10() {
     other["notes"] = json!([]);
     call(p, &["checkpoint"], other, true);
     assert!(hook("codex", "이어서").contains("검색 최적화"));
+    for q in [
+        "결제를 이어서 하자",
+        "결제는 어디까지 했어?",
+        "검색 말고 결제 이어서 하자",
+    ] {
+        let result = get(p, &["resume", "--query", q]);
+        assert_eq!(result["target"], "payment", "{q}");
+        for host in ["codex", "claude"] {
+            let s = hook(host, q);
+            assert!(
+                s.contains("mismatch") && s.contains("현재 값 2") && !s.contains("검색 최적화"),
+                "{q}: {s}"
+            );
+        }
+    }
+    for (q, reason) in [
+        ("환불 작업 이어서 하자", "unmatched"),
+        ("결제 검색 이어서 하자", "ambiguous"),
+        ("검색 말고 이어서 하자", "unmatched"),
+    ] {
+        let v = get(p, &["resume", "--query", q]);
+        assert_eq!(v["state"], "clarify");
+        assert_eq!(v["reason"], reason);
+        assert!(v.get("checkpoint").is_none() && v.get("target").is_none());
+        for host in ["codex", "claude"] {
+            let s = hook(host, q);
+            assert!(
+                s.contains("선택 보류") && !s.contains("이전 제안") && !s.contains("경계값"),
+                "{q}: {s}"
+            );
+        }
+    }
     std::fs::write(p.join(path), r#"{"count":3}"#).unwrap();
     let r = hook("codex", "결제 재시도 작업 이어서 해줘");
     assert!(
@@ -250,6 +313,104 @@ fn gate10() {
         "{r}"
     );
     assert!(!get(p, &["trace"]).to_string().contains("이어서 해줘"));
+}
+
+#[test]
+fn gate11() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    let pick = "pickup.json";
+    let stock = "stock.json";
+    let chilled = "cold.json";
+    let approve = |id: &str, target: &str, file: &str, n: i32, links: Value| {
+        let subject = format!("p-{id}");
+        call(
+            p,
+            &["record"],
+            json!({"id":subject,"kind":"proposal","target":target,"claim":"hold","value":n.to_string(),"path":file,"source":"json:/hold","links":links,"evidence":"review"}),
+            true,
+        );
+        call(
+            p,
+            &["approve", "--key", &key],
+            json!({"id":id,"kind":"adopt","subject":subject,"evidence":"checked"}),
+            true,
+        );
+    };
+    for (file, n) in [(pick, 90), (stock, 45), (chilled, 12)] {
+        std::fs::write(p.join(file), json!({"hold":n}).to_string()).unwrap();
+    }
+    approve("pickup90", "pickup", pick, 90, json!([]));
+    approve(
+        "stock45",
+        "inventory",
+        stock,
+        45,
+        json!([{"relation":"governs","to":"stock"}]),
+    );
+    approve("cold12", "inventory", chilled, 12, json!([]));
+    let brief = |file: &str| get(p, &["brief", "--path", file]);
+    let checkpoint = |target: &str, file: &str| {
+        call(
+            p,
+            &["checkpoint"],
+            json!({"target":target,"path":file,"summary":"비교","next":"검토","evidence":"test"}),
+            true,
+        );
+    };
+    let pre = |host: &str| {
+        let input = if host == "codex" {
+            json!({"command":"*** Begin Patch\n*** Update File: pickup.json\n*** End Patch"})
+        } else {
+            json!({"file_path":p.join(pick)})
+        };
+        call(
+            p,
+            &["hook", "--host", host],
+            json!({"cwd":p,"hook_event_name":"PreToolUse","tool_input":input}),
+            true,
+        )
+    };
+    let id = brief(pick)["decision_id"].clone();
+    let unchanged = || {
+        let v = brief(pick);
+        assert_eq!(v["decision_id"], id);
+        assert_eq!(v["decisions"].as_array().unwrap().len(), 1);
+        for host in ["claude", "codex"] {
+            let r = pre(host);
+            assert_ne!(r["hookSpecificOutput"]["permissionDecision"], "deny");
+            assert!(r.to_string().contains("pickup90"));
+        }
+    };
+    unchanged();
+    checkpoint("stock", pick);
+    unchanged();
+    assert_eq!(get(p, &["resume"])["decision_id"], id);
+    call(
+        p,
+        &["record"],
+        json!({"kind":"question","id":"q","claim":"hold","target":"stock","path":pick,"value":"적용?","evidence":"unconfirmed"}),
+        true,
+    );
+    unchanged();
+    for file in [stock, chilled] {
+        checkpoint("inventory", file);
+        let v = get(p, &["resume"]);
+        assert_eq!(v["decision_id"], brief(file)["decision_id"]);
+        assert_eq!(v["state"], "continue");
+        assert_eq!(v["decisions"].as_array().unwrap().len(), 1);
+        assert_eq!(v["decisions"][0]["implementation"], "match");
+    }
+    approve("other", "pickup", pick, 60, json!([]));
+    assert_eq!(brief(pick)["blockers"], json!(["claim-conflict"]));
+    for host in ["codex", "claude"] {
+        assert_eq!(
+            pre(host)["hookSpecificOutput"]["permissionDecision"],
+            "deny"
+        );
+    }
 }
 
 fn event(id: &str, kind: &str, value: &str) -> Value {
@@ -654,6 +815,11 @@ fn gate6() {
         true,
     );
     assert!(request("POST", "/api/decision", &url, &packet.to_string()).contains("200 OK"));
+    let r = request("GET", "/api/resume?query=refund", &url, "");
+    assert!(r.contains("\"state\":\"clarify\"") && !r.contains("\"next\""));
+    assert!(request("GET", "/api/resume?private=true", &url, "").contains("400 Bad"));
+    let id = get(p, &["brief", "--path", "src/pay.rs"])["decision_id"].clone();
+    assert!(request("GET", "/api/resume?target=payment", &url, "").contains(id.as_str().unwrap()));
     assert_eq!(
         get(p, &cmd)["decisions"][0]["decision"]["event"]["id"],
         "approved"

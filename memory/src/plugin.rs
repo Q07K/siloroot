@@ -81,31 +81,43 @@ fn compact(v: &Value, n: usize) -> String {
 }
 fn continuation(q: &str) -> bool {
     let s = q.to_lowercase();
-    [
-        "이어서",
-        "이어가",
-        "이어 가",
-        "이어 하",
-        "어디까지",
-        "하던 거",
-        "하던거",
-        "이전 작업",
-        "왜 보류",
-        "남은 작업",
-        "작업 재개",
-        "resume work",
-        "continue working",
-        "left off",
-        "pick up where",
-    ]
-    .iter()
-    .any(|t| s.contains(t))
+    s.starts_with("continue ")
+        || s.starts_with("resume ")
+        || [
+            "이어서",
+            "이어가",
+            "이어 가",
+            "이어 하",
+            "어디까지",
+            "하던 거",
+            "하던거",
+            "이전 작업",
+            "왜 보류",
+            "남은 작업",
+            "작업 재개",
+            "resume work",
+            "continue working",
+            "left off",
+            "pick up where",
+        ]
+        .iter()
+        .any(|t| s.contains(t))
         || matches!(
             s.trim_end_matches(['.', '!', '?']),
             "계속" | "계속해" | "계속해줘" | "resume" | "continue"
         )
 }
 fn handoff(r: &Value) -> Vec<String> {
+    if r["state"] == "clarify" {
+        let why = if r["reason"] == "ambiguous" {
+            "여러 작업이 같은 정도로 일치합니다."
+        } else {
+            "요청한 작업을 찾지 못했습니다."
+        };
+        return vec![format!(
+            "SiloRoot Rust {BUILD} · 작업 선택 보류. {why} 대상을 확인하기 전에는 작업을 진행하지 마세요. 작업명이나 파일 경로를 요청하세요."
+        )];
+    }
     if r["state"] == "empty" {
         return vec!["SiloRoot · 이전 작업 기록이 없습니다. 이전 결정을 추정하지 마세요.".into()];
     }

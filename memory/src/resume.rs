@@ -74,7 +74,7 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
             "inactive or missing import reference"
         );
     }
-    let prior = latest(&tx, &x.target, "", "")?;
+    let (prior, _) = latest(&tx, &x.target, "", "")?;
     let key = hash(serde_json::to_vec(&(&data, &revision))?);
     if let Some(f) = prior
         .as_ref()
@@ -140,12 +140,121 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
     tx.commit()?;
     Ok(json!({"id":id,"added":1,"revision":e.revision,"approval":false}))
 }
+// Only a request without a topic can fall back to recency. Compare whole
+// tokens, and never reward a topic the user explicitly excluded.
+fn token(s: &str) -> &str {
+    [
+        "에서는",
+        "에서",
+        "으로",
+        "하고",
+        "이랑",
+        "이야",
+        "은",
+        "는",
+        "을",
+        "를",
+        "와",
+        "과",
+        "에",
+        "만",
+        "이",
+        "가",
+    ]
+    .into_iter()
+    .find_map(|suffix| s.strip_suffix(suffix).filter(|t| t.chars().count() >= 2))
+    .unwrap_or(s)
+}
+fn topic(
+    q: &str,
+) -> (
+    std::collections::BTreeSet<&str>,
+    std::collections::BTreeSet<&str>,
+    bool,
+) {
+    let mut wanted = std::collections::BTreeSet::new();
+    let mut excluded = std::collections::BTreeSet::new();
+    let mut has_topic = false;
+    for word in q
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+    {
+        if matches!(
+            word,
+            "말고" | "대신" | "제외하고" | "빼고" | "말구" | "아니고"
+        ) {
+            excluded.append(&mut wanted);
+            has_topic = true;
+            continue;
+        }
+        let w = token(word);
+        if matches!(
+            w,
+            "거" | "것"
+                | "그"
+                | "거야"
+                | "저번"
+                | "저번에"
+                | "이어서"
+                | "이어"
+                | "이어가"
+                | "이어가자"
+                | "계속"
+                | "계속해"
+                | "계속해줘"
+                | "이전"
+                | "작업"
+                | "업무"
+                | "어디까지"
+                | "지난번"
+                | "하던"
+                | "하던거"
+                | "어제"
+                | "해줘"
+                | "하자"
+                | "했어"
+                | "했지"
+                | "했더라"
+                | "재개"
+                | "남은"
+                | "진행"
+                | "진행하자"
+                | "진행해줘"
+                | "해보자"
+                | "다시"
+                | "했던"
+                | "마지막"
+                | "마저"
+                | "from"
+                | "last"
+                | "session"
+                | "the"
+                | "resume"
+                | "continue"
+                | "working"
+                | "task"
+                | "work"
+                | "where"
+                | "we"
+                | "left"
+                | "off"
+                | "pick"
+                | "up"
+                | "please"
+        ) {
+            continue;
+        }
+        wanted.insert(w);
+        has_topic = true;
+    }
+    (wanted, excluded, has_topic)
+}
 fn latest(
     c: &rusqlite::Connection,
     target: &str,
     path: &str,
     prompt: &str,
-) -> Result<Option<Fact>> {
+) -> Result<(Option<Fact>, &'static str)> {
     let mut stmt=c.prepare("SELECT body,actor,recorded,effective FROM events
     WHERE batch='' AND json_extract(body,'$.kind') IN ('handoff','report','adopt','defer')
     AND effective<=?1 AND (?2='' OR json_extract(body,'$.target')=?2)
@@ -155,32 +264,8 @@ fn latest(
     let mut rows = stmt.query(rusqlite::params![now(), target, path])?;
     let scope = setting(c, "scope")?;
     let q = prompt.to_lowercase();
-    let terms = q
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| {
-            s.chars().count() > 1
-                && !matches!(
-                    *s,
-                    "이어서"
-                        | "계속"
-                        | "이전"
-                        | "저번에"
-                        | "작업"
-                        | "어디까지"
-                        | "지난번"
-                        | "하던"
-                        | "어제"
-                        | "해줘"
-                        | "하자"
-                        | "the"
-                        | "resume"
-                        | "continue"
-                        | "task"
-                        | "work"
-                )
-        })
-        .take(16)
-        .collect::<Vec<_>>();
+    let (terms, excluded, specific) = topic(&q);
+    let mut tied = false;
     let mut best = None;
     let mut seen = std::collections::BTreeSet::new();
     let mut high = 0;
@@ -190,8 +275,22 @@ fn latest(
             continue;
         }
         let text = format!("{} {} {}", e.target, e.value, e.path).to_lowercase();
-        let score = terms.iter().filter(|t| text.contains(**t)).count();
+        let tokens = text
+            .split(|c: char| !c.is_alphanumeric())
+            .map(token)
+            .collect::<std::collections::BTreeSet<_>>();
+        if !tokens.is_disjoint(&excluded) {
+            continue;
+        }
+        let score = terms.intersection(&tokens).count();
+        if specific && score == 0 {
+            continue;
+        }
+        if score == high && best.is_some() {
+            tied = true;
+        }
         if best.is_none() || score > high {
+            tied = false;
             high = score;
             best = Some(Fact {
                 event: e,
@@ -201,11 +300,17 @@ fn latest(
                 scope: scope.clone(),
             });
         }
-        if high == terms.len() {
+        if !specific {
             break;
         }
     }
-    Ok(best)
+    if tied {
+        return Ok((None, "ambiguous"));
+    }
+    if specific && best.is_none() {
+        return Ok((None, "unmatched"));
+    }
+    Ok((best, ""))
 }
 fn reference(c: &rusqlite::Connection, id: &str) -> Result<Option<Event>> {
     use rusqlite::OptionalExtension;
@@ -219,8 +324,20 @@ pub fn read(a: &Args) -> Result<Value> {
     );
     let c = open(a, false)?;
     let tx = c.unchecked_transaction()?;
-    let Some(f) = latest(&tx, a.get("target"), a.get("path"), a.get("query"))? else {
-        return Ok(json!({"build":BUILD,"state":"empty","scope":scope(a)}));
+    let (selected, reason) = latest(&tx, a.get("target"), a.get("path"), a.get("query"))?;
+    let Some(f) = selected else {
+        let state = if reason.is_empty() {
+            "empty"
+        } else {
+            "clarify"
+        };
+        let detail =
+            json!({"build":BUILD,"command":a.cmd,"state":state,"reason":reason,"checkpoint":null});
+        tx.commit()?;
+        c.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
+        return Ok(
+            json!({"build":BUILD,"state":state,"reason":reason,"scope":scope(a),"decisions":[],"blockers":[]}),
+        );
     };
     let e = &f.event;
     let mut args = Args {

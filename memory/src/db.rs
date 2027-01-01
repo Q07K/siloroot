@@ -161,8 +161,18 @@ pub fn filtered(
     asof: &str,
     terms: Option<&[String]>,
 ) -> Result<Vec<Fact>> {
+    filtered_batch(c, known, asof, terms, None)
+}
+// None uses the live pointer. An explicit empty batch selects only native events.
+pub fn filtered_batch(
+    c: &Connection,
+    known: &str,
+    asof: &str,
+    terms: Option<&[String]>,
+    batch: Option<&str>,
+) -> Result<Vec<Fact>> {
     let mut s=c.prepare("SELECT body,actor,recorded,effective FROM events WHERE recorded<=? AND effective<=?
-        AND (batch='' OR (batch IN (SELECT id FROM batches WHERE active=1)
+        AND (batch='' OR (batch=coalesce(?4,(SELECT id FROM batches WHERE active=1))
         AND (?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(?3) AS term WHERE instr(lower(events.body), term.value)>0))))
         ORDER BY effective,recorded,id")?;
     let scope = setting(c, "scope")?;
@@ -170,7 +180,8 @@ pub fn filtered(
     let mut rows = s.query(params![
         known,
         asof,
-        terms.map(serde_json::to_string).transpose()?
+        terms.map(serde_json::to_string).transpose()?,
+        batch
     ])?;
     while let Some(r) = rows.next()? {
         list.push(Fact {
@@ -182,6 +193,23 @@ pub fn filtered(
         })
     }
     Ok(list)
+}
+pub fn historical_batch(c: &Connection, cutoff: &str) -> Result<(String, &'static str)> {
+    if !c.table_exists(None, "batch_transitions")? {
+        let any: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM batches)", [], |r| r.get(0))?;
+        return Ok((String::new(), if any { "unavailable" } else { "none" }));
+    }
+    let at:Option<String>=c.query_row("SELECT batch FROM batch_transitions WHERE switched<=? ORDER BY switched DESC,seq DESC LIMIT 1",[cutoff],|r|r.get(0)).optional()?;
+    if let Some(id) = at {
+        let status = if id.is_empty() { "none" } else { "replayed" };
+        return Ok((id, status));
+    }
+    let legacy: bool = c.query_row(
+        "SELECT legacy FROM batch_transitions ORDER BY seq LIMIT 1",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok((String::new(), if legacy { "unavailable" } else { "none" }))
 }
 pub fn record(c: &mut Connection, data: Value) -> Result<Value> {
     let rows = if data.is_array() {

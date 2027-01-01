@@ -253,6 +253,17 @@ fn scan(a: &Args) -> Result<(Value, Vec<Event>)> {
         all,
     ))
 }
+// Commit the transition with the snapshot. Re-activating an existing batch
+// must create a new transition, without changing any event timestamps.
+fn transition(tx: &rusqlite::Transaction<'_>, batch: &str, legacy: bool) -> Result<()> {
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS batch_transitions(
+        seq INTEGER PRIMARY KEY, switched TEXT NOT NULL,batch TEXT NOT NULL,legacy INTEGER NOT NULL);")?;
+    tx.execute(
+        "INSERT INTO batch_transitions(switched,batch,legacy) VALUES(?,?,?)",
+        rusqlite::params![now(), batch, legacy],
+    )?;
+    Ok(())
+}
 pub fn command(a: &Args) -> Result<Value> {
     let action = a.get("action");
     if action == "plan" {
@@ -281,6 +292,7 @@ pub fn command(a: &Args) -> Result<Value> {
         let prev = setting(&tx, "previous")?;
         tx.execute("UPDATE batches SET active=(id=?)", [&prev])?;
         tx.execute("UPDATE settings SET v='' WHERE k='previous'", [])?;
+        transition(&tx, &prev, true)?;
         tx.commit()?;
         return Ok(json!({"rolled_back":old,"active":prev}));
     }
@@ -297,8 +309,15 @@ pub fn command(a: &Args) -> Result<Value> {
         |r| r.get(0),
     )?;
     if old == rev {
+        // A v1 database may have an active batch but no activation history.
+        // Confirm its state now without inventing historical activation times.
+        if !tx.table_exists(None, "batch_transitions")? {
+            transition(&tx, rev, true)?;
+            tx.commit()?;
+        }
         return Ok(json!({"added":0,"active":rev}));
     }
+    let legacy: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM batches)", [], |r| r.get(0))?;
     tx.execute(
         "INSERT OR REPLACE INTO settings VALUES('previous',?)",
         [old],
@@ -321,6 +340,7 @@ pub fn command(a: &Args) -> Result<Value> {
             added += 1;
         }
     }
+    transition(&tx, rev, legacy)?;
     tx.commit()?;
     Ok(
         json!({"added":added,"active":rev,"converted":report["converted"],"excluded":report["excluded"],"review":report["review"]}),

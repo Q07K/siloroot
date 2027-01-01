@@ -50,11 +50,20 @@ async fn read(
         .map(Json)
         .map_err(|_| StatusCode::BAD_REQUEST)
 }
-async fn resume(State(root): State<PathBuf>) -> Result<Json<Value>, StatusCode> {
+async fn resume(
+    State(root): State<PathBuf>,
+    Query(opts): Query<BTreeMap<String, String>>,
+) -> Result<Json<Value>, StatusCode> {
+    if opts
+        .keys()
+        .any(|key| !matches!(key.as_str(), "target" | "path" | "query"))
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let a = Args {
         cmd: "web/resume".into(),
         root,
-        ..Default::default()
+        opts,
     };
     tokio::task::spawn_blocking(move || crate::resume::read(&a))
         .await
