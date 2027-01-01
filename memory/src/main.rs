@@ -1,8 +1,10 @@
+mod customer;
 mod db;
 mod delivery;
 mod experience;
 mod migrate;
 mod model;
+mod onboarding;
 mod package;
 mod plugin;
 mod portable;
@@ -95,7 +97,7 @@ pub fn locate(dir: &Path) -> Result<PathBuf> {
 fn run(a: &Args) -> Result<Value> {
     match a.cmd.as_str() {
         "doctor" | "--version" => Ok(
-            json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":plugin::registration(),"storage":1}),
+            json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":plugin::registration(),"storage":1,"initialized":a.root.join(".siloroot-memory/shared.sqlite3").is_file(),"legacy":onboarding::legacy(&a.root).is_some()}),
         ),
         "init" | "record" | "history" | "rebuild" => db::command(a),
         "checkpoint" => resume::save(a, db::input()?),
@@ -108,6 +110,7 @@ fn run(a: &Args) -> Result<Value> {
         "hook" => plugin::hook(a.get("host"), db::input()?),
         "package" => package::command(a),
         "migrate" => migrate::command(a),
+        "team" if a.get("action") == "stage" => onboarding::stage(a),
         "team" => team::sync(a),
         "serve" => web::serve(a),
         _ => bail!("unknown command"),

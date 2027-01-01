@@ -32,7 +32,9 @@ function summary(v) {
   $('coverage').textContent = '현재 파일과 직접 대조한 항목만 검사에 포함합니다. 배포 여부는 확인되지 않았습니다.';
   $('alert').textContent = s.blocked ? '편집 보류 · 적용 기준의 충돌이나 누락된 의존 관계를 확인하세요.' : '';
   if (v.audience === 'customer') {
-    const box = panel('고객 설명 초안 · 공유 전 검토 필요', true);
+    const message = panel('고객 설명 초안 · 공유 전 검토 필요', true);
+    add(message,'p',v.draft.text);
+    const box = panel('내부 확인 범위 · 고객 문구와 분리', true);
     add(box,'p','조회 범위의 기준 '+s.approved+'건 중 '+s.matched+'건이 파일 검사와 일치합니다. 불일치는 '+s.mismatched+'건, 아직 검사하지 않은 기준은 '+s.unchecked+'건입니다.');
     add(box,'p','보류 '+s.held+'건 · 남은 질문 '+s.open_questions+'건 · 추가 검토 '+s.review+'건');
     add(box,'small','이 결과로 전체 기능의 정상 동작이나 배포 완료를 판단할 수 없습니다.');

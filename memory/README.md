@@ -2,6 +2,14 @@
 
 Rust-native standalone preview. Build with `cargo build --locked` from this directory. Use the resulting `target/debug/siloroot` binary. The v1 contract is independent of the previous plugin and its Markdown layout.
 
+## First conversation and customer review
+
+With a single preview provider enabled in a project with a legacy .siloroot/shared directory, ask “기존 자료를 신규 SiloRoot 구성으로 마이그레이션해 줘”. The packaged migrate skill explains the options. The prompt hook can guide this explicit request before initialization, without reading document bodies or writing a database. Use doctor to confirm initialized, legacy, build and binary. Existing storage should be checked with migrate --action status first. See the migration procedure below. Do not enable two providers or change global settings to switch a single project.
+
+For an unsigned trial, `siloroot team --action stage --team store --owner PUBLIC_KEY_HEX --out /new/review-folder` creates a separate review copy of shared memory only. Use an absolute new path outside the source. This includes shared notes, questions and history, including earlier imports. Keep the copy local and review before sharing. No private DB, automatic approval, source rebinding, code, settings or switch. Coordinate a pause before switching to avoid losing later edits. Verify the copy before selecting it. Existing owner pins remain immutable.
+
+`siloroot explain --path orders.json --audience customer` returns a draft containing a text and an evidence-bound ID. Only draft.text is intended for review as external wording. Pipe the original draft object as JSON to the same command with `--action verify` to require an exact match against current evidence. Extra promises or stale drafts fail. Matching is not publication approval. No external messages are sent. Arbitrary host prose outside this route is not checked.
+
 ## Acceptance gates
 
 Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to 11, including `gate4_ranking` after 4. Stop at the first failed assertion. Fix its cause before advancing. Keep effectiveness with real users separate from deterministic integration tests.

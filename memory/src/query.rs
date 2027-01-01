@@ -584,7 +584,8 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                 "owner":e["owner"],"next":e["next"],"implementation":x["implementation"],"check":x["check"],"deployment":"unknown"})
         }).collect::<Vec<_>>();
         if role == "customer" {
-            out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"verification":out["verification"],"deployment":"unknown","publication":"requires-review"});
+            let draft = crate::customer::draft(&out)?;
+            out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"verification":out["verification"],"deployment":"unknown","publication":"requires-review","draft":draft});
         } else if role == "lead" {
             out = json!({"decision_id":out["decision_id"],"audience":role,"blockers":blockers,"summary":summaries,"work":work,"verification":out["verification"],
                 "reviews":out["reviews"],"unresolved_exceptions":out["unresolved_exceptions"],"questions":out["questions"],"deferred":pending});
@@ -595,6 +596,21 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     Ok(out)
 }
 pub fn command(a: &Args) -> Result<Value> {
+    let verify = if a.has("action") {
+        ensure!(
+            a.get("action") == "verify"
+                && a.cmd == "explain"
+                && a.get("audience") == "customer"
+                && (!a.get("path").is_empty() || !a.get("target").is_empty())
+                && !a.has("known-at")
+                && !a.has("as-of")
+                && !a.has("revision"),
+            "verify a current customer draft for a path or target"
+        );
+        Some(input()?)
+    } else {
+        None
+    };
     let c = open(a, false)?;
     if a.cmd == "trace" {
         let mut q = c.prepare("SELECT seq,detail FROM trace ORDER BY seq DESC LIMIT 20")?;
@@ -607,6 +623,13 @@ pub fn command(a: &Args) -> Result<Value> {
     }
     let t = std::time::Instant::now();
     let mut out = view(&c, a)?;
+    if let Some(draft) = verify {
+        ensure!(
+            draft == out["draft"],
+            "draft differs from current evidence or contains additional claims"
+        );
+        out["matches_draft"] = json!(true);
+    }
     let detail = json!({"build":BUILD,"command":a.cmd,"decision":out["decision_id"],"bytes":serde_json::to_vec(&out)?.len(),"ms":t.elapsed().as_millis(),"refs":out["candidates"].as_array().map(|r|r.iter().map(|x|&x["event"]["id"]).collect::<Vec<_>>())});
     c.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
     out["trace_id"] = json!(c.last_insert_rowid());

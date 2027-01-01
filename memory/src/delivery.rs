@@ -108,7 +108,7 @@ pub fn render(notes: &[String]) -> (String, BTreeSet<usize>) {
     (text, shown)
 }
 
-fn duration(value: &Value) -> String {
+pub fn duration(value: &Value) -> String {
     match value.as_u64() {
         Some(n) if n % 3600 == 0 => format!("{}시간", n / 3600),
         Some(n) if n % 60 == 0 => format!("{}분", n / 60),

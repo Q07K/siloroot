@@ -239,6 +239,9 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         return Ok(Value::Null);
     };
     let cwd = Path::new(dir);
+    if let Some(msg) = crate::onboarding::guidance(cwd, &v)? {
+        return Ok(msg);
+    }
     let root = locate(cwd)?;
     if !root.join(".siloroot-memory/shared.sqlite3").is_file() {
         return Ok(Value::Null);
@@ -264,13 +267,20 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         }
         a.opts.insert("query".into(), q.into());
         if continuation(q) || crate::resume::reviewing(q) {
-            notes = handoff(&crate::resume::read(&a)?);
+            let r = crate::resume::read(&a)?;
+            notes = handoff(&r);
+            if crate::customer::requested(q) {
+                notes.insert(0, crate::customer::guidance(&r))
+            }
         } else {
             a.opts.insert(
                 "session".into(),
                 hash(v["session_id"].as_str().unwrap_or("")),
             );
             let r = query::command(&a)?;
+            if crate::customer::requested(q) {
+                notes.push(crate::customer::guidance(&r))
+            }
             if r["blockers"] != json!([]) {
                 notes.push(format!("적용 보류 {}", r["blockers"]));
             }
