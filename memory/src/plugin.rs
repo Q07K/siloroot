@@ -268,7 +268,11 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                 ));
             }
             for x in r["reconsider"].as_array().into_iter().flatten().take(2) {
-                receipts.push((notes.len(), x["receipt"].as_str().unwrap().to_owned()));
+                receipts.push((
+                    notes.len(),
+                    x["receipt"].as_str().unwrap().to_owned(),
+                    x["exposure"].as_str().unwrap().to_owned(),
+                ));
                 notes.push(format!(
                     "재검토 후보 {} · {} · 변경 {} · 확인 필요 {}",
                     x["subject"],
@@ -359,9 +363,10 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
     if !receipts.is_empty() {
         let mut c = open(&a, false)?;
         let tx = c.transaction()?;
-        for (i, token) in receipts {
+        for (i, token, exposure) in receipts {
             if shown.contains(&i) {
                 tx.execute("INSERT OR IGNORE INTO receipts VALUES(?)", [token])?;
+                tx.execute("INSERT OR REPLACE INTO receipts VALUES(?)", [exposure])?;
             }
         }
         tx.execute(

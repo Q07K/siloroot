@@ -105,6 +105,23 @@ fn receipt_is_for_a_rendered_suggestion_only() {
         }
         assert!(!prompt(p, host, q).contains("재검토 후보"));
     }
+    let mut coverage = String::new();
+    for (session, host) in [("fresh1", "claude"), ("fresh2", "codex")] {
+        let v = call(
+            p,
+            &["hook", "--host", host],
+            json!({"cwd":p,"session_id":session,"hook_event_name":"UserPromptSubmit","prompt":"검색 방식 검토해 줘"}),
+            true,
+        );
+        coverage.push_str(
+            v["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap(),
+        );
+    }
+    for i in 1..=3 {
+        assert!(coverage.contains(&format!("option{i}")), "{coverage}");
+    }
     assert_eq!(
         get(p, &["brief", "--target", "검색"])["reconsider"]
             .as_array()

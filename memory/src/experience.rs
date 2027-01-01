@@ -60,8 +60,19 @@ pub fn suggestions(c: &Connection, a: &Args, facts: &[Fact]) -> Result<Vec<Value
         let mut item = json!({"subject":e.id,"alternative":e.value,"changed":changed,"remaining":remaining,"sources":sources,"state":"review-only","next":e.next});
         if a.cmd.ends_with("/UserPromptSubmit") {
             item["receipt"] = json!(token);
+            // An older exposure only affects order. It never tells another
+            // agent or session to suppress this suggestion.
+            let exposure = hash(serde_json::to_vec(&("exposure", &e.id, &sources))?);
+            let rank = c.query_row(
+                "SELECT coalesce(max(rowid),0) FROM receipts WHERE id=?",
+                [&exposure],
+                |r| r.get::<_, i64>(0),
+            )?;
+            item["exposure"] = json!(exposure);
+            item["last_shown"] = json!(rank);
         }
         suggestions.push(item);
     }
+    suggestions.sort_by_key(|x| x["last_shown"].as_i64().unwrap_or(0));
     Ok(suggestions)
 }
