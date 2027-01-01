@@ -241,8 +241,7 @@ fn handoff(r: &Value) -> Vec<String> {
     ));
     out
 }
-// Cues invite a scope check only. They neither write memory nor read
-// personal material, including when an example quotes someone else.
+// For queries and ambiguous statements only. A cue is never a receipt.
 fn preference_cue(prompt: &str) -> Option<&'static str> {
     let q = prompt.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| q.contains(w));
@@ -258,7 +257,7 @@ fn preference_cue(prompt: &str) -> Option<&'static str> {
     ]) && has(&["기록", "저장", "기억", "saved", "remember", "recorded"])
     {
         return Some(
-            "저장 여부는 확인한 범위만 답하세요. 공유 결과 0건이어도 개인 영역은 미확인입니다. 명시적으로 요청받은 경우에만 recall --private --query <검색어>로 현재 선호와 출처를 확인하세요.",
+            "저장 여부는 이 대화에서 해당 발언의 자동 저장 결과가 있으면 그 결과를 우선하세요. 결과가 없으면 공유 조회 0건이어도 개인 영역은 미확인입니다. 명시적으로 요청받은 경우에만 recall --private --query <검색어>로 현재 선호와 출처를 확인하세요.",
         );
     }
     if has(&[
@@ -296,8 +295,31 @@ fn preference_cue(prompt: &str) -> Option<&'static str> {
             "쓰지 마",
         ]))
     {
+        let compressed = q.split_whitespace().collect::<String>();
+        if q.contains([
+            '?', '？', '\n', '\r', '"', '“', '”', '`', ':', '<', '>', '‘', '’',
+        ]) || [
+            "기억하지",
+            "저장하지",
+            "기록하지",
+            "이번만",
+            "이번에만",
+            "이번답변",
+            "저장금지",
+            "don'tremember",
+            "donotremember",
+            "don'tsave",
+            "donotsave",
+            "thisansweronly",
+            "thistimeonly",
+        ]
+        .iter()
+        .any(|x| compressed.contains(x))
+        {
+            return None;
+        }
         return Some(
-            "개인 선호일 수 있습니다. 사용자가 직접 말한 내용만 구분하고 AI 제안은 제외하세요. 현재 대화 반영과 저장을 구분하세요. 이 훅은 개인 자료를 읽거나 저장하지 않습니다. 지속을 원하면 개인 저장 여부를 확인하고, 요청받은 범위에서만 personal --private 사용. 공유 기록 금지.",
+            "개인 선호일 수 있습니다. 사용자가 직접 말한 내용만 구분하고 AI 제안은 제외하세요. 현재 대화 반영과 저장을 구분하세요. 훅 자동 저장은 없었습니다. 직접 밝힌 지속적 작업 선호만 세션 안내의 capture로 개인 저장하세요. 인용·추측·일회성 지시·저장 거부·민감 정보는 기록 금지. 공유 기록 금지.",
         );
     }
     None
@@ -388,10 +410,18 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         if let Some(text) = response_conventions(&a)? {
             notes.push(text);
         }
+        if matches!(host, "codex" | "claude") {
+            notes.push(format!("개인 선호 · 훅의 저장 결과가 없고 사용자가 직접 밝힌 지속적인 업무 방식이 분명하면 별도 요청 없이 personal --private --action capture --host {host} 실행. 표준 입력 JSON {{claim:일관된 짧은 키,value:160자 이내 요지}}. AI 해석으로만 보관. 인용·일회성 요청·추측·민감 정보·저장 거부·원문은 제외. 성공 여부와 중지 상태를 확인하고 개인 조회는 별도 요청 시에만. 팀 기록 금지."));
+        }
     } else if event == "UserPromptSubmit" {
         let q = v["prompt"].as_str().unwrap_or("").trim();
         if q.is_empty() || q.starts_with('/') || q.chars().count() > 1800 {
             return Ok(Value::Null);
+        }
+        if let Some(text) = crate::preference::notice(&a.root, host, q) {
+            return Ok(
+                json!({"hookSpecificOutput":{"hookEventName":event,"additionalContext":text}}),
+            );
         }
         a.opts.insert("query".into(), q.into());
         if continuation(q) || crate::resume::reviewing(q) {

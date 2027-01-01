@@ -132,6 +132,26 @@ If the last applicable guarantee is withdrawn while a retry rule is active, `rev
 
 ## Personal records and readable snapshots
 
+### Automatic preference capture
+
+In a project initialized with `siloroot init`, the Codex and Claude Code prompt hooks save clear personal preferences by default. Each project has its own private store. The first save creates it if needed. It does not change shared history, signed rules or another project.
+
+For example, “아이콘은 좋은데 이모지는 싫어” records two preferences in one transaction. The Rust hook recognizes complete, standalone Korean and English statements about a limited set of topics such as style, language and indentation. It records a normalized value and the host as a `user-stated` report under `response-style`. It never copies the prompt. Quoted text, one-off instructions, questions and ambiguous or unsupported combinations do not trigger the parser. No extra model call is made.
+
+For other clearly stated lasting work preferences, the current agent can run `siloroot personal --private --action capture --host codex` (or `--host claude`) with a short JSON summary on stdin such as `{"claim":"review.order","value":"Show the reproduction steps first"}`. This depends on the agent following the plugin instructions. The summary stays separate under `work-style` as `ai-inference`. Do not send raw conversations, sensitive details, incidental requests or examples. Never save a preference against an explicit refusal.
+
+Both paths check the project switch and compare the current version for the same topic, key and source inside a private write transaction. An unchanged value creates no duplicate. A change links to the previous version. The hook reports save, duplicate, pause or failure without returning prior content. Automatic saving does not load personal history into later conversations. Look up personal data only on explicit request. Pausing affects both automatic paths and preserves existing records.
+
+```bash
+siloroot personal --private --action status
+siloroot personal --private --action pause
+siloroot personal --private --action resume
+siloroot recall --private --target response-style
+siloroot recall --private --target work-style
+```
+
+### Manual records and export
+
 ```bash
 siloroot init --private
 echo '{"claim":"examples","value":"Korean examples","source":"user-stated","evidence":"direct request"}' | siloroot personal --private --target payments
@@ -139,13 +159,13 @@ siloroot recall --private --target payments
 siloroot export --target payments --out payments-review.md
 ```
 
-Personal entries require explicit private access. Use `ai-inference` for an interpretation. A reported user statement has no verified identity or authority. The two sources keep independent versions. To change one, supply its current event ID as `previous`. Shared hooks and team bundles do not read these records.
+For manual edits, use `--private` and provide the current event ID as `previous` when changing a value. Keep direct statements and AI interpretations in independent versions. Shared queries, the web viewer and team bundles do not include private records.
 
 Export writes one new Markdown file for one target from the current shared snapshot. It includes original proposal evidence, effective and retired decisions, versioned source candidates, work and open or closed questions. Read the file without the plugin. Existing files are never overwritten. For private output explicitly add `--private` and choose a location outside shared folders. Review before sharing. This is a one-way reading copy. Keep the original database for replay and signatures.
 
 ### From a private preference to a team convention
 
-A preference cue only reminds the host to distinguish a request for this conversation from a durable personal choice. It reads and writes no personal records. A shared search cannot determine whether a personal record exists. Only on explicit request, use `recall --private --query <keywords>` to find current statements and distinguish their sources. Results are limited, with `partial` set on truncation. Topic lookup still works without keywords.
+Use the receipt for the current statement when available. A shared search cannot determine whether a personal record exists. Only on explicit request, use `recall --private --query <keywords>` to find current statements and distinguish their sources. Results are limited, with `partial` set on truncation. For an automatically captured direct preference use `--target response-style` in both steps below. An agent interpretation requires a separate direct user statement before it can become a proposal.
 
 To propose a convention, select a current `user-stated` event and write new public text with its own rationale. A recorded source is a report, not identity verification. Run these commands from the same project. Keep the input and review revision private. Pass JSON on stdin without writing a draft into the repository.
 

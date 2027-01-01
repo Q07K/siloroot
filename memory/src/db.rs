@@ -76,15 +76,23 @@ pub fn open(a: &Args, init: bool) -> Result<Connection> {
     let c = Connection::open(file)?;
     c.busy_timeout(Duration::from_secs(8))?;
     c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;")?;
-    let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let mut v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if init && v == 0 {
+        // Two hosts may lazily initialize the first private preference together.
+        // Another process can finish schema creation while we wait for this lock.
+        c.execute_batch("BEGIN IMMEDIATE")?;
+        v = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if v != 0 {
+            c.execute_batch("ROLLBACK")?;
+        }
+    }
     if init && v == 0 {
         let owner = a.get("owner");
         ensure!(
             owner.is_empty() || owner.len() == 64 && owner.bytes().all(|x| x.is_ascii_hexdigit()),
             "bad owner key"
         );
-        c.execute_batch("BEGIN IMMEDIATE;
- CREATE TABLE settings(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+        c.execute_batch("CREATE TABLE settings(k TEXT PRIMARY KEY,v TEXT NOT NULL);
  CREATE TABLE events(id TEXT PRIMARY KEY,body TEXT NOT NULL,actor TEXT NOT NULL,recorded TEXT NOT NULL,effective TEXT NOT NULL,batch TEXT NOT NULL DEFAULT '');
  CREATE TABLE batches(id TEXT PRIMARY KEY,active INTEGER NOT NULL,report TEXT NOT NULL);
  CREATE TABLE edges(id TEXT,relation TEXT,dest TEXT,PRIMARY KEY(id,relation,dest));

@@ -643,8 +643,13 @@ fn proposal_from_personal_is_explicit_scoped_and_independent() {
         assert_eq!(prompt(&p, h, "호출 기록을 정렬해 줘"), "");
         assert!(prompt(&p, h, "개인 선호를 팀 컨벤션으로 바꾸고 싶어").contains("preview"));
     }
-    assert!(!p.join(".siloroot-memory/private.sqlite3").exists());
-    get(&p, &["init", "--private"]);
+    assert_eq!(
+        get(&p, &["history", "--private"])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     let personal = ["personal", "--private", "--target", "my-notes"];
     let save = |source: &str, value: &str, previous: &str| {
         call(&p,&personal,json!({"source":source,"value":value,"claim":"my-private-claim","evidence":"private-source","previous":previous}),true)["id"].as_str().unwrap().to_string()
@@ -839,4 +844,265 @@ fn response_conventions_do_not_apply_ambiguous_or_conditional_instructions() {
     for h in ["codex", "claude"] {
         assert!(!start(&p, h).contains("conditional-form"));
     }
+}
+
+#[test]
+fn automatic_preferences_are_private_versioned_and_shareable_only_by_proposal() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    let private = ["history", "--private"];
+    let ask = "그.. 아이콘 사용은 좋은데 이모지 사용은 싫어";
+    let msg = prompt(&p, "codex", ask);
+    assert!(
+        msg.contains("개인 선호") && msg.contains("자동 저장") && msg.contains("2건"),
+        "{msg}"
+    );
+    let before = get(&p, &private);
+    let events = before["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    for f in events {
+        assert_eq!(f["scope"], "private");
+        assert_eq!(f["event"]["source"], "user-stated");
+        assert_eq!(f["event"]["kind"], "preference");
+        assert_eq!(f["event"]["target"], "response-style");
+        assert!(f["event"]["evidence"].as_str().unwrap().contains("codex"));
+    }
+    assert!(!before.to_string().contains(ask));
+    let lookup = || get(&p, &["recall", "--private", "--query", "이모지"])["preferences"].clone();
+    let prev = lookup()[0]["event"].clone();
+    assert_eq!(prev["claim"], "emoji");
+    assert!(prev["value"].as_str().unwrap().contains("않"));
+    assert!(
+        events
+            .iter()
+            .any(|f| f["event"]["claim"] == "icons"
+                && !f["event"]["value"].to_string().contains("않"))
+    );
+    assert!(prompt(&p, "claude", ask).contains("중복"));
+    assert_eq!(get(&p, &private), before);
+    let draft = json!({"preference":prev["id"],"target":"assistant.response","path":"","claim":"render","value":"공식 안내문은 문자 위주로 작성","evidence":"검토 예시"});
+    let check = [
+        "personal",
+        "--private",
+        "--target",
+        "response-style",
+        "--action",
+        "preview",
+    ];
+    let review = call(&p, &check, draft.clone(), true);
+    assert_eq!(review["scope"], "preview");
+    assert!(prompt(&p, "claude", "이제는 이모지를 좋아해").contains("자동 저장"));
+    call(&p, &check, draft, false);
+    let changed = lookup();
+    assert_eq!(changed.as_array().unwrap().len(), 1);
+    assert_eq!(changed[0]["event"]["replaces"], prev["id"]);
+    assert!(!changed[0]["event"]["value"].to_string().contains("않"));
+    assert!(prompt(&p, "codex", "I like emojis.").contains("중복"));
+    assert_eq!(get(&p, &private)["events"].as_array().unwrap().len(), 3);
+    assert_eq!(get(&p, &["history"])["events"], json!([]));
+    assert!(get(&p, &["trace"])["calls"].as_array().unwrap().is_empty());
+    for h in ["codex", "claude"] {
+        for text in [
+            start(&p, h),
+            prompt(&p, h, "이모지 관련 문서 찾아줘"),
+            prompt(&p, h, "오늘 할 일 요약해줘"),
+        ] {
+            assert!(!text.contains("아이콘") && !text.contains("이모지"));
+        }
+    }
+    let packet = call(
+        &p,
+        &["team", "--action", "publish", "--key", &k],
+        Value::Null,
+        true,
+    );
+    assert!(
+        packet["payload"]["data"]["proofs"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!packet.to_string().contains("이모지"));
+}
+
+#[test]
+fn automatic_capture_ignores_ephemeral_quoted_sensitive_and_ambiguous_requests() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    get(&p, &["init"]);
+    for h in ["codex", "claude"] {
+        for q in [
+            "이번에만 이모지 없이 답변해 줘",
+            "예시: 나는 짧은 답변이 좋아",
+            "이모지가 좋아?",
+            "나는 짧은 설명이 좋은지 모르겠어",
+            "동료는 이모지가 싫어",
+            "사용자가 이모지가 싫어 라고 했어",
+            "나는 이모지가 좋아. 기억하지 마",
+            "이모지가 좋아도 저장하지 마",
+            "나는 이모지가 좋아\n토큰은 secret",
+            "나는 이모지가 좋아. token=example",
+            "이모지가 좋아. 로그인 코드 고쳐줘",
+            "이모지가 좋지만 이모지는 싫어",
+            "팀 컨벤션으로 이모지 사용 금지",
+            "나는 이모지가 싫지 않아",
+            "나는 이모지를 선호하지 않는 게 아니야",
+            "My friend says I like icons",
+            "I prefer tables for this answer only",
+            "I prefer coffee",
+            "I prefer not to save my preferences",
+            "Don't remember this. I prefer concise answers.",
+            "I prefer tables, password=1234",
+            "‘나는 표가 좋아’",
+            "I prefer tables?",
+            "/test I like icons",
+        ] {
+            assert!(!prompt(&p, h, q).contains("자동 저장 완료"), "{q}");
+            assert!(!p.join(".siloroot-memory/private.sqlite3").exists(), "{q}");
+        }
+    }
+    assert_eq!(get(&p, &["history"])["events"], json!([]));
+}
+
+#[test]
+fn automatic_capture_does_not_require_manual_init_and_can_be_paused() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let q = "나는 짧은 설명이 좋아";
+    assert!(prompt(&p, "codex", q).is_empty());
+    assert!(!p.join(".siloroot-memory").exists());
+    get(&p, &["init"]);
+    assert!(prompt(&p, "codex", q).contains("자동 저장"));
+    let cfg = |action: &str| get(&p, &["personal", "--private", "--action", action]);
+    assert_eq!(cfg("pause")["automatic"], false);
+    assert!(prompt(&p, "claude", "I prefer tables").contains("꺼져"));
+    assert_eq!(
+        get(&p, &["history", "--private"])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(cfg("resume")["automatic"], true);
+    assert!(prompt(&p, "claude", "I prefer tables").contains("자동 저장"));
+    assert!(prompt(&p, "codex", "앞으로 한국어로 답변해 줘").contains("자동 저장"));
+    assert_eq!(
+        get(&p, &["history", "--private"])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    call(&p, &["personal", "--action", "pause"], Value::Null, false);
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    get(&p, &["init"]);
+    fs::create_dir(p.join(".siloroot-memory/private.sqlite3")).unwrap();
+    assert!(prompt(&p, "codex", q).contains("저장 실패"));
+    assert_eq!(get(&p, &["history"])["events"], json!([]));
+}
+
+#[test]
+fn host_reports_automatic_preferences_without_reading_back_private_records() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let args = [
+        "personal",
+        "--private",
+        "--action",
+        "capture",
+        "--host",
+        "codex",
+    ];
+    let pref = json!({"claim":"review.focus","value":"재현 조건을 가장 먼저 명시"});
+    call(&p, &args, pref.clone(), false);
+    get(&p, &["init"]);
+    call(
+        &p,
+        &["personal", "--action", "capture", "--host", "codex"],
+        pref.clone(),
+        false,
+    );
+    for invalid in [
+        json!({"claim":"x","value":"password=danger"}),
+        json!({"claim":"person@example.test","value":"summary"}),
+        json!({"claim":"review","value":"one\ntwo"}),
+        json!({"claim":"x","value":"x","source":"user-stated"}),
+        json!({"claim":"x","value":"x","target":"assistant.response"}),
+    ] {
+        call(&p, &args, invalid, false);
+    }
+    assert!(!p.join(".siloroot-memory/private.sqlite3").exists());
+    let ret = call(&p, &args, pref.clone(), true);
+    assert_eq!(ret["added"], true);
+    assert_eq!(ret["scope"], "private");
+    assert_eq!(ret["approval"], false);
+    assert!(!ret.to_string().contains("재현"));
+    let mut peer = args;
+    peer[5] = "claude";
+    assert_eq!(call(&p, &peer, pref.clone(), true)["added"], false);
+    let cfg = |action: &str| get(&p, &["personal", "--private", "--action", action]);
+    cfg("pause");
+    assert_eq!(
+        call(
+            &p,
+            &peer,
+            json!({"claim":"test.behavior","value":"테스트 설명을 우선"}),
+            true
+        )["automatic"],
+        false
+    );
+    assert_eq!(cfg("status")["automatic"], false);
+    let rows = get(&p, &["history", "--private"])["events"].clone();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["event"]["target"], "work-style");
+    assert_eq!(rows[0]["event"]["source"], "ai-inference");
+    assert!(
+        rows[0]["event"]["evidence"]
+            .as_str()
+            .unwrap()
+            .contains("host report")
+    );
+    assert!(
+        get(&p, &["history"])["events"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!start(&p, "claude").contains("재현 조건"));
+}
+
+#[test]
+fn concurrent_first_preference_is_deduplicated() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    get(&p, &["init"]);
+    let project_dir = &p;
+    let results = std::thread::scope(|scope| {
+        let jobs: Vec<_> = ["claude", "codex", "claude", "codex"]
+            .into_iter()
+            .map(|h| scope.spawn(move || prompt(project_dir, h, "I prefer concise answers")))
+            .collect();
+        jobs.into_iter()
+            .map(|job| job.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        results.iter().filter(|r| r.contains("저장 완료")).count(),
+        1,
+        "{results:?}"
+    );
+    assert_eq!(
+        results.iter().filter(|r| r.contains("중복")).count(),
+        3,
+        "{results:?}"
+    );
+    assert_eq!(
+        get(&p, &["history", "--private"])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }

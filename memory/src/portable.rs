@@ -1,4 +1,4 @@
-//! Explicit private preferences and a read-only projection of one topic.
+//! Project-local private preferences and a read-only projection of one topic.
 use crate::{Args, BUILD, db::*, model::*, query, questions};
 use anyhow::{Result, ensure};
 use rusqlite::TransactionBehavior;
@@ -142,10 +142,10 @@ fn convention(a: &Args) -> Result<Value> {
 }
 
 pub fn personal(a: &Args) -> Result<Value> {
-    ensure!(
-        a.has("private") && safe(a.get("target")),
-        "explicit private target required"
-    );
+    ensure!(a.has("private"), "explicit private target required");
+    if a.get("action") == "capture" {
+        return host_capture(a);
+    }
     ensure!(
         a.opts.keys().all(|k| matches!(
             k.as_str(),
@@ -153,6 +153,34 @@ pub fn personal(a: &Args) -> Result<Value> {
         )),
         "unsupported personal option"
     );
+    if matches!(a.get("action"), "pause" | "resume" | "status") {
+        ensure!(
+            !a.has("target") && !a.has("revision"),
+            "capture setting is project-local"
+        );
+        if a.get("action") == "status" {
+            let ready = a
+                .root
+                .join(".siloroot-memory/private.sqlite3")
+                .try_exists()?;
+            let enabled = !ready || automatic_enabled(&open(a, false)?)?;
+            return Ok(json!({"scope":"private","automatic":enabled,"initialized":ready}));
+        }
+        ensure!(
+            a.root.join(".siloroot-memory/shared.sqlite3").is_file(),
+            "initialize the project first"
+        );
+        let mut c = open(a, true)?;
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO settings (k,v) VALUES ('auto-preferences',?)",
+            [a.get("action")],
+        )?;
+        let automatic = automatic_enabled(&tx)?;
+        tx.commit()?;
+        return Ok(json!({"scope":"private","automatic":automatic}));
+    }
+    ensure!(safe(a.get("target")), "explicit private target required");
     match a.get("action") {
         "preview" | "propose" => return convention(a),
         "" if !a.has("revision") => (),
@@ -166,6 +194,127 @@ pub fn personal(a: &Args) -> Result<Value> {
     let target = a.get("target");
     let mut c = open(a, false)?;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let (id, added) = write_preference(&tx, target, p, false)?;
+    tx.commit()?;
+    Ok(json!({"id":id,"added":added,"scope":"private","approval":false}))
+}
+
+fn automatic_enabled(c: &rusqlite::Connection) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT coalesce((SELECT v FROM settings WHERE k='auto-preferences'),'resume')='resume'",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+/// A host can recognize an explicit work preference beyond the fixed
+/// vocabulary. Keep this interpretation on its own, unconfirmed branch.
+fn host_capture(a: &Args) -> Result<Value> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Summary {
+        claim: String,
+        value: String,
+    }
+    let host = a.get("host");
+    ensure!(
+        matches!(host, "claude" | "codex")
+            && a.opts.keys().all(|k| matches!(
+                k.as_str(),
+                "host" | "private" | "root" | "action" | "schema" | "json"
+            )),
+        "invalid capture options"
+    );
+    ensure!(
+        a.root.join(".siloroot-memory/shared.sqlite3").is_file(),
+        "initialize the project first"
+    );
+    let Summary { claim, value } = serde_json::from_value(input()?)?;
+    let risk = crate::migrate::risk_pattern()?;
+    ensure!(
+        safe(&claim)
+            && claim.len() <= 80
+            && !claim.contains(['/', '@'])
+            && !risk.is_match(&claim)
+            && !value.trim().is_empty()
+            && value.chars().count() <= 160
+            && !value.chars().any(char::is_control)
+            && !risk.is_match(&value)
+            && !value.contains("://")
+            && !value.contains('@'),
+        "provide a short, non-sensitive work preference"
+    );
+    let mut c = open(a, true)?;
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !automatic_enabled(&tx)? {
+        return Ok(json!({"automatic":false,"scope":"private","added":false,"approval":false}));
+    }
+    let report = Personal {
+        claim,
+        value: value.trim().to_string(),
+        source: "ai-inference".into(),
+        evidence: format!("host report · {host}"),
+        previous: String::new(),
+    };
+    let (_, added) = write_preference(&tx, "work-style", report, true)?;
+    tx.commit()?;
+    Ok(
+        json!({"automatic":true,"added":added,"scope":"private","source":"ai-inference","approval":false}),
+    )
+}
+
+/// The hook receives only counts. No previous statement, private ID or
+/// conversation is passed to a host or written to a shared trace.
+pub fn capture(root: &Path, host: &str, items: crate::preference::Items) -> Result<Option<usize>> {
+    let mut private = Args {
+        root: root.to_owned(),
+        ..Default::default()
+    };
+    private.opts.insert("private".into(), "true".into());
+    let mut c = open(&private, true)?;
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !automatic_enabled(&tx)? {
+        return Ok(None);
+    }
+    let mut added = 0;
+    for (claim, value) in items {
+        let p = Personal {
+            claim: claim.into(),
+            value,
+            source: "user-stated".into(),
+            evidence: format!("explicit preference · {host}/UserPromptSubmit"),
+            previous: String::new(),
+        };
+        let (_, fresh) = write_preference(&tx, "response-style", p, true)?;
+        added += usize::from(fresh);
+    }
+    tx.commit()?;
+    Ok(Some(added))
+}
+
+// Compare and append under the same writer lock across hosts. Manual
+// edits still need an exact predecessor ID and reject stale writes.
+fn write_preference(
+    tx: &rusqlite::Transaction<'_>,
+    target: &str,
+    mut p: Personal,
+    automatic: bool,
+) -> Result<(String, bool)> {
+    use rusqlite::OptionalExtension;
+    let current: Option<(String, bool)> = tx.query_row(
+        "SELECT id,json_extract(body,'$.value')=?4 FROM events WHERE batch='' AND actor='local-report'
+         AND json_extract(body,'$.target')=?1 AND json_extract(body,'$.claim')=?2
+         AND json_extract(body,'$.source')=?3 ORDER BY rowid DESC LIMIT 1",
+        rusqlite::params![target, p.claim, p.source, p.value],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?;
+    let head = current.as_ref().map(|(id, _)| id.as_str());
+    if automatic {
+        if let Some((id, true)) = &current {
+            return Ok((id.clone(), false));
+        }
+        p.previous = head.unwrap_or_default().to_owned();
+    }
     let id = hash(serde_json::to_vec(&(
         "personal",
         target,
@@ -175,22 +324,11 @@ pub fn personal(a: &Args) -> Result<Value> {
         &p.evidence,
         &p.previous,
     ))?);
-    let head: Option<String> = {
-        use rusqlite::OptionalExtension;
-        tx.query_row(
-            "SELECT id FROM events WHERE batch='' AND actor='local-report'
-          AND json_extract(body,'$.target')=? AND json_extract(body,'$.claim')=?
-          AND json_extract(body,'$.source')=? ORDER BY rowid DESC LIMIT 1",
-            rusqlite::params![target, p.claim, p.source],
-            |r| r.get(0),
-        )
-        .optional()?
-    };
-    if head.as_deref() == Some(&id) {
-        return Ok(json!({"id":id,"added":false,"scope":"private","approval":false}));
+    if head == Some(id.as_str()) {
+        return Ok((id, false));
     }
     ensure!(
-        head.as_deref().unwrap_or("") == p.previous,
+        head.unwrap_or("") == p.previous,
         "check the current preference and supply previous"
     );
     let e = Event {
@@ -204,9 +342,8 @@ pub fn personal(a: &Args) -> Result<Value> {
         replaces: p.previous,
         ..Default::default()
     };
-    insert(&tx, &e, "local-report", "")?;
-    tx.commit()?;
-    Ok(json!({"id":id,"added":true,"scope":"private","approval":false}))
+    insert(tx, &e, "local-report", "")?;
+    Ok((id, true))
 }
 
 // Data is always indented and line breaks are normalized. A copied remark
