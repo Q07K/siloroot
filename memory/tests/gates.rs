@@ -519,3 +519,41 @@ fn gate7() {
         }
     }
 }
+
+#[test]
+fn gate4_ranking() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    get(p, &["init"]);
+    let src = d.path().join("old");
+    let docs = src.join(".siloroot/shared");
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::write(docs.join("graph.md"),"---\ntype: decision\n---\n## 결정\n- 그래프 500개 제한\n### 예외\n- 그래프 500개 제한은 가속 실패 시 적용\n").unwrap();
+    std::fs::write(
+        docs.join("roadmap.md"),
+        "---\ntype: roadmap\n---\n".to_string() + &"- 그래프 500개 제한 적용\n".repeat(12),
+    )
+    .unwrap();
+    let source = src.to_str().unwrap();
+    let plan = get(p, &["migrate", "--source", source, "--action", "plan"]);
+    get(
+        p,
+        &[
+            "migrate",
+            "--source",
+            source,
+            "--action",
+            "apply",
+            "--revision",
+            plan["revision"].as_str().unwrap(),
+        ],
+    );
+    let r = get(p, &["recall", "--query", "그래프 500개 제한은 왜 생겼어"]);
+    assert_eq!(r["candidates"][0]["event"]["category"], "exception");
+    assert_ne!(
+        r["candidates"][0]["event"]["target"],
+        r["candidates"][1]["event"]["target"]
+    );
+    assert_eq!(r["partial"], true);
+}

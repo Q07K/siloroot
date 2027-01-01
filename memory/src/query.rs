@@ -90,15 +90,47 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     let at = now();
     let known = clock(a.get("known-at"), &at)?;
     let asof = clock(a.get("as-of"), &at)?;
-    let facts = facts(c, &known, &asof)?;
     let terms = a
         .get("query")
         .split(|x: char| !x.is_alphanumeric())
-        .filter(|s| s.chars().count() > 1)
+        .filter(|s| {
+            s.chars().count() > 1
+                && !matches!(
+                    *s,
+                    "알려줘" | "지금도" | "함께" | "원문" | "근거와" | "어떻게" | "확인해줘"
+                )
+        })
         .take(24)
+        .map(|s| {
+            if s.chars().count() >= 3 {
+                s.strip_suffix(['은', '는', '을', '를']).unwrap_or(s)
+            } else {
+                s
+            }
+        })
         .map(str::to_lowercase)
         .collect::<Vec<_>>();
-    let matches = |e: &Event| !target.is_empty() && target == e.target || applies(e, path);
+    let overview = a.cmd == "web/brief" && terms.is_empty() && path.is_empty() && target.is_empty();
+    let mut filter = terms.clone();
+    filter.extend(
+        [target, path]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_lowercase()),
+    );
+    let facts = if overview {
+        facts(c, &known, &asof)?
+    } else {
+        crate::db::filtered(c, &known, &asof, Some(&filter))?
+    };
+    let matches = |e: &Event| {
+        !target.is_empty() && target == e.target
+            || applies(e, path)
+            || (overview && e.kind != "candidate")
+            || (target.is_empty()
+                && path.is_empty()
+                && terms.iter().any(|term| term == &e.target.to_lowercase()))
+    };
     let mut related = BTreeSet::new();
     for f in &facts {
         if matches(&f.event) {
@@ -148,6 +180,11 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             break;
         }
     }
+    let decided = facts
+        .iter()
+        .filter(|x| matches!(x.event.kind.as_str(), "adopt" | "defer"))
+        .map(|x| x.event.subject.as_str())
+        .collect::<BTreeSet<_>>();
     let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
     let mut pending = vec![];
     let mut candidates = vec![];
@@ -157,11 +194,23 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         let direct = required.contains(e.id.as_str())
             || matches(e)
             || e.path.is_empty() && related.contains(e.target.as_str());
-        let weight = score(e, &terms);
+        let mut weight = score(e, &terms) * 10;
+        if weight > 0 {
+            weight += match e.category.as_str() {
+                "exception" => 9,
+                "decision" | "policy" | "convention" => 7,
+                "issue" => 4,
+                _ => 0,
+            };
+            if e.value.chars().count() > 280 {
+                weight = weight.saturating_sub(5)
+            }
+        }
         if matches!(
             e.kind.as_str(),
             "proposal" | "candidate" | "experience" | "example" | "inference"
-        ) && (weight > 0 || direct)
+        ) && (weight > 0 || direct || overview)
+            && !decided.contains(e.id.as_str())
         {
             candidates.push((weight, f));
         }
@@ -204,7 +253,11 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                 Some(_) => "reported-match",
                 None => "unverified",
             };
-            let check = implementation(a, e)?;
+            let check = if a.has("known-at") || a.has("as-of") || a.has("revision") {
+                None
+            } else {
+                implementation(a, e)?
+            };
             let state = check
                 .as_ref()
                 .and_then(|r| r["state"].as_str())
@@ -216,8 +269,13 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .sort_by_key(|(score, f)| (std::cmp::Reverse(*score), std::cmp::Reverse(&f.recorded)));
     let limit = a.get("limit").parse::<usize>().unwrap_or(5).clamp(1, 30);
     let partial = candidates.len() > limit;
-    let refs = candidates
+    let mut seen = BTreeSet::new();
+    let (first, rest): (Vec<_>, Vec<_>) = candidates
         .into_iter()
+        .partition(|(_, f)| seen.insert(&f.event.target));
+    let refs = first
+        .into_iter()
+        .chain(rest)
         .take(limit)
         .map(|(_, f)| f)
         .collect::<Vec<_>>();

@@ -134,10 +134,26 @@ pub fn insert(c: &Connection, e: &Event, actor: &str, batch: &str) -> Result<boo
     Ok(true)
 }
 pub fn facts(c: &Connection, known: &str, asof: &str) -> Result<Vec<Fact>> {
-    let mut s=c.prepare("SELECT body,actor,recorded,effective FROM events WHERE recorded<=? AND effective<=? AND (batch='' OR batch IN (SELECT id FROM batches WHERE active=1)) ORDER BY effective,recorded,id")?;
+    filtered(c, known, asof, None)
+}
+// Native claims and authority are never narrowed by a text search.
+pub fn filtered(
+    c: &Connection,
+    known: &str,
+    asof: &str,
+    terms: Option<&[String]>,
+) -> Result<Vec<Fact>> {
+    let mut s=c.prepare("SELECT body,actor,recorded,effective FROM events WHERE recorded<=? AND effective<=?
+        AND (batch='' OR (batch IN (SELECT id FROM batches WHERE active=1)
+        AND (?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(?3) AS term WHERE instr(lower(events.body), term.value)>0))))
+        ORDER BY effective,recorded,id")?;
     let scope = setting(c, "scope")?;
     let mut list = Vec::new();
-    let mut rows = s.query([known, asof])?;
+    let mut rows = s.query(params![
+        known,
+        asof,
+        terms.map(serde_json::to_string).transpose()?
+    ])?;
     while let Some(r) = rows.next()? {
         list.push(Fact {
             event: serde_json::from_str(&r.get::<_, String>(0)?)?,

@@ -25,7 +25,7 @@ pub fn command(a: &Args) -> Result<Value> {
     let market = if codex {
         json!({"name":NAME,"interface":{"displayName":"SiloRoot Memory"},"plugins":[{"name":NAME,"source":{"source":"local","path":"./plugins/siloroot-memory"},"policy":{"installation":"AVAILABLE","authentication":"ON_INSTALL"},"category":"Developer Tools"}]})
     } else {
-        json!({"name":NAME,"owner":{"name":"Q07K"},"plugins":[{"name":NAME,"source":"./plugins/siloroot-memory","description":"SiloRoot Rust memory"}]})
+        json!({"name":NAME,"metadata":{"description":"Local SiloRoot memory tools"},"owner":{"name":"Q07K"},"plugins":[{"name":NAME,"source":"./plugins/siloroot-memory","description":"SiloRoot Rust memory"}]})
     };
     write(
         &out.join(if codex {
@@ -35,7 +35,13 @@ pub fn command(a: &Args) -> Result<Value> {
         }),
         &market.to_string(),
     )?;
-    let mut manifest = json!({"name":NAME,"version":env!("CARGO_PKG_VERSION"),"description":"Local Rust project memory, independent of Markdown","skills":"./skills/"});
+    let mut manifest = json!({"name":NAME,"author":{"name":"Q07K"},"version":env!("CARGO_PKG_VERSION"),"description":"Local Rust project memory, independent of Markdown","skills":"./skills/"});
+    write(&plugin.join("LICENSE"), include_str!("../../LICENSE"))?;
+    write(&plugin.join("README.md"), include_str!("../README.md"))?;
+    write(
+        &plugin.join("assets/icon.svg"),
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" stroke="#14736b" fill="white" stroke-width="2.5"><path d="M6 10v4l10 7 10-7v-4M16 21V11" fill="none"/><circle cx="6" cy="7" r="3"/><circle cx="16" cy="8" r="3"/><circle cx="26" cy="7" r="3"/><circle cx="16" cy="24" r="3"/></svg>"##,
+    )?;
     if codex {
         manifest["hooks"] = json!("./hooks/hooks.json");
     }

@@ -12,20 +12,19 @@ pub fn registration() -> &'static str {
     let mut in_plugin = false;
     let mut enabled = 0;
     let mut ours = false;
+    let mut active = false;
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
             in_plugin = line.starts_with("[plugins.") && line.contains("siloroot");
-            ours = line.contains("siloroot-memory@siloroot-memory") || ours;
+            ours = line.contains("siloroot-memory@siloroot-memory");
         } else if in_plugin && line.replace(' ', "") == "enabled=true" {
             enabled += 1;
+            active |= ours;
         }
     }
     if enabled > 1 {
         "duplicate"
-    } else if enabled == 1
-        && ours
-        && text.contains("[plugins.\"siloroot-memory@siloroot-memory\"]\nenabled = true")
-    {
+    } else if enabled == 1 && active {
         "single-configured"
     } else {
         "unknown"
@@ -104,6 +103,13 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             notes.push(format!(
                 "재검토 후보 {} · 변경 {} · 확인 필요 {}",
                 x["subject"], x["changed"], x["remaining"]
+            ));
+        }
+        for d in r["decisions"].as_array().into_iter().flatten().take(3) {
+            let e = &d["decision"]["event"];
+            notes.push(format!(
+                "채택 {} · {} · {} · 구현 {}",
+                e["id"], e["claim"], e["value"], d["implementation"]
             ));
         }
         for f in r["candidates"].as_array().into_iter().flatten().take(3) {
