@@ -1,5 +1,8 @@
 mod db;
+mod migrate;
 mod model;
+mod package;
+mod plugin;
 mod query;
 mod team;
 use anyhow::{Result, bail, ensure};
@@ -75,11 +78,14 @@ pub fn locate(dir: &Path) -> Result<PathBuf> {
 fn run(a: &Args) -> Result<Value> {
     match a.cmd.as_str() {
         "doctor" | "--version" => Ok(
-            json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":"unknown","storage":1}),
+            json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":plugin::registration(),"storage":1}),
         ),
         "init" | "record" | "history" | "rebuild" => db::command(a),
         "brief" | "recall" | "check" | "trace" | "explain" => query::command(a),
         "keygen" | "decide" | "sign" | "approve" => team::command(a),
+        "hook" => plugin::hook(a.get("host"), db::input()?),
+        "package" => package::command(a),
+        "migrate" => migrate::command(a),
         _ => bail!("unknown command"),
     }
 }

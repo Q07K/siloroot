@@ -186,3 +186,107 @@ fn gate2() {
     );
     assert_eq!(p.read_dir().unwrap().count(), 1);
 }
+
+#[test]
+fn gate3() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    get(p, &["init"]);
+    let market = d.path().join("market");
+    let opts = [
+        "package",
+        "--out",
+        market.to_str().unwrap(),
+        "--host",
+        "codex",
+    ];
+    get(p, &opts);
+    let plugin = market.join("plugins/siloroot-memory");
+    assert!(plugin.join(".codex-plugin/plugin.json").is_file());
+    let bin = plugin.join("bin").join(if cfg!(windows) {
+        "siloroot.exe"
+    } else {
+        "siloroot"
+    });
+    let home = d.path().join("profile");
+    std::fs::create_dir(&home).unwrap();
+    let config = home.join("config.toml");
+    std::fs::write(
+        &config,
+        "[plugins.\"siloroot-memory@siloroot-memory\"]\nenabled = true\n",
+    )
+    .unwrap();
+    let run = |event: &str| {
+        let mut child = Command::new(&bin)
+            .env("CODEX_HOME", &home)
+            .current_dir(p)
+            .args(["hook", "--host", "codex"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = json!({"cwd":p,"hook_event_name":event,"prompt":"payment","tool_name":"apply_patch","tool_input":{"patch":"*** Begin Patch\n*** Update File: src/pay.rs\n*** End Patch"}});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.to_string().as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(run("SessionStart").contains("single-configured"));
+    call(p, &["record"], event("p", "proposal", "3"), true);
+    assert!(run("UserPromptSubmit").contains("retries"));
+    assert!(run("PreToolUse").contains("brief"));
+    run("PostToolUse");
+    assert_eq!(get(p, &["history"])["events"][1]["event"]["kind"], "report");
+    assert!(get(p, &["trace"]).to_string().contains("codex/PostToolUse"));
+    std::fs::write(&config,"[plugins.\"siloroot-memory@siloroot-memory\"]\nenabled = true\n[plugins.\"siloroot@siloroot\"]\nenabled = true\n").unwrap();
+    assert!(run("SessionStart").contains("duplicate"));
+}
+
+#[test]
+fn gate4() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    get(p, &["init"]);
+    let source = d.path().join("original");
+    let docs = source.join(".siloroot/shared");
+    std::fs::create_dir_all(&docs).unwrap();
+    let file = docs.join("limit.md");
+    let text = "---\ntype: decision\nstatus: 확정\n---\n# CSV\n## 결정\n- 3000행\n### 예외 사항\n- 관리자 5000행\n";
+    std::fs::write(&file, text).unwrap();
+    std::fs::write(docs.join("skip.md"), "private/test.md").unwrap();
+    std::fs::write(docs.join("img.jpg"), "x").unwrap();
+    let src = source.to_str().unwrap();
+    let plan = get(p, &["migrate", "--source", src, "--action", "plan"]);
+    assert_eq!(plan["files"], 3);
+    assert_eq!(plan["converted"], 1);
+    let rev = plan["revision"].as_str().unwrap();
+    let apply = [
+        "migrate",
+        "--source",
+        src,
+        "--action",
+        "apply",
+        "--revision",
+        rev,
+    ];
+    std::fs::write(&file, "changed").unwrap();
+    call(p, &apply, json!(null), false);
+    std::fs::write(&file, text).unwrap();
+    assert_eq!(get(p, &apply)["added"], 3);
+    assert_eq!(get(p, &apply)["added"], 0);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    std::fs::rename(&source, d.path().join("detached")).unwrap();
+    let found = get(p, &["recall", "--query", "5000행"]);
+    assert_eq!(found["candidates"][0]["event"]["category"], "exception");
+    assert_eq!(found["decisions"], json!([]));
+    call(p, &["record"], event("retained", "proposal", "later"), true);
+    get(p, &["migrate", "--action", "rollback"]);
+    assert_eq!(get(p, &["history"])["events"].as_array().unwrap().len(), 1);
+}
