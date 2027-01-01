@@ -1,0 +1,181 @@
+use super::*;
+
+fn prompt(p: &Path, host: &str, text: &str) -> String {
+    call(
+        p,
+        &["hook", "--host", host],
+        json!({"cwd":p,"session_id":"test","hook_event_name":"UserPromptSubmit","prompt":text}),
+        true,
+    )["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn approve(p: &Path, key: &str, id: &str, mut proposal: Value) {
+    let subject = format!("prop-{id}");
+    proposal["id"] = json!(subject);
+    proposal["kind"] = json!("proposal");
+    call(p, &["record"], proposal, true);
+    call(
+        p,
+        &["approve", "--key", key],
+        json!({"id":id,"kind":"adopt","subject":subject,"evidence":"team review"}),
+        true,
+    );
+}
+
+fn order_rules(p: &Path, key: &str, renamed: bool) {
+    for (i, (claim, value)) in [
+        ("error.format", "공통 오류 형식 사용"),
+        ("payment.refund", "기존 결제 모듈에서 환불"),
+        ("shipping.block", "주문 취소는 배송 시작 후 금지"),
+        (
+            if renamed {
+                "cancel.exception"
+            } else {
+                "shipping.exception"
+            },
+            "관리자 승인 시에만 예외",
+        ),
+        ("state.tx", "상태 변경을 트랜잭션으로 처리"),
+        ("test.style", "취소 테스트 규칙 사용"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut e = json!({"target":"order-cancel","path":"src/cancel.rs","claim":claim,"value":value,"evidence":"scope","category":"policy"});
+        if i == 3 {
+            e["links"] = json!([{"relation":"exception","to":"rule3"}]);
+        }
+        approve(p, key, &format!("rule{}", i + 1), e);
+    }
+}
+
+#[test]
+fn planning_delivery() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    order_rules(p, &key, false);
+    let mut failed = vec![];
+    for host in ["codex", "claude"] {
+        for (expected, requests) in [
+            (
+                6,
+                &[
+                    "주문 취소 API 만들어 줘",
+                    "주문을 취소하려면?",
+                    "주문 취소는 언제 가능해?",
+                    "배송 시작 후 취소 가능해?",
+                    "관리자 승인 예외도 넣자",
+                    "취소 테스트 작성해줘",
+                    "기존 결제 모듈에서 환불하는 코드 봐줘",
+                    "환불은 어느 모듈이야?",
+                    "order-cancel 변경",
+                    "src/cancel.rs 수정해줘",
+                    "주문취소 처리해줘",
+                    "배송 후 주문을 취소해도 돼?",
+                ][..],
+            ),
+            (
+                0,
+                &[
+                    "로그인 API 만들어 줘",
+                    "상품 목록 정렬해줘",
+                    "검색 색인 속도 개선",
+                    "버튼 색상 변경",
+                    "CI가 느린 이유가 뭘까?",
+                    "세션 시작 시 에러",
+                    "프린터 모듈 테스트",
+                    "문서 형식 알려줘",
+                ][..],
+            ),
+        ] {
+            for q in requests {
+                let text = prompt(p, host, q);
+                let ids: Vec<_> = (1..=6)
+                    .filter(|i| text.contains(&format!("rule{i}")))
+                    .collect();
+                eprintln!("{host} {q} -> {ids:?} {} chars", text.chars().count());
+                if ids.len() != expected || (expected == 0 && !text.is_empty()) {
+                    failed.push((host, q, ids));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn exception_is_atomic_and_context_does_not_enforce() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    order_rules(p, &key, true);
+    let base = get(p, &["brief", "--path", "other.rs"]);
+    let q = "주문 취소 API 만들어 줘";
+    let other = get(p, &["brief", "--path", "other.rs", "--query", q]);
+    assert_eq!(other["decision_id"], base["decision_id"]);
+    assert_eq!(other["decisions"], json!([]));
+    for host in ["codex", "claude"] {
+        let text = prompt(p, host, q);
+        assert!(text.contains("rule3") && text.contains("rule4") && text.contains("예외"));
+    }
+    approve(
+        p,
+        &key,
+        "long",
+        json!({"target":"order-cancel","path":"src/cancel.rs","claim":"long","value":"가".repeat(2000),"evidence":"test","links":[{"relation":"exception","to":"rule3"}]}),
+    );
+    let text = prompt(p, "codex", q);
+    assert!(
+        text.contains("생략") && text.contains("recall") && text.chars().count() <= 1800,
+        "{text}"
+    );
+    assert_eq!(text.contains("rule3"), text.contains("rule4"));
+    assert!(!text.contains("rule3") && text.contains("rule1"));
+    call(
+        p,
+        &["approve", "--key", &key],
+        json!({"id":"withdrawn","kind":"withdraw","subject":"prop-long","replaces":"long","evidence":"obsolete"}),
+        true,
+    );
+    let after = prompt(p, "codex", q);
+    assert!(after.contains("rule3") && after.contains("rule4") && !after.contains("생략"));
+    let advisory = get(p, &["recall", "--query", q]);
+    assert_eq!(advisory["related_decisions"].as_array().unwrap().len(), 6);
+    assert_eq!(advisory["blockers"], json!([]));
+    call(
+        p,
+        &["record"],
+        json!({"id":"ref","target":"notes","kind":"inference","claim":"Decision","value":"Facilitation","evidence":"example"}),
+        true,
+    );
+    assert!(prompt(p, "codex", "CI").is_empty());
+}
+
+#[test]
+fn file_beats_recency() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    get(p, &["init"]);
+    for name in ["standard", "cold"] {
+        call(
+            p,
+            &["checkpoint"],
+            json!({"target":"stock","summary":"재고 작업","next":name,"path":format!("src/{name}.json"),"evidence":"check"}),
+            true,
+        );
+    }
+    for q in ["src/standard.json 이어서 하자", "standard.json 이어서 하자"] {
+        let r = get(p, &["resume", "--query", q]);
+        assert_eq!(r["path"], "src/standard.json", "{q}");
+    }
+    assert_eq!(
+        get(p, &["resume", "--query", "src/unknown.json 이어서 하자"])["state"],
+        "clarify"
+    );
+}

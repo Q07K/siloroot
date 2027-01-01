@@ -1,0 +1,161 @@
+//! Search hints are derived from live approvals only. They never seed enforcement.
+use crate::model::*;
+use std::collections::BTreeSet;
+
+pub fn file_hints(prompt: &str) -> BTreeSet<String> {
+    prompt
+        .split(|c: char| !(c.is_alphanumeric() || "._-/\\@".contains(c)))
+        .map(|s| {
+            s.trim_end_matches('.')
+                .trim_start_matches("./")
+                .replace('\\', "/")
+        })
+        .filter(|s| {
+            safe(s)
+                && s.rsplit('/').next().is_some_and(|name| {
+                    name.rsplit_once('.').is_some_and(|(base, ext)| {
+                        !base.is_empty() && ext.starts_with(|c: char| c.is_ascii_alphabetic())
+                    })
+                })
+        })
+        .collect()
+}
+pub fn file_matches(path: &str, hint: &str) -> bool {
+    let name = if hint.contains('/') {
+        path
+    } else {
+        path.rsplit('/').next().unwrap_or("")
+    };
+    name == hint || cfg!(windows) && name.eq_ignore_ascii_case(hint)
+}
+fn stem(s: &str) -> &str {
+    [
+        "하려면",
+        "하는",
+        "에서는",
+        "에서",
+        "으로",
+        "은",
+        "는",
+        "을",
+        "를",
+        "와",
+        "과",
+        "이",
+        "가",
+        "에",
+        "도",
+        "만",
+    ]
+    .into_iter()
+    .find_map(|suffix| {
+        s.strip_suffix(suffix)
+            .filter(|word| word.chars().count() >= 2)
+    })
+    .unwrap_or(s)
+}
+fn words(s: &str) -> BTreeSet<&str> {
+    s.split(|c: char| !c.is_alphanumeric())
+        .map(stem)
+        .filter(|w| {
+            w.chars().count() >= 2
+                && !matches!(
+                    *w,
+                    "api"
+                        | "the"
+                        | "and"
+                        | "test"
+                        | "테스트"
+                        | "시작"
+                        | "형식"
+                        | "변경"
+                        | "사용"
+                        | "처리"
+                        | "모듈"
+                        | "기존"
+                        | "공통"
+                        | "확인"
+                        | "만들어"
+                        | "해줘"
+                        | "작업"
+                        | "코드"
+                        | "프로젝트"
+                        | "규칙"
+                        | "검토"
+                        | "알려줘"
+                )
+        })
+        .collect()
+}
+
+// Include the signed rules for the matched task and file, plus both sides
+// of explicit exception links. Don't expand a match to unrelated paths.
+pub fn related<'a>(
+    prompt: &str,
+    facts: &'a [Fact],
+    retired: &BTreeSet<&String>,
+    required: &BTreeSet<&str>,
+) -> Vec<&'a Fact> {
+    if prompt.is_empty() {
+        return vec![];
+    }
+    let live: Vec<_> = facts
+        .iter()
+        .filter(|f| f.event.kind == "adopt" && !retired.contains(&f.event.id))
+        .collect();
+    let q = prompt.to_lowercase();
+    let files = file_hints(prompt);
+    let tokens = words(&q);
+    let mut ids = required.clone();
+    let mut topics = BTreeSet::new();
+    for f in &live {
+        let e = &f.event;
+        let body = format!("{} {} {}", e.target, e.claim, e.value).to_lowercase();
+        let terms = words(&body);
+        let hit = if files.is_empty() {
+            q.split(|c: char| !c.is_alphanumeric() && !"-_".contains(c))
+                .any(|word| word == e.target.to_lowercase())
+                || !tokens.is_disjoint(&terms)
+                || tokens.iter().any(|q| {
+                    q.chars().count() >= 4
+                        && q.chars().all(|c| ('가'..='힣').contains(&c))
+                        && q.char_indices()
+                            .skip(2)
+                            .any(|(i, _)| terms.contains(&q[..i]) && terms.contains(&q[i..]))
+                })
+        } else {
+            files
+                .iter()
+                .any(|name| file_matches(&e.path, name) || crate::query::applies(e, name))
+        };
+        if hit {
+            topics.insert((&e.target, &e.path));
+        }
+    }
+    for f in &live {
+        if topics.contains(&(&f.event.target, &f.event.path)) {
+            ids.insert(&f.event.id);
+        }
+    }
+    let active: BTreeSet<_> = live.iter().map(|f| f.event.id.as_str()).collect();
+    loop {
+        let n = ids.len();
+        for f in &live {
+            let e = &f.event;
+            for edge in e.links.iter().filter(|l| l.relation == "exception") {
+                if ids.contains(edge.to.as_str()) {
+                    ids.insert(&e.id);
+                }
+                if ids.contains(e.id.as_str()) && active.contains(edge.to.as_str()) {
+                    ids.insert(&edge.to);
+                }
+            }
+        }
+        if ids.len() == n {
+            break;
+        }
+    }
+    live.into_iter()
+        .filter(|f| ids.contains(f.event.id.as_str()) && !required.contains(f.event.id.as_str()))
+        .collect()
+}

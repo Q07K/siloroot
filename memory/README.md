@@ -21,6 +21,14 @@ Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to
 | 10 | Replay two hosts and a new session, verify reasons, current values, separate topics and next steps |
 | 11 | Signed file scope remains stable after questions and handoffs, true conflicts still block both hosts |
 
+## Product checks
+
+Run `cargo test --locked --test gates product:: -- --test-threads=1` for synthetic, model-free host replays. The Windows baseline at `daaf0eb` delivered the full six rules on 0/12 related requests per host with a technical target ID. The eight controls received no context. See `tests/gates/product.rs` for inputs and per-request ID and character counts with `--nocapture`.
+
+1. Planning. Match live signed text, identifiers and file hints. `recall --query` separates `related_decisions` from decisions in scope. Always verify applicability with `brief --path`. Related results cannot change file blockers or the decision ID. Both hosts preserve signed exception groups within a 1,800-character budget and signal omitted groups. Matching is lexical. A missing result does not establish that no rules apply.
+2. Question continuity. Pending.
+3. Review after unrelated work. Pending. Real model use and human outcomes require separate evidence.
+
 ## Resume a project
 
 Initialize once with `siloroot init` for an unsigned trial. For a team, choose an owner at initialization as shown below. A checkpoint is an AI handoff in the selected scope. It cannot issue, replace or revoke policy. Use safe relative paths from the project root. A checkpoint describes one topic, one primary file and its current open questions.

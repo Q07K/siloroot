@@ -31,7 +31,14 @@ fn score(e: &Event, terms: &[String]) -> usize {
     terms
         .iter()
         .map(|q| {
-            if body.contains(q) {
+            let hit = if q.len() <= 3 && q.is_ascii() && q.bytes().all(|c| c.is_ascii_alphabetic())
+            {
+                body.split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|s| s == q)
+            } else {
+                body.contains(q)
+            };
+            if hit {
                 if e.target.contains(q) {
                     4
                 } else if q.chars().next().is_some_and(|c| c.is_ascii_digit()) {
@@ -187,12 +194,14 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     } else {
         crate::db::filtered(c, &known, &asof, Some(&filter))?
     };
+    let hints = crate::relevance::file_hints(&prompt);
     let matches = |e: &Event| {
         !target.is_empty() && target == e.target
             || applies(e, path)
             || (overview && e.kind != "candidate")
             || (target.is_empty()
                 && path.is_empty()
+                && hints.is_empty()
                 && terms.iter().any(|term| term == &e.target.to_lowercase()))
     };
     let retired = facts
@@ -403,6 +412,11 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .map(|(_, f)| f)
         .collect::<Vec<_>>();
     let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
+    if target.is_empty() && path.is_empty() && !overview {
+        out["related_decisions"] = json!(crate::relevance::related(
+            &prompt, &facts, &retired, &required
+        ));
+    }
     let (linked, more) = neighbors(c, &refs)?;
     out["linked_candidates"] = json!(linked);
     out["partial"] =

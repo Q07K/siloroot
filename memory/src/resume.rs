@@ -265,13 +265,29 @@ fn latest(
     let scope = setting(c, "scope")?;
     let q = prompt.to_lowercase();
     let (terms, excluded, specific) = topic(&q);
+    let files = crate::relevance::file_hints(prompt);
+    if files.len() > 1 {
+        return Ok((None, "ambiguous"));
+    }
     let mut tied = false;
     let mut best = None;
     let mut seen = std::collections::BTreeSet::new();
     let mut high = 0;
     while let Some(row) = rows.next()? {
         let e: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
-        if !seen.insert(e.target.clone()) {
+        if let Some(name) = files.first() {
+            if !crate::relevance::file_matches(&e.path, name) {
+                continue;
+            }
+        }
+        if !seen.insert((
+            e.target.clone(),
+            if files.is_empty() {
+                String::new()
+            } else {
+                e.path.clone()
+            },
+        )) {
             continue;
         }
         let text = format!("{} {} {}", e.target, e.value, e.path).to_lowercase();
@@ -282,7 +298,11 @@ fn latest(
         if !tokens.is_disjoint(&excluded) {
             continue;
         }
-        let score = terms.intersection(&tokens).count();
+        let score = if files.is_empty() {
+            terms.intersection(&tokens).count()
+        } else {
+            1
+        };
         if specific && score == 0 {
             continue;
         }

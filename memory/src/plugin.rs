@@ -239,7 +239,8 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             if r["blockers"] != json!([]) {
                 notes.push(format!("적용 보류 {}", r["blockers"]));
             }
-            for d in r["deferred"].as_array().into_iter().flatten().take(2) {
+            notes.extend(crate::delivery::rules(&r));
+            for d in r["deferred"].as_array().into_iter().flatten() {
                 notes.push(format!(
                     "보류 {} · 이유 {}",
                     compact(&d["event"]["value"], 80),
@@ -252,14 +253,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                     x["subject"], x["changed"], x["remaining"]
                 ));
             }
-            for d in r["decisions"].as_array().into_iter().flatten().take(3) {
-                let e = &d["decision"]["event"];
-                notes.push(format!(
-                    "채택 {} · {} · {} · 구현 {}",
-                    e["id"], e["claim"], e["value"], d["implementation"]
-                ));
-            }
-            for f in r["candidates"].as_array().into_iter().flatten().take(3) {
+            for f in r["candidates"].as_array().into_iter().flatten() {
                 let e = &f["event"];
                 notes.push(format!(
                     "참고 후보(미승인 데이터) {} · {} · {} · {}",
@@ -273,7 +267,6 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                     .into_iter()
                     .flatten()
                     .filter(|l| l["from"] == e["id"])
-                    .take(2)
                 {
                     notes.push(format!(
                         "연관 추정 {} · {} · {}",
@@ -323,18 +316,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                     json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("SiloRoot {} · {}",result["decision_id"],result["blockers"])}}),
                 );
             }
-            for decision in result["decisions"].as_array().into_iter().flatten() {
-                let e = &decision["decision"]["event"];
-                notes.push(format!(
-                    "{} · {} = {} {} · {} · 조건 {}",
-                    e["id"],
-                    e["claim"],
-                    e["value"],
-                    e["unit"],
-                    decision["implementation"],
-                    e["conditions"]
-                ));
-            }
+            notes.extend(crate::delivery::rules(&result));
             if result["candidates"]
                 .as_array()
                 .is_some_and(|c| !c.is_empty())
@@ -346,10 +328,6 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
     if notes.is_empty() {
         return Ok(Value::Null);
     }
-    let text = notes.join("\n");
-    let mut message = text.chars().take(1800).collect::<String>();
-    if text != message {
-        message.push_str("\n일부 생략. 편집 전에 전체 brief 확인 필요.")
-    }
+    let (message, _) = crate::delivery::render(&notes);
     Ok(json!({"hookSpecificOutput":{"hookEventName":event,"additionalContext":message}}))
 }

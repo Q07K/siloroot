@@ -12,7 +12,7 @@ async function load(){
  const v=await r.json();if(n!==serial)return;
  $('engine').textContent='Rust · '+v.build+' · 로컬';
  $('alert').textContent=v.blockers.length?'작업 보류 · '+v.blockers.join(', '):'';
- $('count').textContent='채택 '+v.decisions.length+'   ·   보류 '+v.deferred.length+'   ·   인계·작업 보고 '+v.work.length+'   ·   참고 '+v.candidates.length+(v.partial?' (일부 표시)':'');
+ $('count').textContent='채택 '+v.decisions.length+'   ·   관련 기준 '+(v.related_decisions?.length||0)+'   ·   보류 '+v.deferred.length+'   ·   인계·작업 보고 '+v.work.length+'   ·   참고 '+v.candidates.length+(v.partial?' (일부 표시)':'');
  $('id').textContent='판정 ID  '+v.decision_id;
  function item(label,f,row){
  const e=f.event,b=add($('items'),'button','');
@@ -33,7 +33,7 @@ async function load(){
  line('관계',e.links.map(l=>l.relation+' → '+l.to).join('\n'),'code');
  };
  }
- v.decisions.forEach(r=>item('채택',r.decision,r));v.deferred.forEach(f=>item('보류',f));v.work.forEach(f=>item('보고',f));v.candidates.forEach(f=>item('미승인 참고',f));
+ v.decisions.forEach(r=>item('채택',r.decision,r));v.related_decisions?.forEach(f=>item('관련 채택 · 적용 범위 확인 필요',f));v.deferred.forEach(f=>item('보류',f));v.work.forEach(f=>item('보고',f));v.candidates.forEach(f=>item('미승인 참고',f));
  if($('items').firstChild)$('items').firstChild.click();else add($('items'),'small','일치하는 기록이 없습니다.');
  for(const x of v.reconsider||[])add($('detail'),'p','재검토 · '+x.changed.join(', ')+' 변경 / 확인 필요 · '+x.remaining.join(', '));
 }

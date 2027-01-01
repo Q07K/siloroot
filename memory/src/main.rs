@@ -1,10 +1,12 @@
 mod db;
+mod delivery;
 mod experience;
 mod migrate;
 mod model;
 mod package;
 mod plugin;
 mod query;
+mod relevance;
 mod resume;
 mod team;
 mod web;

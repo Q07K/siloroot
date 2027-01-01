@@ -34,6 +34,8 @@ jobs:
             cargo test --release --locked --test gates "gate$gate" -- --exact --test-threads=1 | tee gate.log
             grep -q '1 passed' gate.log
           done
+      - name: Check delivery and continuity across both hosts
+        run: cargo test --release --locked --test gates product:: -- --test-threads=1
       - name: Build host artifacts
         run: |
           set -e

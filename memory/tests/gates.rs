@@ -6,6 +6,8 @@ use std::{
 };
 use tempfile::tempdir;
 const BIN: &str = env!("CARGO_BIN_EXE_siloroot");
+#[path = "gates/product.rs"]
+mod product;
 fn call(root: &Path, args: &[&str], body: Value, ok: bool) -> Value {
     let mut p = Command::new(BIN)
         .current_dir(root)
