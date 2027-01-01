@@ -3,6 +3,7 @@ mod customer;
 mod db;
 mod delivery;
 mod experience;
+mod learning;
 mod migrate;
 mod model;
 mod onboarding;
@@ -104,6 +105,7 @@ fn run(a: &Args) -> Result<Value> {
         ),
         "init" | "record" | "history" | "rebuild" => db::command(a),
         "audit" => audit::command(a),
+        "reflect" => learning::reflect(a),
         "checkpoint" => resume::save(a, db::input()?),
         "question" | "questions" => questions::command(a),
         "personal" => portable::personal(a),

@@ -53,6 +53,35 @@ pub fn verify(c: &Connection, packet: &Value) -> Result<Value> {
         .map_err(|_| anyhow::anyhow!("signature rejected"))?;
     Ok(payload["data"].clone())
 }
+fn compatible(old: &Event, e: &Event) -> bool {
+    old.id == e.replaces
+        && old.target == e.target
+        && old.claim == e.claim
+        && old.path == e.path
+        && old.advisory() == e.advisory()
+        && matches!(old.kind.as_str(), "adopt" | "defer")
+}
+fn check_binding(proposal: &Event, e: &Event) -> Result<()> {
+    proposal.validate()?;
+    e.validate()?;
+    ensure!(
+        matches!(proposal.kind.as_str(), "proposal" | "candidate")
+            && matches!(e.kind.as_str(), "adopt" | "defer" | "withdraw")
+            && e.subject == proposal.id
+            && (e.kind != "withdraw" || !e.replaces.is_empty()),
+        "invalid decision binding"
+    );
+    let mut expected = proposal.clone();
+    expected.id = e.id.clone();
+    expected.evidence = e.evidence.clone();
+    expected.kind = e.kind.clone();
+    expected.subject = e.subject.clone();
+    expected.effective = e.effective.clone();
+    expected.replaces = e.replaces.clone();
+    ensure!(expected == *e, "decision must bind exact version");
+    Ok(())
+}
+
 pub fn decide(c: &mut Connection, packet: Value) -> Result<Value> {
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let data = verify(&tx, &packet)?;
@@ -72,23 +101,12 @@ pub fn decide(c: &mut Connection, packet: Value) -> Result<Value> {
             && json!(proposal) == data["proposal"],
         "proposal mismatch"
     );
-    let mut expected = proposal.clone();
-    expected.id = e.id.clone();
-    expected.evidence = e.evidence.clone();
-    expected.kind = e.kind.clone();
-    expected.subject = e.subject.clone();
-    expected.effective = e.effective.clone();
-    expected.replaces = e.replaces.clone();
-    ensure!(expected == e, "decision must bind exact version");
+    check_binding(proposal, &e)?;
     if !e.replaces.is_empty() {
         ensure!(
             history.iter().any(|f| {
                 let old = &f.event;
-                old.id == e.replaces
-                    && old.target == e.target
-                    && old.claim == e.claim
-                    && old.path == e.path
-                    && matches!(old.kind.as_str(), "adopt" | "defer")
+                compatible(old, &e)
                     && (e.effective.is_empty()
                         || time(&e.effective).is_ok_and(|x| x >= f.effective))
             }),
@@ -158,6 +176,220 @@ pub fn command(a: &Args) -> Result<Value> {
     }
 }
 
+// Read an already-published chain without a signing key or a network
+// connection. A receiver can request the next page using its new head.
+fn catch_up(c: &Connection, head: &str, revision: &str) -> Result<Value> {
+    let start = if revision == "start" {
+        ""
+    } else {
+        ensure!(
+            revision.len() == 64 && revision.bytes().all(|x| x.is_ascii_hexdigit()),
+            "expected a team head or start"
+        );
+        revision
+    };
+    let mut cursor = head.to_owned();
+    let mut history = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    while cursor != start {
+        ensure!(
+            !cursor.is_empty() && seen.insert(cursor.clone()),
+            "requested head is not an ancestor"
+        );
+        let raw = setting(c, &format!("bundle/{cursor}"))?;
+        let packet: Value = serde_json::from_str(&raw)?;
+        ensure!(
+            hash(packet["payload"].to_string()) == cursor,
+            "bundle identity mismatch"
+        );
+        let data = verify(c, &packet)?;
+        history.push((cursor, raw.len()));
+        cursor = data["parent"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("missing parent"))?
+            .to_owned();
+    }
+    let mut size = 0;
+    let mut bundles = vec![];
+    let mut through = start.to_owned();
+    for (id, bytes) in history.iter().rev() {
+        if size + bytes > 15 * 1024 * 1024 || bundles.len() >= 32 {
+            break;
+        }
+        size += bytes;
+        bundles.push(serde_json::from_str::<Value>(&setting(
+            c,
+            &format!("bundle/{id}"),
+        )?)?);
+        through.clone_from(id);
+    }
+    ensure!(
+        history.is_empty() || !bundles.is_empty(),
+        "bundle too large"
+    );
+    Ok(json!({"from":start,"through":through,"more":history.len()>bundles.len(),"bundles":bundles}))
+}
+
+fn remember(c: &Connection, action: &str, packet: &Value) -> Result<String> {
+    let id = hash(packet["payload"].to_string());
+    c.execute(
+        "INSERT OR REPLACE INTO settings VALUES('last-transfer',?)",
+        [action],
+    )?;
+    c.execute("INSERT OR REPLACE INTO settings VALUES('head',?)", [&id])?;
+    c.execute(
+        "INSERT INTO settings VALUES(?,?)",
+        ["bundle/".to_owned() + &id, packet.to_string()],
+    )?;
+    Ok(id)
+}
+
+fn accept(c: &Connection, head: &str, packet: &Value) -> Result<usize> {
+    let data = verify(c, packet)?;
+    ensure!(data["parent"] == head, "fork or stale team bundle");
+    let items = data["proofs"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("invalid bundle"))?;
+    let actor = format!("owner:{}", setting(c, "owner")?);
+    let mut received = 0;
+    for proof in items {
+        let obj = verify(c, proof)?;
+        let p: Event = serde_json::from_value(obj["proposal"].clone())?;
+        let e: Event = serde_json::from_value(obj["decision"].clone())?;
+        check_binding(&p, &e)?;
+        if !e.replaces.is_empty() {
+            let raw: String = c.query_row(
+                "SELECT body FROM events WHERE id=? AND actor=? AND batch=''",
+                rusqlite::params![&e.replaces, &actor],
+                |r| r.get(0),
+            )?;
+            let old: Event = serde_json::from_str(&raw)?;
+            ensure!(
+                compatible(&old, &e)
+                    && (e.effective.is_empty()
+                        || old.effective.is_empty()
+                        || time(&e.effective)? >= time(&old.effective)?),
+                "invalid predecessor"
+            );
+        }
+        let key = format!("proof/{}", e.id);
+        if insert(c,&e,&actor,"").map_err(|err| {
+            if err.to_string()=="event id collision" {
+                anyhow::anyhow!("event id collision at {}. Local history preserved. Replay the signed chain from the first bundle in a separate workspace with the same team and owner.",e.id)
+            }else{err}
+        })? {
+            received+=1;
+            c.execute("INSERT INTO settings VALUES(?,?)",[key,proof.to_string()])?;
+        } else {
+            ensure!(serde_json::from_str::<Value>(&setting(c,&key)?)? == *proof,"signed proof conflict");
+        }
+    }
+    Ok(received)
+}
+
+fn snapshot(c: &Connection) -> Result<std::collections::BTreeMap<String, Event>> {
+    let at = now();
+    let rows = filtered(c, &at, &at, Some(&[]))?;
+    let retired = retired_ids(&rows);
+    Ok(rows
+        .iter()
+        .filter(|f| {
+            matches!(f.event.kind.as_str(), "adopt" | "defer") && !retired.contains(&f.event.id)
+        })
+        .map(|f| (f.event.id.clone(), f.event.clone()))
+        .collect())
+}
+
+fn file_status(a: &Args, c: &Connection) -> Result<Value> {
+    if a.get("path").is_empty() {
+        return Ok(Value::Null);
+    }
+    let mut args = Args {
+        cmd: "brief".into(),
+        root: a.root.clone(),
+        ..Default::default()
+    };
+    args.opts.insert("path".into(), a.get("path").into());
+    let v = crate::query::view(c, &args)?;
+    let checks=v["decisions"].as_array().unwrap().iter().map(|r|
+        json!({"id":r["decision"]["event"]["id"],"state":r["check"]["state"],"revision":r["check"]["revision"]})).collect::<Vec<_>>();
+    Ok(
+        json!({"policy_id":v["policy_id"],"blockers":v["blockers"],"checks":checks,
+        "matched":v["verification"]["matched"],"mismatched":v["verification"]["mismatched"],
+        "unchecked":v["verification"]["unchecked"],"review":v["verification"]["review"]}),
+    )
+}
+
+// Inspection and application use the same transaction body. A failed
+// proof or stale revision rolls back the entire page, including the head.
+fn receive(a: &Args, tx: rusqlite::Transaction<'_>, head: String) -> Result<Value> {
+    let input = input()?;
+    let page = input.get("bundles").is_some();
+    let inspect = a.get("action") == "inspect";
+    ensure!(!inspect || !a.has("revision"), "inspect without a revision");
+    let packets = if page {
+        ensure!(
+            input["from"] == head && input.get("payload").is_none(),
+            "fork or stale page"
+        );
+        let packets = input["bundles"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("invalid page"))?;
+        ensure!((1..=32).contains(&packets.len()), "empty or excessive page");
+        packets.as_slice()
+    } else {
+        std::slice::from_ref(&input)
+    };
+    let old = snapshot(&tx)?;
+    let before = file_status(a, &tx)?;
+    let mut cursor = head.clone();
+    let mut received = 0;
+    for packet in packets {
+        received += accept(&tx, &cursor, packet)?;
+        cursor = remember(&tx, "receive", packet)?;
+    }
+    ensure!(!page || input["through"] == cursor, "incomplete page");
+    let current = snapshot(&tx)?;
+    let after = file_status(a, &tx)?;
+    let diff = |left: &std::collections::BTreeMap<String, Event>,
+                right: &std::collections::BTreeMap<String, Event>| {
+        left.keys()
+            .filter(|id| !right.contains_key(*id))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let added = diff(&current, &old);
+    let retired = diff(&old, &current);
+    let items=added.iter().map(|id|&current[id]).chain(retired.iter().map(|id|&old[id])).map(|e|
+        json!({"id":e.id,"target":e.target,"claim":e.claim,"state":if current.contains_key(&e.id){&e.kind}else{"retired"},"advisory":e.advisory(),"path":e.path,"value":e.value,"unit":e.unit,"reason":e.evidence,"owner":e.owner,"replaces":e.replaces})).collect::<Vec<_>>();
+    let changes = json!({"added":added,"retired":retired,"items":items});
+    let file = json!({"path":a.get("path"),"before":before,"after":after});
+    let revision = hash(serde_json::to_vec(&(
+        "inspect/v1",
+        setting(&tx, "team")?,
+        setting(&tx, "owner")?,
+        &head,
+        &cursor,
+        &changes,
+        &file,
+    ))?);
+    if inspect {
+        tx.rollback()?;
+        return Ok(
+            json!({"scope":"preview","from":head,"through":cursor,"changes":changes,"file":file,
+            "new_events":received,"revision":revision,"applied":false,"peer_current":"unknown"}),
+        );
+    }
+    ensure!(
+        (!page && !a.has("revision") && !a.has("path")) || a.get("revision") == revision,
+        "inspect this page and file again before applying"
+    );
+    tx.commit()?;
+    Ok(
+        json!({"head":cursor,"received":received,"applied":true,"implementation":"unverified","peer_current":"unknown","changes":changes,"file":file}),
+    )
+}
+
 pub fn sync(a: &Args) -> Result<Value> {
     use rusqlite::OptionalExtension;
     ensure!(!a.has("private"), "private export forbidden");
@@ -170,7 +402,7 @@ pub fn sync(a: &Args) -> Result<Value> {
         })
         .optional()?
         .unwrap_or_default();
-    let (packet, report) = match a.get("action") {
+    match a.get("action") {
         "publish" => {
             let mut query =
                 tx.prepare("SELECT v FROM settings WHERE k LIKE 'proof/%' ORDER BY rowid")?;
@@ -178,51 +410,14 @@ pub fn sync(a: &Args) -> Result<Value> {
             for item in query.query_map([], |r| r.get::<_, String>(0))? {
                 proofs.push(serde_json::from_str::<Value>(&item?)?)
             }
+            drop(query);
             let packet = sign(a, &tx, json!({"parent":head,"proofs":proofs}))?;
-            (packet.clone(), packet)
+            remember(&tx, "publish", &packet)?;
+            tx.commit()?;
+            Ok(packet)
         }
-        "receive" => {
-            let packet = input()?;
-            let data = verify(&tx, &packet)?;
-            ensure!(data["parent"] == head, "fork or stale team bundle");
-            let items = data["proofs"]
-                .as_array()
-                .ok_or_else(|| anyhow::anyhow!("invalid bundle"))?;
-            let mut received = 0;
-            for proof in items {
-                let obj = verify(&tx, proof)?;
-                let p: Event = serde_json::from_value(obj["proposal"].clone())?;
-                let e: Event = serde_json::from_value(obj["decision"].clone())?;
-                ensure!(
-                    matches!(p.kind.as_str(), "proposal" | "candidate")
-                        && matches!(e.kind.as_str(), "adopt" | "withdraw" | "defer")
-                        && e.subject == p.id
-                        && e.claim == p.claim
-                        && e.value == p.value
-                        && e.target == p.target
-                        && e.path == p.path,
-                    "bad transfer"
-                );
-                // The signed decision carries its complete version. Never import local notes or a recipient's proposal from the wire.
-                let actor = format!("owner:{}", setting(&tx, "owner")?);
-                if insert(&tx, &e, &actor, "").map_err(|err| {
-                    if err.to_string()=="event id collision" {
-                        anyhow::anyhow!("event id collision at {}. Local history preserved. Replay the signed chain from the first bundle in a separate workspace with the same team and owner.",e.id)
-                    }else{err}
-                })? {
-                    received += 1;
-                }
-                tx.execute(
-                    "INSERT OR IGNORE INTO settings VALUES(?,?)",
-                    ["proof/".to_owned() + &e.id, proof.to_string()],
-                )?;
-            }
-            let id = hash(packet["payload"].to_string());
-            (
-                packet,
-                json!({"received":received,"head":id,"implementation":"unverified"}),
-            )
-        }
+        "receive" | "inspect" => receive(a, tx, head),
+        "catch-up" => catch_up(&tx, &head, a.get("revision")),
         "status" => {
             let last: Option<String> = tx
                 .query_row("SELECT v FROM settings WHERE k='last-transfer'", [], |r| {
@@ -263,23 +458,8 @@ pub fn sync(a: &Args) -> Result<Value> {
             } else {
                 ensure!(!a.has("revision"), "provide a file to compare");
             }
-            return Ok(status);
+            Ok(status)
         }
-        _ => anyhow::bail!("publish, receive, status"),
-    };
-    let id = hash(packet["payload"].to_string());
-    tx.execute(
-        "INSERT OR REPLACE INTO settings VALUES('last-transfer',?)",
-        [a.get("action")],
-    )?;
-    tx.execute("INSERT OR REPLACE INTO settings VALUES('head',?)", [id])?;
-    tx.execute(
-        "INSERT INTO settings VALUES(?,?)",
-        [
-            "bundle/".to_owned() + &hash(packet["payload"].to_string()),
-            packet.to_string(),
-        ],
-    )?;
-    tx.commit()?;
-    Ok(report)
+        _ => anyhow::bail!("publish, receive, inspect, catch-up, status"),
+    }
 }

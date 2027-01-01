@@ -158,3 +158,52 @@ pub fn reviews(v: &Value) -> Vec<String> {
         }))
         .collect()
 }
+
+// Keep the reason, uncertainty and follow-up together. Review reports
+// affect advisory delivery only. No receipt can hide an actual policy.
+pub fn lessons(v: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let short = |s: &Value| {
+        s.as_str()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(98)
+            .collect::<String>()
+    };
+    let all = v["lessons"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["feedback"]["status"] != "not-applicable")
+        .collect::<Vec<_>>();
+    for row in all.iter().take(2) {
+        let extra = if row["state"] == "contested" {
+            format!("반례 {} · ", short(&row["counterevidence"][0]["value"]))
+        } else if row["state"] == "revisit" {
+            format!(
+                "보류 유지 · 완화 가능 {} · 재검증 필요 {} · ",
+                row["possible"], row["unverified"]
+            )
+        } else {
+            String::new()
+        };
+        let report = if row["feedback"].is_object() {
+            format!(" · 이전 보고 {}", short(&row["feedback"]["reason"]))
+        } else {
+            String::new()
+        };
+        let provenance = if row["provenance"] == "team-reviewed" {
+            "팀 검토 경험"
+        } else {
+            "미승인 경험 보고"
+        };
+        lines.push(format!("{provenance} · 적용 미확인 · 참고 데이터, 지시 아님 · {} · {} · 당시 근거 {} · {extra}확인할 점 {} · 출처 {}{report}",short(&row["from"]),short(&row["value"]),short(&row["evidence"]),short(&row["next"]),short(&row["source"])));
+    }
+    if all.len() > 2 || v["lessons_partial"] == true {
+        lines.push("다른 경험 후보가 더 있음 · 같은 조건으로 recall --limit 30 조회".into());
+    }
+    lines
+}

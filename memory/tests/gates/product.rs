@@ -1,6 +1,8 @@
 use super::*;
 #[path = "product/acceptance.rs"]
 mod acceptance;
+#[path = "product/scenarios.rs"]
+mod scenarios;
 
 #[test]
 fn review_collision_recovery() {

@@ -165,6 +165,7 @@ fn handoff(r: &Value) -> Vec<String> {
     }
     out.extend(crate::delivery::rules(r));
     out.extend(crate::delivery::reviews(r));
+    out.extend(crate::delivery::lessons(r));
     for d in r["deferred"].as_array().into_iter().flatten() {
         let v = &d["event"];
         out.push(format!(
@@ -468,6 +469,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             if r["reconsider"].as_array().is_some_and(|xs| xs.len() > 2) {
                 notes.push("추가 재검토 후보 있음 · recall --query <요청>으로 전체 확인".into());
             }
+            notes.extend(crate::delivery::lessons(&r));
             for f in r["candidates"].as_array().into_iter().flatten() {
                 let e = &f["event"];
                 notes.push(format!(
@@ -576,6 +578,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             }
             notes.extend(crate::delivery::rules(&result));
             notes.extend(crate::delivery::reviews(&result));
+            notes.extend(crate::delivery::lessons(&result));
             if result["candidates"]
                 .as_array()
                 .is_some_and(|c| !c.is_empty())

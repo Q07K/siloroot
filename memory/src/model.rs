@@ -66,6 +66,12 @@ pub struct Event {
     pub legacy_status: String,
 }
 impl Event {
+    /// An explicitly tagged team lesson is advisory even after review.
+    /// Older knowledge policies without signals keep their original semantics.
+    pub fn advisory(&self) -> bool {
+        matches!(self.category.as_str(), "experience" | "knowledge")
+            && self.links.iter().any(|l| l.relation == "signal")
+    }
     pub fn validate(&self) -> Result<()> {
         ensure!(
             safe(&self.id) && safe(&self.target) && safe(&self.claim),
@@ -88,6 +94,8 @@ impl Event {
                     && matches!(
                         e.relation.as_str(),
                         "alias"
+                            | "signal"
+                            | "mitigates"
                             | "context"
                             | "depends"
                             | "governs"
@@ -103,6 +111,13 @@ impl Event {
                             | "supersedes"
                     )),
             "invalid relation"
+        );
+        ensure!(
+            self.links
+                .iter()
+                .filter(|l| matches!(l.relation.as_str(), "signal" | "mitigates"))
+                .all(|l| l.to.len() <= 64 && !l.to.contains(['/', '@'])),
+            "invalid signal"
         );
         ensure!(self.conditions.iter().all(|c| safe(c)), "invalid condition");
         for date in [&self.occurred, &self.effective] {

@@ -343,7 +343,7 @@ fn latest(
     let mut high = 0;
     while let Some(row) = rows.next()? {
         let e: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
-        if retired.contains(&e.id) {
+        if e.advisory() || retired.contains(&e.id) {
             continue;
         }
         if select_pr {

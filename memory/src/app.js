@@ -20,7 +20,7 @@ function panel(label, attention = false) {
 }
 function practice(v) {
   const s=v.verification;
-  if(!s.approved && !s.review && !s.held && !s.open_questions)return;
+  if(!s.approved && !s.review && !s.held && !s.open_questions && !v.lessons?.length)return;
   const box=panel('내 말로 설명해 보기');
   const details=add(box,'details','');
   add(details,'summary','동료에게 설명하기 전에 스스로 점검하기');
@@ -35,6 +35,10 @@ function practice(v) {
   const check=add(details,'details','');
   add(check,'summary','내 설명을 현재 기록과 대조하기');
   add(check,'p','승인 '+s.approved+'건 중 직접 일치 '+s.matched+'건, 불일치 '+s.mismatched+'건, 미검사 '+s.unchecked+'건입니다.');
+  for (const lesson of v.lessons || []) {
+    add(check,'p',lesson.from+'에서 배운 것을 이번에도 적용하려면 어떤 차이를 확인해야 할까요?');
+    add(check,'small',lesson.next);
+  }
   if(s.blocked)add(check,'p','충돌이나 빠진 의존 관계가 남아 있습니다.');
   for(const r of v.reviews){
     add(check,'p',r.reason==='context-changed'?'예전 근거가 새 환경에도 적용된다고 말할 수 있나요?':
@@ -65,6 +69,26 @@ function summary(v) {
     add(box,'small','이 결과로 전체 기능의 정상 동작이나 배포 완료를 판단할 수 없습니다.');
     return;
   }
+  for (const lesson of v.lessons || []) {
+    const label=lesson.state==='revisit'?'보류한 선택지 재검토':lesson.state==='contested'?'반례가 있는 경험':'비슷한 상황에서 배운 점';
+    const box=panel(label+' · 적용 미확인',true);
+    add(box,'p',lesson.from+' · '+lesson.value);
+    add(box,'small',(lesson.provenance==='team-reviewed'?'팀 검토 기록':'미승인 경험 보고')+' · '+lesson.evidence);
+    if(lesson.then) add(box,'p','이번 판단의 근거 · '+lesson.then);
+    if(lesson.possible.length) add(box,'p','완화될 수 있는 조건 · '+lesson.possible.join(', '));
+    if(lesson.unverified?.length) add(box,'p','여전히 확인해야 할 조건 · '+lesson.unverified.join(', '));
+    for(const other of lesson.counterevidence)add(box,'p','반례 · '+other.value+' ('+other.id+')','warn');
+    add(box,'p',lesson.next);
+    if(lesson.feedback)add(box,'p','이전에 남긴 검토 의견 · '+lesson.feedback.reason);
+    const details=add(box,'details','');
+    add(details,'summary','어떻게 연결됐나요?');
+    if(lesson.signals.length)add(details,'p','공통 조건 · '+lesson.signals.join(', '));
+    if(lesson.differences.length)add(details,'p','이전 상황에서만 확인된 조건 · '+lesson.differences.join(', '));
+    add(details,'small',[lesson.anchor||'현재 질문',...lesson.via,lesson.source].join(' → '));
+    add(details,'p','기록 시점 '+lesson.recorded+(lesson.occurred?' · 발생 시점 '+lesson.occurred:' · 발생 시점 미확인'));
+    if(lesson.review_reason)add(details,'p','팀 검토 근거 · '+lesson.review_reason);
+  }
+  if(v.lessons_partial) add(panel('추가 경험 있음',true),'p','조건을 좁히거나 CLI에서 같은 요청에 --limit 30을 지정해 확인하세요.');
   if (v.blockers.length) add(panel('판정 보류',true),'p',v.blockers.join(' · '));
   for (const link of v.unresolved_exceptions || []) {
     add(panel('이전 기준에 연결된 예외',true),'p',link.exception+' → '+link.previous+' · 예외를 새 기준에 적용할지 확인하세요. 자동 승계되지 않습니다.');

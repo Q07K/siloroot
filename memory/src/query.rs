@@ -194,6 +194,8 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     } else {
         crate::db::filtered(c, &known, &asof, Some(&filter))?
     };
+    // Do not route a signed lesson through policy, implementation or scope inference.
+    let (library, facts): (Vec<_>, Vec<_>) = facts.into_iter().partition(|f| f.event.advisory());
     let hints = crate::relevance::file_hints(&prompt);
     let matches = |e: &Event| {
         !target.is_empty() && target == e.target
@@ -376,6 +378,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             e.kind.as_str(),
             "proposal" | "candidate" | "experience" | "example" | "inference"
         ) && (weight > 0 || direct || overview)
+            // Automatic delivery of a past experience goes through the
+            // scoped analogy check, including any later rejection.
+            && !(a.cmd.ends_with("/UserPromptSubmit") && e.kind=="experience")
             && !decided.contains(e.id.as_str())
         {
             candidates.push((weight, f));
@@ -522,6 +527,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     }
     out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
     out["reviews"] = json!(crate::experience::reviews(&facts, &retired, &out, &at)?);
+    if !overview && a.get("audience") != "customer" {
+        crate::learning::suggest(c, a, &facts, &library, &mut out)?;
+    }
     // Scope and signed rules are comparable across replicas. Local receive
     // times, observations, notes and file contents must not enter this ID.
     if !path.is_empty() {
@@ -609,7 +617,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"verification":out["verification"],"deployment":"unknown","publication":"requires-review","draft":draft});
         } else if role == "lead" {
             out = json!({"decision_id":out["decision_id"],"audience":role,"blockers":blockers,"summary":summaries,"work":work,"verification":out["verification"],
-                "reviews":out["reviews"],"unresolved_exceptions":out["unresolved_exceptions"],"questions":out["questions"],"deferred":pending});
+                "lessons":out["lessons"],"lessons_partial":out["lessons_partial"],"reviews":out["reviews"],"unresolved_exceptions":out["unresolved_exceptions"],"questions":out["questions"],"deferred":pending});
         } else {
             out["audience"] = json!(role);
         }
