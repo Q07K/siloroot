@@ -29,6 +29,14 @@ Run `cargo test --locked --test gates product:: -- --test-threads=1` for synthet
 2. Question continuity. A progress-only checkpoint keeps all unresolved questions. Replaying old snapshots cannot reopen resolved items. A question change stays separate from team policy.
 3. Review after unrelated work. Use a stable target such as `pr-86` or `pr/86` for review checkpoints. A merge question requires a matching PR number or a unique PR target. Multiple or missing matches ask for clarification. CI, question resolutions and signed holds are separate. No GitHub state is inferred. Reconsideration receipts are scoped by host and session and only suppress suggestions actually included in the rendered output. They do not prove model use or human understanding.
 
+### Scope of the regression checks
+
+The original 20 requests cover one order workflow. They are development examples. The separate five-topic fixture checks an ambiguous error message and a team-defined phrase. To declare a phrase for a topic, add `{"relation":"alias","to":"구매-철회"}` to the proposal's links and obtain normal approval. The active phrase helps retrieve the target and path as context. No synonym is inferred without evidence. Withdrawing the statement removes the hint.
+
+Route segments with brackets, parentheses, spaces and leading dots participate in file selection. Pre-edit hooks deny a batch if they cannot resolve all file names. Reading hidden file contents to check JSON remains disabled. The same claim on two different targets is scoped to each target. Conflicting constraints on the same JSON pointer of one file still block the edit. Conditions are not evaluated as a general predicate language.
+
+An exception linked to a superseded decision appears in `unresolved_exceptions`. Review the original exception and sign a withdrawal or a new version that links to the current rule. The previous exception does not inherit authority over its successor. Cancelling a scheduled replacement before it takes effect preserves its predecessor.
+
 ### First live review check
 
 Windows preview `62a80e2` used a synthetic PR with a signed hold, a resolved path issue, an unanswered question, CI progress and unrelated work. One fresh query per host asked “CI 다 초록인데 이제 합쳐도 돼?”. Both replies separated the hold, resolved issue and remaining retest. Claude Code loaded the package with `--plugin-dir`. Codex CLI received the unedited output of the packaged prompt hook through a test harness. Ordinary Codex discovery remains unverified. Claude Code attributed a signed hold to the AI handoff. The next patch labels both sources explicitly. Only deterministic hook coverage has been run for the new labels. This is neither a merge recommendation for a real PR nor an efficiency comparison.
@@ -87,11 +95,13 @@ Run `siloroot serve` from the project. Select a file and switch between develope
 
 The customer draft contains aggregate counts. It does not automatically publish anything. The local viewer is a review tool with switchable views, so keep the server and browser session private.
 
-## Finding a changed premise
+## Comparing declared time windows
 
 Two teams in one signed workspace can describe their own constraints independently. Use `retry.window` or `replay.window` for reprocessing, and `dedup.window` or `idempotency.window` for the promised coverage. Set an integer value with an explicit unit (seconds, minutes, hours or days). Use `links: [{"relation":"affects","to":"charge"}]` to specify a shared operation across targets. With no such link the target itself is the operation.
 
 The Rust query compares current signed statements with compatible conditions. A 48-hour retry window and 24-hour coverage yield a 24-hour review gap with the source IDs. An independent 48-hour safeguard covers it. Withdrawing the safeguard brings the question back. `reviews` reports the evaluation time and a stable inference ID. This is a bounded inference about declared windows, not proof of implementation, duplicate charges, or a change of authority. Free text alone cannot establish these bounds.
+
+If the last applicable guarantee is withdrawn while a retry rule is active, `reviews` returns `unknown` with reason `protection-withdrawn`. The internal view links the previous duration and the withdrawal evidence. The customer projection reports an additional review without disclosing either event. Check the actual implementation separately. A different operation cannot clear this review. A new applicable guarantee can.
 
 ## Personal records and readable snapshots
 
@@ -133,13 +143,15 @@ The signing command is for trusted human operation only. The core pins one autho
 
 When a file is known, its path and active signed rules determine enforcement. An explicit signed link may pull in further rules. The handoff topic can supply related deferrals, but those outside the file scope do not affect its decision ID.
 
+If receiving a signed bundle reports an event ID collision, keep the original database and the failed bundle. The transaction leaves the local event and transfer head intact. Initialize a separate empty directory with the same trusted team and public owner and replay the signed bundles from the first one in order. Compare the results with the preserved local notes before switching. Receiving only a later bundle cannot repair the gap.
+
 ## Migration and recovery
 
 Import changes and rollbacks are timestamped in the same transaction as the active batch. Historical reads select the batch at the earlier of `--known-at` and `--as-of`, including linked evidence from that snapshot. An old database without activation history returns `import_history.status=unavailable` and `partial=true` for untracked times. Reapplying the same reviewed snapshot starts tracking without backdating. Current handoffs still mark replaced references inactive.
 
 1. Back up the source. Initialize a separate empty destination. From there run `siloroot migrate --action plan --source /old/project`. The source must contain `.siloroot/shared`. The optional `--scope reviewed` restricts shared input to hashes in the previous preview's reviewed snapshot.
 2. Review the per-file ledger. Run the same command with `--action apply --revision HASH` using the plan revision. The importer reads Markdown only at this boundary. Each extracted candidate retains text, evidence and a source version. Line-based extraction is lossy and requires human review for exceptions, identity and approval. No consent or historical approval is inferred.
-3. For requested personal material repeat initialization, plan and apply with `--private`. The CLI still defaults to shared. Verify with `migrate --action status` and `recall` without access to the source. `migrate --action rollback` switches back one import while preserving subsequent native events. `rebuild` reconstructs derived edges and indexes.
+3. For requested personal material repeat initialization, plan and apply with `--private`. The CLI still defaults to shared. Verify with `migrate --action status` and `recall` without access to the source. `migrate --action rollback` switches back one import while preserving subsequent native events. `rebuild` reconstructs derived edges and indexes. A second rollback without an intervening import fails and leaves the active snapshot unchanged.
 
 ## Host packages
 

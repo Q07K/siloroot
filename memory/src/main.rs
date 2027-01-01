@@ -69,7 +69,7 @@ impl Args {
         ensure!(a.root.is_dir(), "root required");
         if !a.has("root") && a.has("path") {
             let relative = a.get("path");
-            ensure!(model::safe(relative), "unsafe path");
+            ensure!(model::project_path(relative), "unsafe path");
             let file = env::current_dir()?.canonicalize()?.join(relative);
             let p = file
                 .strip_prefix(&a.root)?

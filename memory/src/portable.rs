@@ -112,10 +112,7 @@ pub fn export(a: &Args) -> Result<Value> {
     );
     field(&mut md, "판정", view["decision_id"].as_str().unwrap());
     field(&mut md, "차단 사유", &view["blockers"].to_string());
-    let retired = list
-        .iter()
-        .filter_map(|f| (!f.event.replaces.is_empty()).then_some(&f.event.replaces))
-        .collect::<std::collections::BTreeSet<_>>();
+    let retired = crate::db::retired_ids(&list);
     let mut count = 0;
     for f in &list {
         let e = &f.event;

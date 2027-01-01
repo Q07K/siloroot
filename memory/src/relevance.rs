@@ -4,14 +4,14 @@ use std::collections::BTreeSet;
 
 pub fn file_hints(prompt: &str) -> BTreeSet<String> {
     prompt
-        .split(|c: char| !(c.is_alphanumeric() || "._-/\\@".contains(c)))
+        .split(|c: char| !(c.is_alphanumeric() || "._-/\\@[]()".contains(c)))
         .map(|s| {
             s.trim_end_matches('.')
                 .trim_start_matches("./")
                 .replace('\\', "/")
         })
         .filter(|s| {
-            safe(s)
+            project_path(s)
                 && s.rsplit('/').next().is_some_and(|name| {
                     name.rsplit_once('.').is_some_and(|(base, ext)| {
                         !base.is_empty() && ext.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -108,6 +108,15 @@ pub fn related<'a>(
     let tokens = words(&q);
     let mut ids = required.clone();
     let mut topics = BTreeSet::new();
+    // One trailing word shared with an unrelated rule is a weak signal.
+    // Prefer named targets, a declared phrase or multiple matching terms.
+    // Only a unique topic may be selected by a single leading keyword.
+    let ordered: Vec<_> = q
+        .split(|c: char| !c.is_alphanumeric())
+        .map(stem)
+        .filter(|s| tokens.contains(s))
+        .collect();
+    let mut weak = BTreeSet::new();
     for f in &live {
         let e = &f.event;
         let body = format!("{} {} {}", e.target, e.claim, e.value).to_lowercase();
@@ -115,7 +124,16 @@ pub fn related<'a>(
         let hit = if files.is_empty() {
             q.split(|c: char| !c.is_alphanumeric() && !"-_".contains(c))
                 .any(|word| word == e.target.to_lowercase())
-                || !tokens.is_disjoint(&terms)
+                || tokens.intersection(&terms).take(2).count() >= 2
+                || e.links.iter().filter(|l| l.relation == "alias").any(|l| {
+                    let phrase = l.to.to_lowercase();
+                    let parts = phrase
+                        .split(|c: char| !c.is_alphanumeric())
+                        .map(stem)
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>();
+                    !parts.is_empty() && ordered.windows(parts.len()).any(|w| w == parts)
+                })
                 || tokens.iter().any(|q| {
                     q.chars().count() >= 4
                         && q.chars().all(|c| ('가'..='힣').contains(&c))
@@ -130,7 +148,12 @@ pub fn related<'a>(
         };
         if hit {
             topics.insert((&e.target, &e.path));
+        } else if files.is_empty() && ordered.first().is_some_and(|s| terms.contains(s)) {
+            weak.insert((&e.target, &e.path));
         }
+    }
+    if topics.is_empty() && weak.len() == 1 {
+        topics = weak;
     }
     for f in &live {
         if topics.contains(&(&f.event.target, &f.event.path)) {

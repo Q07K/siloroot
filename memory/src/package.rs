@@ -61,7 +61,7 @@ pub fn command(a: &Args) -> Result<Value> {
     };
     let cmd = if cfg!(windows) && codex {
         format!(
-            "powershell.exe -NoProfile -NonInteractive -Command \"& ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'),'bin','siloroot.exe')) hook --host {host}; exit ([Environment]::ExitCode)\""
+            "powershell.exe -NoProfile -NonInteractive -Command \"& ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'),'bin','siloroot.exe')) hook --host {host}; exit (Get-Variable LASTEXITCODE -ValueOnly -ErrorAction Stop)\""
         )
     } else {
         format!("\"\u{24}{{{root}}}/bin/{binary}\" hook --host {host}")

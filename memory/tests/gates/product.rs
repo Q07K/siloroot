@@ -1,6 +1,495 @@
 use super::*;
 
 #[test]
+fn review_collision_recovery() {
+    let d = tempdir().unwrap();
+    let a = project(&d);
+    let key = owner(&a);
+    let signer = get(&a, &["init"]);
+    let init = |name: &str| {
+        let p = d.path().join(name);
+        std::fs::create_dir(&p).unwrap();
+        get(
+            &p,
+            &[
+                "init",
+                "--team",
+                "shop",
+                "--owner",
+                signer["owner"].as_str().unwrap(),
+            ],
+        );
+        p
+    };
+    let b = init("peer");
+    call(&b, &["record"], event("same", "question", "local"), true);
+    let publish = || get(&a, &["team", "--action", "publish", "--key", &key]);
+    let receive = ["team", "--action", "receive"];
+    approve(
+        &a,
+        &key,
+        "same",
+        json!({"target":"queue","claim":"limit","value":"5","evidence":"review"}),
+    );
+    let first = publish();
+    let problem = call(&b, &receive, first.clone(), false);
+    let second = publish();
+    let later = call(&b, &receive, second.clone(), false);
+    assert!(later["error"].as_str().unwrap().contains("stale"));
+    assert_eq!(get(&b, &["history"])["events"].as_array().unwrap().len(), 1);
+    let clean = init("separate");
+    call(&clean, &receive, first, true);
+    call(&clean, &receive, second, true);
+    assert_eq!(
+        get(&clean, &["brief", "--target", "queue"])["decisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        problem["error"].as_str().unwrap().contains("separate"),
+        "{problem}"
+    );
+}
+
+#[test]
+fn review_paths_are_not_silently_skipped() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    for (area, paths) in [
+        (
+            "app/",
+            vec![
+                "app/[id]/page.tsx",
+                "app/(group)/page.tsx",
+                "app/with space/page.tsx",
+            ],
+        ),
+        (".config/", vec![".config/x.json"]),
+    ] {
+        for value in ["10", "20"] {
+            approve(
+                &p,
+                &key,
+                &format!("{}-{value}", area.trim_matches(['.', '/'])),
+                json!({"target":"settings","path":area,"claim":"limit","value":value,"evidence":"review"}),
+            );
+        }
+        for path in paths {
+            let brief = get(&p, &["brief", "--path", path]);
+            assert_eq!(brief["blockers"], json!(["claim-conflict"]));
+            for (host, input) in [
+                ("claude", json!({"file_path":p.join(path)})),
+                (
+                    "codex",
+                    json!({"patch":format!("*** Begin Patch\n*** Update File: other.rs\n*** Move to: {path}\n*** End Patch")}),
+                ),
+            ] {
+                let response = call(
+                    &p,
+                    &["hook", "--host", host],
+                    json!({"cwd":p,"hook_event_name":"PreToolUse","tool_input":input}),
+                    true,
+                );
+                let output = &response["hookSpecificOutput"];
+                assert_eq!(
+                    output["permissionDecision"], "deny",
+                    "{path} {host} {response}"
+                );
+                assert!(
+                    output["permissionDecisionReason"]
+                        .as_str()
+                        .unwrap()
+                        .contains(brief["decision_id"].as_str().unwrap())
+                );
+            }
+        }
+    }
+}
+#[test]
+fn review_dot_and_malformed() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    for id in ["a", "b"] {
+        approve(
+            &p,
+            &key,
+            id,
+            json!({"target":"t","path":".config/","claim":"key","value":id,"evidence":"test"}),
+        );
+    }
+    for path in [".config/x.json", "../outside", "app/file?.rs"] {
+        let response = call(
+            &p,
+            &["hook", "--host", "claude"],
+            json!({"cwd":p,"hook_event_name":"PreToolUse","tool_input":{"file_path":path}}),
+            true,
+        );
+        assert_eq!(
+            response["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{path}"
+        );
+    }
+    call(
+        &p,
+        &["brief", "--path", "app/../outside"],
+        Value::Null,
+        false,
+    );
+}
+#[test]
+fn review_directory_resume() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    approve(
+        &p,
+        &key,
+        "config",
+        json!({"target":"settings","path":"app/","claim":"x","value":"a","evidence":"test"}),
+    );
+    let a = get(&p, &["resume", "--target", "settings"]);
+    assert_eq!(a["decisions"].as_array().unwrap().len(), 1);
+}
+#[test]
+fn review_retired_exception_is_not_adopted_by_successor() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    let base =
+        json!({"target":"cancel","path":"a.rs","claim":"time","value":"30","evidence":"test"});
+    approve(&p, &key, "a", base.clone());
+    approve(
+        &p,
+        &key,
+        "exc",
+        json!({"target":"admin","path":"b.rs","claim":"max","value":"90","links":[{"relation":"exception","to":"a"}],"evidence":"separate rule"}),
+    );
+    assert_eq!(
+        get(&p, &["brief", "--path", "a.rs"])["decisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let mut next = base;
+    next["id"] = json!("p2");
+    next["kind"] = json!("proposal");
+    next["value"] = json!("45");
+    call(&p, &["record"], next, true);
+    let approve = ["approve", "--key", &key];
+    call(
+        &p,
+        &approve,
+        json!({"id":"a2","kind":"adopt","subject":"p2","replaces":"a","evidence":"change"}),
+        true,
+    );
+    let view = get(&p, &["brief", "--path", "a.rs"]);
+    assert_eq!(view["decisions"].as_array().unwrap().len(), 1);
+    assert_eq!(view["blockers"], json!(["stale-exception"]));
+    assert_eq!(view["unresolved_exceptions"][0]["exception"], "exc");
+    assert_eq!(view["unresolved_exceptions"][0]["previous"], "a");
+    assert_eq!(
+        get(&p, &["brief", "--path", "b.rs"])["blockers"],
+        view["blockers"]
+    );
+    for h in ["codex", "claude"] {
+        let result = call(
+            &p,
+            &["hook", "--host", h],
+            json!({"cwd":p,"hook_event_name":"PreToolUse","tool_input":{"file_path":"a.rs"}}),
+            true,
+        );
+        assert_eq!(result["hookSpecificOutput"]["permissionDecision"], "deny");
+    }
+    call(
+        &p,
+        &approve,
+        json!({"id":"stop","kind":"withdraw","subject":"prop-exc","replaces":"exc","evidence":"retire"}),
+        true,
+    );
+    assert_eq!(get(&p, &["brief", "--path", "a.rs"])["blockers"], json!([]));
+}
+#[test]
+fn review_future_cancellation() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    call(
+        &p,
+        &["record"],
+        json!([event("x", "proposal", "1"), event("y", "proposal", "2")]),
+        true,
+    );
+    let approve = ["approve", "--key", &key];
+    call(
+        &p,
+        &approve,
+        json!({"id":"one","subject":"x","kind":"adopt","evidence":"now"}),
+        true,
+    );
+    call(
+        &p,
+        &approve,
+        json!({"id":"two","subject":"y","kind":"adopt","effective":"2090-01-01T00:00:00Z","replaces":"one","evidence":"future"}),
+        true,
+    );
+    call(
+        &p,
+        &approve,
+        json!({"id":"stop","subject":"y","kind":"withdraw","replaces":"two","evidence":"cancelled in advance"}),
+        true,
+    );
+    for date in ["2080-01-01T00:00:00Z", "2091-01-01T00:00:00Z"] {
+        let v = get(&p, &["brief", "--target", "payment", "--as-of", date]);
+        assert_eq!(
+            v["decisions"][0]["decision"]["event"]["id"], "one",
+            "{date}"
+        );
+    }
+}
+#[test]
+fn review_prompt_not_continuation() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    approve(
+        &p,
+        &key,
+        "prior",
+        json!({"target":"payment-retry","claim":"limit","value":"3","evidence":"test"}),
+    );
+    assert!(prompt(&p, "codex", "검증 함수에 이어서 로그도 추가해줘").is_empty());
+}
+#[test]
+fn review_target_and_prompt_budget() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    for i in 0..4 {
+        approve(
+            &p,
+            &key,
+            &format!("rule{i}"),
+            json!({"target":"payment-retry","claim":format!("rule{i}"),"value":"3","evidence":"test"}),
+        );
+    }
+    for h in ["codex", "claude"] {
+        let s = prompt(&p, h, "payment-retry");
+        for i in 0..4 {
+            assert!(s.contains(&format!("rule{i}")));
+        }
+    }
+    let v = get(&p, &["brief", "--query", "payment-retry"]);
+    assert_eq!(v["decisions"].as_array().unwrap().len(), 4);
+}
+#[test]
+fn review_distinct_subjects() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    for (target, value) in [("http", "10"), ("database", "20")] {
+        approve(
+            &p,
+            &key,
+            target,
+            json!({"target":target,"path":"config.json","claim":"timeout","value":value,"evidence":"test"}),
+        );
+    }
+    assert_eq!(
+        get(&p, &["brief", "--path", "config.json"])["blockers"],
+        json!([])
+    );
+}
+#[test]
+fn review_same_json_location_conflicts_across_subjects() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    for (target, value) in [("http", "10"), ("database", "20")] {
+        approve(
+            &p,
+            &key,
+            target,
+            json!({"target":target,"path":"config.json","claim":"timeout","source":"json:/timeout","value":value,"evidence":"test"}),
+        );
+    }
+    assert_eq!(
+        get(&p, &["brief", "--path", "config.json"])["blockers"],
+        json!(["claim-conflict"])
+    );
+}
+#[test]
+fn review_related_scope() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    order_rules(&p, &key, false);
+    for h in ["codex", "claude"] {
+        let login = prompt(&p, h, "로그인 오류 고쳐줘");
+        let purchase = prompt(&p, h, "구매 철회 기능 추가해 줘");
+        assert!(login.is_empty());
+        assert!(purchase.is_empty(), "an alias needs evidence");
+    }
+    for (target, value) in [
+        ("account", "로그인 오류 코드 점검"),
+        ("catalog", "상품 표시 순서"),
+        ("email", "예약 발송 오류 처리"),
+        ("support", "고객 문의 배정"),
+    ] {
+        approve(
+            &p,
+            &key,
+            target,
+            json!({"target":target,"path":format!("{target}.rs"),"value":value,"claim":"status","evidence":"rule"}),
+        );
+    }
+    let phrase = "구매 철회 기능 추가해 줘";
+    approve(
+        &p,
+        &key,
+        "terms",
+        json!({"target":"order-cancel","path":"src/cancel.rs","claim":"glossary","value":"주문 취소","evidence":"team vocabulary","links":[{"relation":"alias","to":"구매-철회"}]}),
+    );
+    for h in ["codex", "claude"] {
+        let v = prompt(&p, h, "로그인 오류 고쳐줘");
+        assert!(
+            v.contains("account") && !v.contains("rule3") && !v.contains("email"),
+            "{v}"
+        );
+        let v = prompt(&p, h, phrase);
+        assert!(v.contains("rule3") && v.contains("rule4") && !v.contains("account"));
+    }
+    assert!(
+        get(&p, &["brief", "--path", "account.rs", "--query", phrase])["decisions"]
+            .as_array()
+            .unwrap()
+            .len()
+            == 1
+    );
+    call(
+        &p,
+        &["approve", "--key", &key],
+        json!({"id":"ended","kind":"withdraw","subject":"prop-terms","replaces":"terms","evidence":"removed"}),
+        true,
+    );
+    assert!(prompt(&p, "codex", phrase).is_empty());
+}
+#[test]
+fn review_rollback_once() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    get(&p, &["init"]);
+    let src = d.path().join("source");
+    let file = src.join(".siloroot/shared/notes.md");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let apply = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        let path = src.to_str().unwrap();
+        let plan = get(&p, &["migrate", "--action", "plan", "--source", path]);
+        get(
+            &p,
+            &[
+                "migrate",
+                "--action",
+                "apply",
+                "--source",
+                path,
+                "--revision",
+                plan["revision"].as_str().unwrap(),
+            ],
+        )
+    };
+    let first = apply("# A\n- abc\n");
+    apply("# B\n- def\n");
+    let rollback = ["migrate", "--action", "rollback"];
+    let prior = get(&p, &rollback);
+    assert_eq!(prior["active"], first["active"]);
+    call(&p, &rollback, Value::Null, false);
+}
+#[test]
+fn review_last_protection() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    let rule = |target: &str, claim: &str, n: &str| json!({"target":target,"claim":claim,"value":n,"unit":"hours","path":format!("{target}.rs"),"evidence":"contract","links":[{"relation":"affects","to":"issue"}]});
+    approve(&p, &key, "orders", rule("주문", "retry.window", "48"));
+    let view = || get(&p, &["brief", "--path", "주문.rs"]);
+    assert_eq!(view()["reviews"], json!([]));
+    approve(&p, &key, "cover", rule("결제", "dedup.window", "24"));
+    assert_eq!(view()["reviews"][0]["state"], "gap");
+    call(
+        &p,
+        &["approve", "--key", &key],
+        json!({"id":"removed","kind":"withdraw","subject":"prop-cover","replaces":"cover","evidence":"ended"}),
+        true,
+    );
+    let r = view();
+    assert_eq!(r["reviews"][0]["state"], "unknown");
+    assert_eq!(r["reviews"][0]["reason"], "protection-withdrawn");
+    let evidence = &r["reviews"][0]["withdrawn"];
+    assert_eq!(evidence["previous"]["value"], "24");
+    assert_eq!(evidence["withdrawal"]["evidence"], "ended");
+    let customer = get(
+        &p,
+        &["explain", "--path", "주문.rs", "--audience", "customer"],
+    );
+    assert_eq!(customer["verification"]["review"], 1);
+    assert!(!customer.to_string().contains("ended"));
+    approve(&p, &key, "later", rule("신규", "retry.window", "72"));
+    assert_eq!(
+        get(&p, &["brief", "--path", "신규.rs"])["reviews"],
+        json!([])
+    );
+    assert_eq!(r["reviews"][0]["gap_seconds"], Value::Null);
+    assert_eq!(r["verification"]["review"], 1);
+    for h in ["codex", "claude"] {
+        assert!(prompt(&p, h, "주문 재처리 변경").contains("철회"));
+    }
+    approve(&p, &key, "backup", rule("추가", "idempotency.window", "72"));
+    assert_eq!(view()["reviews"][0]["state"], "covered");
+}
+#[cfg(windows)]
+#[test]
+fn review_windows_exit() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let out = d.path().join("plugin");
+    get(
+        &p,
+        &["package", "--host", "codex", "--out", out.to_str().unwrap()],
+    );
+    let root = out.join("plugins/siloroot-memory");
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(root.join("hooks/hooks.json")).unwrap()).unwrap();
+    let cmd = manifest["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    let script = cmd
+        .split_once("-Command \"")
+        .unwrap()
+        .1
+        .strip_suffix('"')
+        .unwrap();
+    let result = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("PLUGIN_ROOT", &root)
+        .current_dir(&p)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn explain_one_check_without_certifying_the_whole_file() {
     let d = tempdir().unwrap();
     let root = project(&d);

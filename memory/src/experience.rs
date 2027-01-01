@@ -3,12 +3,13 @@ use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 pub fn suggestions(c: &Connection, a: &Args, facts: &[Fact]) -> Result<Vec<Value>> {
+    let retired = crate::db::retired_ids(facts);
     let mut suggestions = Vec::new();
     for f in facts {
         let e = &f.event;
         if !matches!(e.kind.as_str(), "defer" | "experience")
             || e.conditions.is_empty()
-            || facts.iter().any(|g| g.event.replaces == e.id)
+            || retired.contains(&e.id)
         {
             continue;
         }
@@ -129,15 +130,37 @@ pub fn reviews(
             }
         }
     }
+    // Only report a lost premise when the history has a matching signed
+    // withdrawal. An unrelated protection or a never-approved proposal
+    // supplies no evidence about this operation.
+    let by_id = facts
+        .iter()
+        .map(|f| (&f.event.id, f))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let removed: Vec<_> = facts
+        .iter()
+        .filter(|w| w.event.kind == "withdraw")
+        .filter_map(|w| {
+            by_id
+                .get(&w.event.replaces)
+                .filter(|g| {
+                    g.event.kind == "adopt"
+                        && matches!(
+                            g.event.claim.as_str(),
+                            "dedup.window" | "idempotency.window"
+                        )
+                        && g.effective < w.effective
+                })
+                .map(|g| (*g, w))
+        })
+        .collect();
     let mut rows = vec![];
     for e in live
         .iter()
         .filter(|e| matches!(e.claim.as_str(), "retry.window" | "replay.window"))
     {
         for op in operations(e) {
-            let Some(group) = guards.get(op) else {
-                continue;
-            };
+            let group = guards.get(op).map(Vec::as_slice).unwrap_or(&[]);
             if !visible.contains(e.id.as_str())
                 && !group.iter().any(|g| visible.contains(g.id.as_str()))
             {
@@ -165,8 +188,21 @@ pub fn reviews(
                     protection = Some(protection.map_or(n, |v: u64| v.max(n)));
                 }
             }
-            if sources.len() == 1 {
-                continue;
+            let lost = sources.len() == 1;
+            let mut withdrawn = Value::Null;
+            if lost {
+                let Some((g, w)) = removed.iter().rev().find(|(g, w)| {
+                    by_id[&e.id].effective < w.effective
+                        && operations(&g.event).contains(&op)
+                        && g.event.conditions.iter().all(|c| e.conditions.contains(c))
+                }) else {
+                    continue;
+                };
+                sources.extend([g.event.id.as_str(), w.event.id.as_str()]);
+                withdrawn = json!({
+                    "previous":{"id":g.event.id,"value":g.event.value,"unit":g.event.unit,"evidence":g.event.evidence,"effective":g.effective},
+                    "withdrawal":{"id":w.event.id,"evidence":w.event.evidence,"effective":w.effective}
+                });
             }
             sources.sort_unstable();
             let window = seconds(e);
@@ -183,7 +219,8 @@ pub fn reviews(
             let id = hash(serde_json::to_vec(&("retry-coverage/v1", op, &sources))?);
             rows.push(json!({"id":id,"authority":"review-only","state":state,"operation":op,"sources":sources,
                 "retry_seconds":window,"protection_seconds":protection,"gap_seconds":gap,"evaluated_at":at,
-                "subject":e.id,"implementation":"unverified"}));
+                "reason":if lost{"protection-withdrawn"}else if gap.is_none(){"incomparable"}else{"duration-comparison"},
+                "withdrawn":withdrawn,"subject":e.id,"implementation":"unverified"}));
         }
     }
     Ok(rows)

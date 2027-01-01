@@ -289,9 +289,10 @@ pub fn command(a: &Args) -> Result<Value> {
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let old: String =
             tx.query_row("SELECT id FROM batches WHERE active=1", [], |r| r.get(0))?;
-        let prev = setting(&tx, "previous")?;
+        let prev = setting(&tx, "previous")
+            .map_err(|_| anyhow::anyhow!("no previous import available"))?;
         tx.execute("UPDATE batches SET active=(id=?)", [&prev])?;
-        tx.execute("UPDATE settings SET v='' WHERE k='previous'", [])?;
+        tx.execute("DELETE FROM settings WHERE k='previous'", [])?;
         transition(&tx, &prev, true)?;
         tx.commit()?;
         return Ok(json!({"rolled_back":old,"active":prev}));

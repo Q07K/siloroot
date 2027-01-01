@@ -151,6 +151,24 @@ pub fn insert(c: &Connection, e: &Event, actor: &str, batch: &str) -> Result<boo
     }
     Ok(true)
 }
+// A cancelled scheduled successor never takes its predecessor out of force.
+// Withdrawing a successor after it took effect does not revive the old rule.
+pub fn retired_ids(facts: &[Fact]) -> std::collections::BTreeSet<&String> {
+    let mut withdrawn = std::collections::BTreeMap::new();
+    for f in facts.iter().filter(|f| f.event.kind == "withdraw") {
+        withdrawn.entry(&f.event.replaces).or_insert(&f.effective);
+    }
+    facts
+        .iter()
+        .filter(|f| {
+            !f.event.replaces.is_empty()
+                && !withdrawn
+                    .get(&f.event.id)
+                    .is_some_and(|t| **t <= f.effective)
+        })
+        .map(|f| &f.event.replaces)
+        .collect()
+}
 pub fn facts(c: &Connection, known: &str, asof: &str) -> Result<Vec<Fact>> {
     filtered(c, known, asof, None)
 }

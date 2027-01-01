@@ -1,5 +1,5 @@
 use crate::{Args, BUILD, db::*, locate, model::*, query};
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, env, fs, path::Path};
 pub fn registration() -> &'static str {
@@ -53,7 +53,14 @@ fn paths(v: &Value, cwd: &Path, root: &Path) -> Result<BTreeSet<String>> {
         })
         .chain(input["file_path"].as_str());
     for name in names {
-        let file = cwd.join(name.trim());
+        ensure!(!name.is_empty() && name == name.trim(), "invalid edit name");
+        let file = cwd.join(name);
+        ensure!(
+            !file
+                .components()
+                .any(|p| matches!(p, std::path::Component::ParentDir)),
+            "parent traversal"
+        );
         let mut base = file.as_path();
         while !base.exists() {
             base = base.parent().ok_or_else(|| anyhow::anyhow!("outside"))?;
@@ -62,11 +69,13 @@ fn paths(v: &Value, cwd: &Path, root: &Path) -> Result<BTreeSet<String>> {
         if let Ok(p) = full.strip_prefix(root) {
             let s = p.to_string_lossy().replace('\\', "/");
             let s = s.trim_end_matches('/');
-            if safe(s) && !s.starts_with('.') {
-                files.insert(s.into());
-            }
+            ensure!(project_path(s), "invalid edit path");
+            files.insert(s.into());
+        } else {
+            anyhow::bail!("outside workspace")
         }
     }
+    ensure!(!files.is_empty(), "missing edit path");
     Ok(files)
 }
 fn compact(v: &Value, n: usize) -> String {
@@ -81,10 +90,15 @@ fn compact(v: &Value, n: usize) -> String {
 }
 fn continuation(q: &str) -> bool {
     let s = q.to_lowercase();
-    s.starts_with("continue ")
+    s.split_once("이어서").is_some_and(|(_, tail)| {
+        let next = tail.trim_matches(|c: char| c.is_whitespace() || ".!?".contains(c));
+        next.is_empty()
+            || ["하", "해", "진행", "작업", "계속", "보자", "가자", "ㄱ"]
+                .iter()
+                .any(|v| next.starts_with(v))
+    }) || s.starts_with("continue ")
         || s.starts_with("resume ")
         || [
-            "이어서",
             "이어가",
             "이어 가",
             "이어 하",
@@ -314,7 +328,16 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             }
         }
     } else if event == "PreToolUse" || event == "PostToolUse" {
-        for path in paths(&v, cwd, &a.root)? {
+        let files = match paths(&v, cwd, &a.root) {
+            Ok(paths) => paths,
+            Err(_) if event == "PreToolUse" => {
+                return Ok(
+                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"SiloRoot · 편집 대상 경로를 모두 확인할 수 없습니다. 프로젝트 상대 경로를 확인하세요."}}),
+                );
+            }
+            Err(e) => return Err(e),
+        };
+        for path in files {
             a.opts.insert("path".into(), path.clone());
             if event == "PostToolUse" {
                 let c = open(&a, false)?;
@@ -327,7 +350,11 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                 let e = Event {
                     id,
                     kind: "report".into(),
-                    target: path.clone(),
+                    target: if safe(&path) {
+                        path.clone()
+                    } else {
+                        format!("file-{}", hash(&path))
+                    },
                     path,
                     claim: "edit.result".into(),
                     value: revision,

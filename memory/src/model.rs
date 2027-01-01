@@ -13,6 +13,20 @@ pub fn time(s: &str) -> Result<String> {
         .to_utc()
         .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true))
 }
+// Project paths and event IDs have different grammars.
+pub fn project_path(s: &str) -> bool {
+    let s = s.strip_suffix('/').unwrap_or(s);
+    !s.is_empty()
+        && s.len() <= 4096
+        && s.split('/').all(|part| {
+            !part.is_empty()
+                && part.trim() == part
+                && !part.ends_with('.')
+                && part
+                    .chars()
+                    .all(|ch| ch.is_alphanumeric() || "._-@ +()[]{}$#,".contains(ch))
+        })
+}
 pub fn safe(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 256
@@ -58,7 +72,7 @@ impl Event {
             "invalid identity"
         );
         ensure!(
-            self.path.is_empty() || safe(self.path.trim_end_matches('/')),
+            self.path.is_empty() || project_path(&self.path),
             "invalid path"
         );
         ensure!(
@@ -73,7 +87,8 @@ impl Event {
                 && self.links.iter().all(|e| safe(&e.to)
                     && matches!(
                         e.relation.as_str(),
-                        "depends"
+                        "alias"
+                            | "depends"
                             | "governs"
                             | "exception"
                             | "related"

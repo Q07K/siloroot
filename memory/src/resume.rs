@@ -30,7 +30,7 @@ struct Note {
 
 pub fn fingerprint(a: &Args, path: &str) -> Result<String> {
     ensure!(
-        safe(path) && !path.split('/').any(|x| x.starts_with('.')),
+        project_path(path) && !path.split('/').any(|x| x.starts_with('.')),
         "invalid project path"
     );
     let file = a.root.join(path);
@@ -313,13 +313,17 @@ fn latest(
     path: &str,
     prompt: &str,
 ) -> Result<(Option<Fact>, &'static str)> {
-    let mut stmt=c.prepare("SELECT body,actor,recorded,effective FROM events
+    let at = now();
+    let history = filtered(c, &at, &at, Some(&[]))?;
+    let retired = retired_ids(&history);
+    let mut stmt = c.prepare(
+        "SELECT body,actor,recorded,effective FROM events
     WHERE batch='' AND json_extract(body,'$.kind') IN ('handoff','report','adopt','defer')
     AND effective<=?1 AND (?2='' OR json_extract(body,'$.target')=?2)
     AND (?3='' OR json_extract(body,'$.path')=?3)
-    AND id NOT IN (SELECT json_extract(body,'$.replaces') FROM events WHERE batch='' AND effective<=?1 AND json_extract(body,'$.replaces')!='')
-    ORDER BY json_extract(body,'$.kind')='handoff' DESC, rowid DESC")?;
-    let mut rows = stmt.query(rusqlite::params![now(), target, path])?;
+    ORDER BY json_extract(body,'$.kind')='handoff' DESC, rowid DESC",
+    )?;
+    let mut rows = stmt.query(rusqlite::params![at, target, path])?;
     let scope = setting(c, "scope")?;
     let q = prompt.to_lowercase();
     let (terms, excluded, specific) = topic(&q);
@@ -339,6 +343,9 @@ fn latest(
     let mut high = 0;
     while let Some(row) = rows.next()? {
         let e: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        if retired.contains(&e.id) {
+            continue;
+        }
         if select_pr {
             let name = e.target.to_lowercase();
             let Some(id) = name

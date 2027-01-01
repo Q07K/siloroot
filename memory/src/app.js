@@ -39,6 +39,9 @@ function summary(v) {
     return;
   }
   if (v.blockers.length) add(panel('판정 보류',true),'p',v.blockers.join(' · '));
+  for (const link of v.unresolved_exceptions || []) {
+    add(panel('이전 기준에 연결된 예외',true),'p',link.exception+' → '+link.previous+' · 예외를 새 기준에 적용할지 확인하세요. 자동 승계되지 않습니다.');
+  }
   if (s.mismatched) {
     const box = panel('현재 파일과 다른 기준 '+s.mismatched+'건',true);
     for (const row of v.decisions||v.summary) {
@@ -54,7 +57,15 @@ function summary(v) {
     const time = n => n == null ? '미확인' : n % 3600 === 0 ? n/3600+'시간' : n % 60 === 0 ? n/60+'분' : n+'초';
     add(box,'p','재처리 '+time(r.retry_seconds)+' · 중복 방지 '+time(r.protection_seconds));
     if (r.state === 'gap') add(box,'p','차이가 나는 '+time(r.gap_seconds)+' 동안 적용되는 추가 보호 근거를 확인하세요.');
-    if (r.state === 'unknown') add(box,'p','단위나 서로 충돌하는 기준을 확인하세요.');
+    if (r.reason === 'protection-withdrawn') add(box,'p','기존 중복 방지 근거가 철회됐습니다. 현재 보호 여부는 미확인입니다. 대체 근거를 확인하세요.');
+    else if (r.state === 'unknown') add(box,'p','단위나 서로 충돌하는 기준을 확인하세요.');
+    if (r.withdrawn) {
+      const {previous,withdrawal} = r.withdrawn;
+      const details = add(box,'details','');
+      add(details,'summary','이전 기준과 철회 근거 보기');
+      add(details,'p',previous.id+' · '+previous.value+' '+previous.unit+' · '+previous.evidence+' · '+previous.effective);
+      add(details,'p',withdrawal.id+' · 철회 · '+withdrawal.evidence+' · '+withdrawal.effective);
+    }
     add(box,'small','추론 · 구현 미확인 · 근거 '+r.sources.join(', '));
   }
   if (v.deferred.length) {

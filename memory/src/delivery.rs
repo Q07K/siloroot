@@ -117,13 +117,25 @@ fn duration(value: &Value) -> String {
     }
 }
 pub fn reviews(v: &Value) -> Vec<String> {
-    v["reviews"]
+    let exceptions = v["unresolved_exceptions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|link| {
+            format!(
+                "이전 기준 {}의 예외 {} · 승인 승계 안 됨. 유지 또는 철회 확인 필요",
+                link["previous"], link["exception"]
+            )
+        });
+    exceptions.chain(v["reviews"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|r| r["state"] != "covered")
         .map(|r| {
-            let detail = if r["state"] == "gap" {
+            let detail = if r["reason"] == "protection-withdrawn" {
+                format!("재처리 {} · 기존 중복 방지 근거 철회. 현재 보호 여부 미확인. 대체 근거 확인 필요",duration(&r["retry_seconds"]))
+            }else if r["state"] == "gap" {
                 format!(
                     "재처리 {} · 중복 방지 {} · 차이 {}. 추가 보호 근거 확인 필요",
                     duration(&r["retry_seconds"]),
@@ -137,6 +149,6 @@ pub fn reviews(v: &Value) -> Vec<String> {
                 "재검토 제안(추론, 구현 미확인) {} · {detail} · 근거 {}",
                 r["operation"], r["sources"]
             )
-        })
+        }))
         .collect()
 }

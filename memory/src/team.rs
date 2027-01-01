@@ -205,7 +205,11 @@ pub fn sync(a: &Args) -> Result<Value> {
                 );
                 // The signed decision carries its complete version. Never import local notes or a recipient's proposal from the wire.
                 let actor = format!("owner:{}", setting(&tx, "owner")?);
-                if insert(&tx, &e, &actor, "")? {
+                if insert(&tx, &e, &actor, "").map_err(|err| {
+                    if err.to_string()=="event id collision" {
+                        anyhow::anyhow!("event id collision at {}. Local history preserved. Replay the signed chain from the first bundle in a separate workspace with the same team and owner.",e.id)
+                    }else{err}
+                })? {
                     received += 1;
                 }
                 tx.execute(

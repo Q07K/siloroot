@@ -88,6 +88,17 @@ test('CSV | 두 채택 문장을 읽은 뒤에도 편집을 차단한다',{skip:
     assert.match(decision.hookSpecificOutput.permissionDecisionReason,/claim-conflict/);
   }
 });
+test('CSV | 깨진 참조를 읽어도 충돌하거나 검증할 수 없는 편집은 거부한다',{skip:!nativeAvailable()},async t=>{
+  const cfg=setup(t)('broken'),target='src/settings.json';
+  fs.appendFileSync(rule(cfg,'한도','src/'),'## 결정\n'+claim(3000)+claim(5000)+'\n<!-- siloroot:depends shared/decisions/missing.md -->\n');
+  const file=write(join(cfg.root,target),'{}');
+  await signCsv(cfg);
+  const {index,policy}=await lookup(cfg,target);
+  assert.ok(index.issuesFor(target,'edit').length);
+  startWatch(cfg,'one',task(target),index,policy);
+  appendTrail(cfg,'one',[{kind:'read',path:'shared/decisions/same.md',source:'policy'}]);
+  for(const tool of ['Edit','apply_patch']) denied(await hook(cfg,file,tool));
+});
 function install(cfg,bundle,pin) {
   const {head}=verifyBundle(bundle,pin);
   return installTeam(cfg,bundle,pin,fingerprint([pin.id,pin.key,pin.repo,head]));

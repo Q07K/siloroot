@@ -125,7 +125,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     );
     let target = a.get("target");
     let path = a.get("path");
-    ensure!(path.is_empty() || safe(path), "invalid path");
+    ensure!(path.is_empty() || project_path(path), "invalid path");
     let at = now();
     let known = clock(a.get("known-at"), &at)?;
     let asof = clock(a.get("as-of"), &at)?;
@@ -202,12 +202,10 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             || (target.is_empty()
                 && path.is_empty()
                 && hints.is_empty()
-                && terms.iter().any(|term| term == &e.target.to_lowercase()))
+                && (prompt.trim().eq_ignore_ascii_case(&e.target)
+                    || terms.iter().any(|term| term == &e.target.to_lowercase())))
     };
-    let retired = facts
-        .iter()
-        .filter_map(|f| (!f.event.replaces.is_empty()).then_some(&f.event.replaces))
-        .collect::<BTreeSet<_>>();
+    let retired = retired_ids(&facts);
     // Topic matching can retrieve context, but only live adoptions anchored
     // to this path may introduce targets into the enforcement graph.
     let in_scope = |e: &Event| {
@@ -265,6 +263,54 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             break;
         }
     }
+    // An exception signs a specific predecessor. Follow supersession solely
+    // to surface an unresolved link, never to give it authority over a new rule.
+    let related = if target.is_empty() && path.is_empty() && !overview {
+        crate::relevance::related(&prompt, &facts, &retired, &required)
+    } else {
+        vec![]
+    };
+    let related_ids = related
+        .iter()
+        .map(|f| f.event.id.as_str())
+        .collect::<BTreeSet<_>>();
+    let predecessors = facts
+        .iter()
+        .filter(|f| f.event.kind == "adopt" && !f.event.replaces.is_empty())
+        .map(|f| (f.event.id.as_str(), f.event.replaces.as_str()))
+        .collect::<BTreeMap<_, _>>();
+    let mut affected = BTreeMap::<&str, BTreeSet<&str>>::new();
+    for id in required.union(&related_ids).copied() {
+        let mut current = id;
+        while let Some(&prev) = predecessors.get(current) {
+            if !affected.entry(prev).or_default().insert(id) {
+                break;
+            }
+            current = prev;
+        }
+    }
+    let mut unresolved = Vec::new();
+    for f in &facts {
+        let e = &f.event;
+        if e.kind != "adopt" || retired.contains(&e.id) {
+            continue;
+        }
+        for link in &e.links {
+            if link.relation != "exception" || !retired.contains(&link.to) {
+                continue;
+            }
+            let successors = affected.get(link.to.as_str());
+            let applies = required.contains(e.id.as_str())
+                || successors.is_some_and(|ids| !required.is_disjoint(ids));
+            if applies {
+                blockers.insert("stale-exception");
+            }
+            if applies || successors.is_some() || related_ids.contains(e.id.as_str()) {
+                unresolved.push(json!({"exception":e.id,"previous":link.to,"successors":successors.cloned().unwrap_or_default(),"action":"review"}));
+            }
+        }
+    }
+    unresolved.sort_by_key(Value::to_string);
     let decided = facts
         .iter()
         .filter(|x| matches!(x.event.kind.as_str(), "adopt" | "defer"))
@@ -343,7 +389,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                     if path.is_empty() {
                         (e.target.as_str(), e.path.as_str())
                     } else {
-                        ("", "")
+                        (e.target.as_str(), "")
                     },
                     &e.claim,
                 ))
@@ -360,6 +406,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         }
     }
 
+    // A bare claim is scoped to a target. Two constraints addressing the
+    // same concrete JSON field must still agree across targets.
+    let mut fields = BTreeMap::new();
     let mut decisions = vec![];
     for ((_entity, claim), rows) in groups {
         let values = rows
@@ -371,6 +420,23 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         }
         for f in rows {
             let e = &f.event;
+            if !e.path.is_empty() && e.source.starts_with("json:/") {
+                let location = (
+                    if cfg!(windows) {
+                        e.path.to_lowercase()
+                    } else {
+                        e.path.clone()
+                    },
+                    &e.source,
+                );
+                let constraint = (&e.value, &e.unit);
+                if fields
+                    .insert(location, constraint)
+                    .is_some_and(|old| old != constraint)
+                {
+                    blockers.insert("claim-conflict");
+                }
+            }
             let obs = facts.iter().rev().find(|o| {
                 let x = &o.event;
                 x.kind == "observation"
@@ -423,10 +489,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         );
     }
     if target.is_empty() && path.is_empty() && !overview {
-        out["related_decisions"] = json!(crate::relevance::related(
-            &prompt, &facts, &retired, &required
-        ));
+        out["related_decisions"] = json!(related);
     }
+    out["unresolved_exceptions"] = json!(unresolved);
     let (linked, more) = neighbors(c, &refs)?;
     out["linked_candidates"] = json!(linked);
     out["partial"] =
@@ -454,12 +519,14 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             setting(c, "owner")?,
             path,
             rules,
+            &unresolved,
             &blockers
         ))?));
     }
     out["decision_id"] = json!(hash(serde_json::to_vec(&json!([
         out["decisions"],
         out["blockers"],
+        unresolved,
         scoped_pending
     ]))?));
     if a.cmd == "web/brief" || matches!(a.cmd.as_str(), "brief" | "check" | "explain" | "recall") {
@@ -520,7 +587,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"verification":out["verification"],"deployment":"unknown","publication":"requires-review"});
         } else if role == "lead" {
             out = json!({"decision_id":out["decision_id"],"audience":role,"blockers":blockers,"summary":summaries,"work":work,"verification":out["verification"],
-                "reviews":out["reviews"],"questions":out["questions"],"deferred":pending});
+                "reviews":out["reviews"],"unresolved_exceptions":out["unresolved_exceptions"],"questions":out["questions"],"deferred":pending});
         } else {
             out["audience"] = json!(role);
         }
