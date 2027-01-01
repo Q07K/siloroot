@@ -17,11 +17,147 @@ struct Personal {
     previous: String,
 }
 
+pub const RESPONSE: &str = "assistant.response";
+
+/// Only these fields are allowed to cross the boundary. The source event,
+/// preview token and the link back to the preference stay on this machine.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Convention {
+    preference: String,
+    target: String,
+    path: String,
+    claim: String,
+    value: String,
+    evidence: String,
+}
+
+fn convention(a: &Args) -> Result<Value> {
+    let submit = a.get("action") == "propose";
+    ensure!(
+        submit == a.has("revision"),
+        "preview first, then propose with the reviewed revision"
+    );
+    let d: Convention = serde_json::from_value(input()?)?;
+    ensure!(
+        (d.target == RESPONSE) == d.path.is_empty(),
+        "assistant.response requires an empty path; file conventions require a path"
+    );
+    let mut private = open(a, false)?;
+    let lock = if submit {
+        TransactionBehavior::Immediate
+    } else {
+        TransactionBehavior::Deferred
+    };
+    let local = private.transaction_with_behavior(lock)?;
+    let body: String = local.query_row(
+        "SELECT body FROM events WHERE id=?1 AND actor='local-report' AND batch=''
+         AND json_extract(body,'$.kind')='preference' AND json_extract(body,'$.source')='user-stated'
+         AND json_extract(body,'$.target')=?2 AND NOT EXISTS (
+         SELECT 1 FROM events WHERE actor='local-report' AND json_extract(body,'$.replaces')=?1)",
+        rusqlite::params![d.preference, a.get("target")],
+        |r| r.get(0),
+    ).map_err(|_| anyhow::anyhow!("select a current, directly stated preference"))?;
+    let source: Event = serde_json::from_str(&body)?;
+    let risk = crate::migrate::risk_pattern()?;
+    let copies_private = |field: &str, original: &str| {
+        let text = original.trim();
+        field.trim() == text || (text.chars().count() >= 8 && field.contains(text))
+    };
+    for field in [&d.target, &d.path, &d.claim, &d.value, &d.evidence] {
+        ensure!(
+            !field.contains(&source.id)
+                && !copies_private(field, &source.evidence)
+                && !copies_private(field, &source.value)
+                && !field.chars().any(char::is_control)
+                && !risk.is_match(field),
+            "rewrite the public draft without private references"
+        );
+    }
+
+    let mut proposal = Event {
+        kind: "proposal".into(),
+        category: "convention".into(),
+        target: d.target,
+        claim: d.claim,
+        path: d.path,
+        value: d.value,
+        evidence: d.evidence,
+        ..Default::default()
+    };
+    proposal.id = hash(serde_json::to_vec(&("convention/v1", &proposal))?);
+    proposal.validate()?;
+    let mut shared = open(
+        &Args {
+            root: a.root.clone(),
+            ..Default::default()
+        },
+        false,
+    )?;
+    let project = shared.transaction_with_behavior(lock)?;
+    let team = setting(&project, "team")?;
+    let owner = setting(&project, "owner")?;
+    let revision = hash(serde_json::to_vec(&(
+        "convention-review/v1",
+        a.root.to_string_lossy(),
+        &team,
+        &owner,
+        &source.id,
+        &proposal.id,
+    ))?);
+    if !submit {
+        return Ok(
+            json!({"team":team,"proposal":proposal,"revision":revision,"scope":"preview","approval":false}),
+        );
+    }
+    ensure!(
+        a.get("revision") == revision,
+        "reviewed proposal, source or destination changed"
+    );
+    let added = insert(&project, &proposal, "ai", "")?;
+    // Commit the private sharing request first. It records intent only: if the
+    // shared commit fails, retrying this revision reuses both immutable IDs.
+    let request = Event {
+        id: hash(serde_json::to_vec(&(
+            "convention-request/v1",
+            &source.id,
+            &proposal.id,
+        ))?),
+        target: source.target,
+        subject: source.id,
+        kind: "proposal-request".into(),
+        claim: "convention".into(),
+        value: proposal.id.clone(),
+        evidence: "Requested a shared proposal; check the shared event for status".into(),
+        links: vec![Edge {
+            relation: "related".into(),
+            to: proposal.id.clone(),
+        }],
+        ..Default::default()
+    };
+    insert(&local, &request, "local-request", "")?;
+    local.commit()?;
+    project.commit()?;
+    Ok(json!({"id":proposal.id,"added":added,"scope":"shared","kind":"proposal","approval":false}))
+}
+
 pub fn personal(a: &Args) -> Result<Value> {
     ensure!(
         a.has("private") && safe(a.get("target")),
         "explicit private target required"
     );
+    ensure!(
+        a.opts.keys().all(|k| matches!(
+            k.as_str(),
+            "private" | "target" | "root" | "json" | "schema" | "revision" | "action"
+        )),
+        "unsupported personal option"
+    );
+    match a.get("action") {
+        "preview" | "propose" => return convention(a),
+        "" if !a.has("revision") => (),
+        _ => anyhow::bail!("unsupported personal action"),
+    }
     let p: Personal = serde_json::from_value(input()?)?;
     ensure!(
         matches!(p.source.as_str(), "user-stated" | "ai-inference"),
@@ -51,7 +187,7 @@ pub fn personal(a: &Args) -> Result<Value> {
         .optional()?
     };
     if head.as_deref() == Some(&id) {
-        return Ok(json!({"id":id,"added":false,"approval":false}));
+        return Ok(json!({"id":id,"added":false,"scope":"private","approval":false}));
     }
     ensure!(
         head.as_deref().unwrap_or("") == p.previous,
@@ -70,7 +206,7 @@ pub fn personal(a: &Args) -> Result<Value> {
     };
     insert(&tx, &e, "local-report", "")?;
     tx.commit()?;
-    Ok(json!({"id":id,"added":true,"approval":false}))
+    Ok(json!({"id":id,"added":true,"scope":"private","approval":false}))
 }
 
 // Data is always indented and line breaks are normalized. A copied remark

@@ -143,6 +143,27 @@ Personal entries require explicit private access. Use `ai-inference` for an inte
 
 Export writes one new Markdown file for one target from the current shared snapshot. It includes original proposal evidence, effective and retired decisions, versioned source candidates, work and open or closed questions. Read the file without the plugin. Existing files are never overwritten. For private output explicitly add `--private` and choose a location outside shared folders. Review before sharing. This is a one-way reading copy. Keep the original database for replay and signatures.
 
+### From a private preference to a team convention
+
+A preference cue only reminds the host to distinguish a request for this conversation from a durable personal choice. It reads and writes no personal records. A shared search cannot determine whether a personal record exists. Only on explicit request, use `recall --private --query <keywords>` to find current statements and distinguish their sources. Results are limited, with `partial` set on truncation. Topic lookup still works without keywords.
+
+To propose a convention, select a current `user-stated` event and write new public text with its own rationale. A recorded source is a report, not identity verification. Run these commands from the same project. Keep the input and review revision private. Pass JSON on stdin without writing a draft into the repository.
+
+```text
+siloroot personal --private --target payments --action preview
+```
+
+```json
+{"preference":"<current private event ID>","target":"assistant.response","path":"","claim":"summary","value":"Begin each review with a brief conclusion.","evidence":"Readers need an immediate go or hold recommendation."}
+```
+
+- For project-wide response style, use the reserved target `assistant.response` and an empty path. Approved conventions are included at the next session start on each host after receipt. Check `brief --target assistant.response` for updates during a session.
+- For files, choose another public target and give a project-relative path such as `docs/`. These rules only apply to matching files.
+- Preview writes no records. Review the destination, wording, scope and public rationale with the user. Do not share the token, source ID or original conversation. The checks cannot identify every sensitive paraphrase.
+- After explicit confirmation only, submit identical JSON to `siloroot personal --private --target payments --action propose --revision <review revision>`. The revision guards against stale input and destination changes. It does not prove human consent. Stale versions and AI inferences cannot be used as the source.
+- Only the reviewed public proposal enters the shared project. A private `proposal_requests` link tracks intent. Check the write receipt and shared proposal ID to verify submission. Repeating the same submission reuses both IDs. A request link alone proves neither delivery nor approval.
+- An authorized reviewer can adopt, defer or withdraw the proposal through the existing signed workflow. A changed preference cannot silently amend an approved convention. Withdrawing a convention does not rewrite a personal choice. No network publication occurs here.
+
 ## Authority and team transfer
 
 In a **fresh** workspace, configure the public key at initialization. Use a key controlled by the human reviewer on a separate trusted machine. Never pass a private key, key path or approval credentials to an agent. A local user with filesystem write access controls the local store.

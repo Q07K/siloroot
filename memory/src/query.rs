@@ -466,7 +466,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     candidates
         .sort_by_key(|(score, f)| (std::cmp::Reverse(*score), std::cmp::Reverse(&f.recorded)));
     let limit = a.get("limit").parse::<usize>().unwrap_or(5).clamp(1, 30);
-    let partial = candidates.len() > limit;
+    let mut partial = candidates.len() > limit;
     let mut seen = BTreeSet::new();
     let (first, rest): (Vec<_>, Vec<_>) = candidates
         .into_iter()
@@ -478,15 +478,36 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .map(|(_, f)| f)
         .collect::<Vec<_>>();
     let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
-    if a.has("private") && !target.is_empty() {
-        out["preferences"] = json!(
-            facts
-                .iter()
-                .filter(|f| f.actor == "local-report"
-                    && f.event.target == target
-                    && !retired.contains(&f.event.id))
-                .collect::<Vec<_>>()
-        );
+    // A shared query, a hook, or an empty private query must never enumerate
+    // personal statements. An explicit topic lookup keeps its existing scope.
+    let search_preferences = a.cmd == "recall" && a.has("query") && path.is_empty();
+    if a.has("private") && (!target.is_empty() || search_preferences) {
+        let mut preferences = facts
+            .iter()
+            .filter(|f| {
+                f.actor == "local-report"
+                    && f.event.kind == "preference"
+                    && (target.is_empty() || f.event.target == target)
+                    && !retired.contains(&f.event.id)
+            })
+            .collect::<Vec<_>>();
+        if search_preferences {
+            preferences.retain(|f| score(&f.event, &terms) > 0);
+            preferences.sort_by_cached_key(|f| {
+                (
+                    std::cmp::Reverse(score(&f.event, &terms)),
+                    f.event.source != "user-stated",
+                    std::cmp::Reverse(&f.recorded),
+                )
+            });
+            partial |= preferences.len() > limit;
+            preferences.truncate(limit);
+        }
+        let ids: BTreeSet<_> = preferences.iter().map(|f| f.event.id.as_str()).collect();
+        out["proposal_requests"]=json!(facts.iter().filter(|f|f.actor=="local-request" &&
+            f.event.kind=="proposal-request" && ids.contains(f.event.subject.as_str()))
+            .map(|f|json!({"preference":f.event.subject,"proposal":f.event.value,"requested_at":f.recorded})).collect::<Vec<_>>());
+        out["preferences"] = json!(preferences);
     }
     if target.is_empty() && path.is_empty() && !overview {
         out["related_decisions"] = json!(related);

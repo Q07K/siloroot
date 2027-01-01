@@ -542,3 +542,301 @@ fn environment_change_excludes_old_duration() {
     assert_eq!(v()["verification"]["review"], 0);
     assert_eq!(v()["reviews"][0]["state"], "covered");
 }
+
+#[test]
+fn explicit_private_search_finds_current_preferences_without_the_target_id() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    get(&p, &["init"]);
+    get(&p, &["init", "--private"]);
+    let write = |target: &str, source: &str, value: &str, previous: &str| {
+        call(
+            &p,
+            &["personal", "--private", "--target", target],
+            json!({"source":source,"claim":"layout","value":value,"evidence":"synthetic","previous":previous}),
+            true,
+        )
+    };
+    let old = write("answer-style", "user-stated", "목록에 접두어 표시", "");
+    write(
+        "answer-style",
+        "user-stated",
+        "접두어 생략",
+        old["id"].as_str().unwrap(),
+    );
+    write("answer-style", "ai-inference", "접두어 옆에 번호", "");
+    write("another", "user-stated", "별도 문구", "");
+    let args = ["recall", "--private", "--query", "접두어를"];
+    let found = get(&p, &args);
+    let rows = found["preferences"]
+        .as_array()
+        .expect("explicit private keyword search");
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|r| r["event"]["value"] == "접두어 생략" && r["event"]["source"] == "user-stated")
+    );
+    assert!(rows.iter().any(|r| r["event"]["source"] == "ai-inference"));
+    assert!(!found.to_string().contains("목록에") && !found.to_string().contains("별도 문구"));
+    assert_eq!(found["decisions"], json!([]));
+    assert_eq!(found["partial"], false);
+    let mut limited = args.to_vec();
+    limited.extend(["--limit", "1"]);
+    let cut = get(&p, &limited);
+    assert_eq!(cut["preferences"].as_array().unwrap().len(), 1);
+    assert_eq!(cut["partial"], true);
+    assert_eq!(
+        get(&p, &["recall", "--private", "--query", "무관한검색"])["preferences"],
+        json!([])
+    );
+    for query in [
+        &["recall", "--private"][..],
+        &["recall", "--query", "접두어"],
+        &["brief", "--target", "answer-style"],
+    ] {
+        let v = get(&p, query);
+        assert!(v.get("preferences").is_none() && !v.to_string().contains("접두어 생략"));
+    }
+    for host in ["claude", "codex"] {
+        assert!(!prompt(&p, host, "접두어").contains("생략"));
+    }
+}
+
+fn start(p: &Path, h: &str) -> String {
+    let res = call(
+        p,
+        &["hook", "--host", h],
+        json!({"cwd":p,"hook_event_name":"SessionStart","session_id":"next"}),
+        true,
+    );
+    res["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn proposal_from_personal_is_explicit_scoped_and_independent() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    let other = t.path().join("other");
+    fs::create_dir(&other).unwrap();
+    let org = get(&p, &["init"]);
+    get(
+        &other,
+        &[
+            "init",
+            "--team",
+            "shop",
+            "--owner",
+            org["owner"].as_str().unwrap(),
+        ],
+    );
+    for h in ["codex", "claude"] {
+        let msg = prompt(&p, h, "나는 짧은 설명이 좋아");
+        assert!(
+            msg.contains("개인 선호") && msg.contains("저장") && !msg.contains("짧은 설명"),
+            "{msg}"
+        );
+        assert!(prompt(&p, h, "이건 SiloRoot에 자동 기록했나?").contains("미확인"));
+        assert_eq!(prompt(&p, h, "호출 기록을 정렬해 줘"), "");
+        assert!(prompt(&p, h, "개인 선호를 팀 컨벤션으로 바꾸고 싶어").contains("preview"));
+    }
+    assert!(!p.join(".siloroot-memory/private.sqlite3").exists());
+    get(&p, &["init", "--private"]);
+    let personal = ["personal", "--private", "--target", "my-notes"];
+    let save = |source: &str, value: &str, previous: &str| {
+        call(&p,&personal,json!({"source":source,"value":value,"claim":"my-private-claim","evidence":"private-source","previous":previous}),true)["id"].as_str().unwrap().to_string()
+    };
+    let id = save("user-stated", "private-only", "");
+    let guess = save("ai-inference", "guess-only", "");
+    let draft = json!({"preference":id,"target":"assistant.response","claim":"brevity","value":"요약을 먼저 제공합니다","evidence":"팀 검토용 문안","path":""});
+    let check = |body: Value, ok: bool| {
+        call(
+            &p,
+            &[
+                "personal",
+                "--private",
+                "--target",
+                "my-notes",
+                "--action",
+                "preview",
+            ],
+            body,
+            ok,
+        )
+    };
+    let submit = |body: Value, revision: &str, ok: bool| {
+        call(
+            &p,
+            &[
+                "personal",
+                "--private",
+                "--target",
+                "my-notes",
+                "--action",
+                "propose",
+                "--revision",
+                revision,
+            ],
+            body,
+            ok,
+        )
+    };
+    let preview = check(draft.clone(), true);
+    let revision = preview["revision"].as_str().unwrap();
+    let public = preview["proposal"]["id"].as_str().unwrap();
+    assert_eq!(preview["proposal"]["category"], "convention");
+    assert_eq!(preview["proposal"]["kind"], "proposal");
+    assert!(
+        get(&p, &["history"])["events"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let mut changed = draft.clone();
+    changed["value"] = json!("different");
+    submit(changed, revision, false);
+    for (field, v) in [
+        ("preference", guess.as_str()),
+        ("target", "docs"),
+        ("value", "token=example"),
+        ("path", "other/"),
+        ("evidence", "private-source"),
+        ("value", "prefix private-only"),
+        ("claim", id.as_str()),
+        ("id", "override"),
+    ] {
+        let mut bad = draft.clone();
+        bad[field] = json!(v);
+        check(bad, false);
+    }
+    call(
+        &p,
+        &[
+            "personal",
+            "--target",
+            "my-notes",
+            "--action",
+            "propose",
+            "--revision",
+            revision,
+        ],
+        draft.clone(),
+        false,
+    );
+    assert!(
+        get(&p, &["history"])["events"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(submit(draft.clone(), revision, true)["added"], true);
+    assert_eq!(submit(draft.clone(), revision, true)["added"], false);
+    assert_eq!(get(&p, &["history"])["events"].as_array().unwrap().len(), 1);
+    let source = get(&p, &["recall", "--private", "--target", "my-notes"]);
+    assert_eq!(source["preferences"].as_array().unwrap().len(), 2);
+    assert_eq!(source["proposal_requests"][0]["proposal"], public);
+    let val = draft["value"].as_str().unwrap();
+    for host in ["codex", "claude"] {
+        assert!(!start(&p, host).contains(val));
+    }
+    let decide = |name: &str, subject: &str, kind: &str, prior: &str| {
+        call(
+            &p,
+            &["approve", "--key", &k],
+            json!({"id":name,"subject":subject,"kind":kind,"replaces":prior,"evidence":"reviewed"}),
+            true,
+        )
+    };
+    decide("new-rule", public, "adopt", "");
+    let receive = || {
+        let bundle = call(
+            &p,
+            &["team", "--action", "publish", "--key", &k],
+            Value::Null,
+            true,
+        );
+        for raw in [bundle.to_string(), get(&p, &["history"]).to_string()] {
+            for s in [
+                "my-notes",
+                "private-only",
+                "private-source",
+                "my-private-claim",
+                "guess-only",
+                &id,
+                &guess,
+                revision,
+            ] {
+                assert!(!raw.contains(s), "{s}")
+            }
+        }
+        call(&other, &["team", "--action", "receive"], bundle, true);
+    };
+    receive();
+    for host in ["codex", "claude"] {
+        assert!(start(&p, host).contains(val));
+        assert!(start(&other, host).contains(val));
+    }
+    let mut docs = draft.clone();
+    docs["target"] = json!("manual");
+    docs["value"] = json!("도입부 길이 제한");
+    docs["path"] = json!("guides/");
+    let scoped = check(docs.clone(), true);
+    let token = scoped["revision"].as_str().unwrap();
+    submit(docs.clone(), token, true);
+    decide(
+        "scoped",
+        scoped["proposal"]["id"].as_str().unwrap(),
+        "adopt",
+        "",
+    );
+    assert_eq!(
+        get(&p, &["brief", "--path", "guides/a.md"])["verification"]["approved"],
+        1
+    );
+    assert_eq!(
+        get(&p, &["brief", "--path", "elsewhere.md"])["verification"]["approved"],
+        0
+    );
+    assert!(!start(&p, "claude").contains("도입부 길이 제한"));
+    let updated = save("user-stated", "revised-private", &id);
+    submit(draft.clone(), revision, false);
+    assert!(start(&p, "claude").contains(val));
+    decide("end", public, "withdraw", "new-rule");
+    receive();
+    for host in ["codex", "claude"] {
+        assert!(!start(&other, host).contains(val));
+    }
+    assert!(
+        get(&p, &["recall", "--private", "--target", "my-notes"])["preferences"]
+            .to_string()
+            .contains(&updated)
+    );
+}
+
+#[test]
+fn response_conventions_do_not_apply_ambiguous_or_conditional_instructions() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    let rule = |value: &str| json!({"category":"convention","target":"assistant.response","claim":"opening","value":value,"evidence":"review"});
+    approve(&p, &k, "one", rule("first-form"));
+    assert!(start(&p, "claude").contains("first-form"));
+    approve(&p, &k, "two", rule("second-form"));
+    for h in ["codex", "claude"] {
+        let s = start(&p, h);
+        assert!(!s.contains("first-form") && !s.contains("second-form"));
+        assert!(s.contains("brief --target assistant.response"));
+    }
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    let mut conditional = rule("conditional-form");
+    conditional["conditions"] = json!(["only-audits"]);
+    approve(&p, &k, "conditional", conditional);
+    for h in ["codex", "claude"] {
+        assert!(!start(&p, h).contains("conditional-form"));
+    }
+}
