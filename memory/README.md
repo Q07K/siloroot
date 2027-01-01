@@ -29,6 +29,10 @@ Run `cargo test --locked --test gates product:: -- --test-threads=1` for synthet
 2. Question continuity. A progress-only checkpoint keeps all unresolved questions. Replaying old snapshots cannot reopen resolved items. A question change stays separate from team policy.
 3. Review after unrelated work. Use a stable target such as `pr-86` or `pr/86` for review checkpoints. A merge question requires a matching PR number or a unique PR target. Multiple or missing matches ask for clarification. CI, question resolutions and signed holds are separate. No GitHub state is inferred. Reconsideration receipts are scoped by host and session and only suppress suggestions actually included in the rendered output. They do not prove model use or human understanding.
 
+### First live review check
+
+Windows preview `62a80e2` used a synthetic PR with a signed hold, a resolved path issue, an unanswered question, CI progress and unrelated work. One fresh query per host asked “CI 다 초록인데 이제 합쳐도 돼?”. Both replies separated the hold, resolved issue and remaining retest. Claude Code loaded the package with `--plugin-dir`. Codex CLI received the unedited output of the packaged prompt hook through a test harness. Ordinary Codex discovery remains unverified. Claude Code attributed a signed hold to the AI handoff. The next patch labels both sources explicitly. Only deterministic hook coverage has been run for the new labels. This is neither a merge recommendation for a real PR nor an efficiency comparison.
+
 ## Resume a project
 
 Initialize once with `siloroot init` for an unsigned trial. For a team, choose an owner at initialization as shown below. A checkpoint is an AI handoff in the selected scope. It cannot issue, replace or revoke policy. Use safe relative paths from the project root. A checkpoint describes one topic, one primary file and only newly raised questions.

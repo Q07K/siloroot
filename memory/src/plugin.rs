@@ -127,7 +127,7 @@ fn handoff(r: &Value) -> Vec<String> {
         e["target"], e["path"], r["state"], r["file"]["change"]
     )];
     if r["review"] == true {
-        out.push("병합 검토 · CI 결과와 병합 승인은 별개. 아래 기록에서 현재 보류·해결 보고·남은 검사를 구분하세요. 실제 PR 상태는 별도 확인이 필요합니다.".into());
+        out.push("병합 검토 · CI 결과와 병합 승인은 별개. 팀의 서명된 보류와 AI의 해결 보고를 구분하세요. 보고만으로 보류가 해제되지 않습니다. 기록에 없는 승인 절차를 추정하지 마세요. 실제 PR 상태는 별도 확인이 필요합니다.".into());
     }
     if r["blockers"] != json!([]) {
         out.push(format!("편집 차단 · {}", r["blockers"]))
@@ -145,7 +145,7 @@ fn handoff(r: &Value) -> Vec<String> {
     for d in r["deferred"].as_array().into_iter().flatten() {
         let v = &d["event"];
         out.push(format!(
-            "보류 {} · 이유 {} · {}",
+            "팀 서명 보류 {} · 이유 {} · {}",
             compact(&v["value"], 80),
             compact(&v["evidence"], 120),
             v["id"]
@@ -187,7 +187,7 @@ fn handoff(r: &Value) -> Vec<String> {
         .filter(|q| q["latest"].is_object())
     {
         out.push(format!(
-            "질문 상태(미승인) {} · {} · {} · 근거 {}",
+            "질문 상태(AI 보고·정책 변경 권한 없음) {} · {} · {} · 근거 {}",
             q["state"],
             compact(&q["question"]["value"], 100),
             compact(&q["latest"]["value"], 100),
@@ -262,7 +262,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             notes.extend(crate::delivery::rules(&r));
             for d in r["deferred"].as_array().into_iter().flatten() {
                 notes.push(format!(
-                    "보류 {} · 이유 {}",
+                    "팀 서명 보류 {} · 이유 {}",
                     compact(&d["event"]["value"], 80),
                     compact(&d["event"]["evidence"], 100)
                 ));

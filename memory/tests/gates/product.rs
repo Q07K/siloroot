@@ -35,6 +35,7 @@ fn review_after_other_work() {
             let s = prompt(p, host, q);
             for marker in [
                 "pr-86",
+                "팀 서명 보류",
                 "재개 파일 불일치",
                 "지정한 파일인가?",
                 "standard.json",
@@ -65,6 +66,8 @@ fn review_after_other_work() {
         let exact = prompt(p, host, "PR #86 CI 다 초록인데 이제 합쳐도 돼?");
         assert!(
             exact.contains("회귀 검사 통과")
+                && exact.contains("AI 보고")
+                && exact.contains("팀 서명 보류")
                 && exact.contains("보류")
                 && !exact.contains("standard.json"),
             "{exact}"
