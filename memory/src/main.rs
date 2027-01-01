@@ -1,0 +1,99 @@
+mod db;
+mod model;
+mod query;
+mod team;
+use anyhow::{Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    env,
+    path::{Path, PathBuf},
+};
+pub const BUILD: &str = match option_env!("SILOROOT_BUILD") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+#[derive(Default)]
+pub struct Args {
+    pub cmd: String,
+    pub root: PathBuf,
+    pub opts: BTreeMap<String, String>,
+}
+impl Args {
+    pub fn get(&self, k: &str) -> &str {
+        self.opts.get(k).map(String::as_str).unwrap_or_default()
+    }
+    pub fn has(&self, k: &str) -> bool {
+        self.opts.contains_key(k)
+    }
+    fn parse() -> Result<Self> {
+        let mut it = env::args().skip(1);
+        let mut a = Self {
+            cmd: it.next().unwrap_or_else(|| "doctor".into()),
+            ..Default::default()
+        };
+        while let Some(k) = it.next() {
+            let value = match k.as_str() {
+                "--private" | "--json" => "true".into(),
+                "--root" | "--target" | "--query" | "--as-of" | "--known-at" | "--revision"
+                | "--owner" | "--source" | "--key" | "--action" | "--audience" | "--port"
+                | "--out" | "--host" | "--team" | "--schema" | "--path" | "--limit" | "--scope" => {
+                    it.next().ok_or_else(|| anyhow::anyhow!("missing option"))?
+                }
+                _ => bail!("unsupported option"),
+            };
+            ensure!(
+                a.opts.insert(k[2..].into(), value).is_none(),
+                "duplicate option"
+            );
+        }
+        ensure!(
+            !a.has("schema") || a.get("schema") == "1",
+            "unsupported schema"
+        );
+        a.root = if a.has("root") {
+            PathBuf::from(a.get("root")).canonicalize()?
+        } else {
+            locate(&env::current_dir()?)?
+        };
+        ensure!(a.root.is_dir(), "root required");
+        Ok(a)
+    }
+}
+pub fn locate(dir: &Path) -> Result<PathBuf> {
+    let dir = dir.canonicalize()?;
+    for p in dir.ancestors() {
+        if p.join(".siloroot-memory/shared.sqlite3").is_file() {
+            return Ok(p.into());
+        }
+        if p.join(".git").exists() {
+            break;
+        }
+    }
+    Ok(dir)
+}
+fn run(a: &Args) -> Result<Value> {
+    match a.cmd.as_str() {
+        "doctor" | "--version" => Ok(
+            json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":"unknown","storage":1}),
+        ),
+        "init" | "record" | "history" | "rebuild" => db::command(a),
+        "brief" | "recall" | "check" | "trace" | "explain" => query::command(a),
+        "keygen" | "decide" | "sign" | "approve" => team::command(a),
+        _ => bail!("unknown command"),
+    }
+}
+fn main() {
+    match Args::parse().and_then(|a| run(&a)) {
+        Ok(mut v) => {
+            if !v.is_null() {
+                v["schema"] = json!(1);
+                println!("{v}");
+            }
+        }
+        Err(e) => {
+            eprintln!("{}", json!({"schema":1,"error":e.to_string()}));
+            std::process::exit(2)
+        }
+    }
+}

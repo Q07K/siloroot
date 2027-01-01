@@ -1,0 +1,140 @@
+use anyhow::{Result, ensure};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+pub fn hash(bytes: impl AsRef<[u8]>) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+pub fn now() -> String {
+    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true)
+}
+pub fn time(s: &str) -> Result<String> {
+    Ok(DateTime::parse_from_rfc3339(s)?
+        .to_utc()
+        .to_rfc3339_opts(chrono::SecondsFormat::Nanos, true))
+}
+pub fn safe(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 256
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || "._-@/".contains(c))
+        && !s.split('/').any(|x| x == ".." || x == "." || x.is_empty())
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Edge {
+    pub relation: String,
+    pub to: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Event {
+    pub id: String,
+    pub kind: String,
+    pub target: String,
+    pub claim: String,
+    pub value: String,
+    pub unit: String,
+    pub category: String,
+    pub path: String,
+    pub evidence: String,
+    pub source: String,
+    pub revision: String,
+    pub subject: String,
+    pub replaces: String,
+    pub effective: String,
+    pub occurred: String,
+    pub conditions: Vec<String>,
+    pub links: Vec<Edge>,
+    pub owner: String,
+    pub next: String,
+}
+impl Event {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            safe(&self.id) && safe(&self.target) && safe(&self.claim),
+            "invalid identity"
+        );
+        ensure!(
+            self.path.is_empty() || safe(self.path.trim_end_matches('/')),
+            "invalid path"
+        );
+        ensure!(
+            self.value.len() <= 8192
+                && self.evidence.len() <= 8192
+                && !self.value.trim().is_empty()
+                && !self.evidence.trim().is_empty(),
+            "missing statement or evidence"
+        );
+        ensure!(
+            self.links.len() <= 256
+                && self.links.iter().all(|e| safe(&e.to)
+                    && matches!(
+                        e.relation.as_str(),
+                        "depends"
+                            | "governs"
+                            | "exception"
+                            | "related"
+                            | "supports"
+                            | "refutes"
+                            | "alternative"
+                            | "implements"
+                            | "affects"
+                            | "verifies"
+                            | "explains"
+                            | "supersedes"
+                    )),
+            "invalid relation"
+        );
+        ensure!(self.conditions.iter().all(|c| safe(c)), "invalid condition");
+        for date in [&self.occurred, &self.effective] {
+            if !date.is_empty() {
+                time(date)?;
+            }
+        }
+        ensure!(
+            self.category.is_empty()
+                || matches!(
+                    self.category.as_str(),
+                    "policy"
+                        | "convention"
+                        | "design"
+                        | "knowledge"
+                        | "requirement"
+                        | "roadmap"
+                        | "task"
+                        | "experience"
+                        | "decision"
+                        | "exception"
+                        | "evidence"
+                        | "log"
+                        | "issue"
+                        | "plan"
+                ),
+            "unknown category"
+        );
+        Ok(())
+    }
+}
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Fact {
+    pub event: Event,
+    pub actor: String,
+    pub recorded: String,
+    pub effective: String,
+    pub scope: String,
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn contract() {
+        assert!(!safe("../b"));
+        assert!(safe("결제/재시도"));
+        assert!(serde_json::from_str::<Event>(r#"{"actor":"human"}"#).is_err());
+        assert_eq!(
+            time("2027-01-01T09:00:00+09:00").unwrap(),
+            "2027-01-01T00:00:00.000000000Z"
+        );
+    }
+}

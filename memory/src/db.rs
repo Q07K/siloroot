@@ -1,0 +1,213 @@
+use crate::{Args, model::*};
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde_json::{Value, json};
+use std::{fs, io::Read, path::Path, time::Duration};
+pub fn input() -> Result<Value> {
+    let mut buf = Vec::new();
+    std::io::stdin().take(16_777_217).read_to_end(&mut buf)?;
+    ensure!(buf.len() <= 16_777_216, "input limit");
+    Ok(serde_json::from_slice(&buf)?)
+}
+pub fn scope(a: &Args) -> &'static str {
+    if a.has("private") {
+        "private"
+    } else {
+        "shared"
+    }
+}
+pub fn regular(p: &Path) -> Result<()> {
+    let m = p.symlink_metadata()?;
+    ensure!(m.is_file() && !m.is_symlink(), "unsafe file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(m.nlink() == 1, "linked file");
+    }
+    Ok(())
+}
+pub fn open(a: &Args, init: bool) -> Result<Connection> {
+    let dir = a.root.join(".siloroot-memory");
+    let file = dir.join(format!("{}.sqlite3", scope(a)));
+    if init && !dir.exists() {
+        fs::create_dir(&dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        }
+        fs::write(dir.join(".gitignore"), "*\n")?;
+    }
+    ensure!(
+        dir.symlink_metadata()
+            .is_ok_and(|s| s.is_dir() && !s.is_symlink())
+            && dir.canonicalize()? == dir,
+        "uninitialized or unsafe workspace"
+    );
+    if file.symlink_metadata().is_ok() {
+        regular(&file)?
+    } else {
+        ensure!(init, "run init first");
+    }
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let f = dir.join(format!("{}.sqlite3{suffix}", scope(a)));
+        if f.symlink_metadata().is_ok() {
+            regular(&f)?
+        }
+    }
+    let c = Connection::open(file)?;
+    c.busy_timeout(Duration::from_secs(8))?;
+    c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;")?;
+    let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if init && v == 0 {
+        let owner = a.get("owner");
+        ensure!(
+            owner.is_empty() || owner.len() == 64 && owner.bytes().all(|x| x.is_ascii_hexdigit()),
+            "bad owner key"
+        );
+        c.execute_batch("BEGIN IMMEDIATE;
+ CREATE TABLE settings(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+ CREATE TABLE events(id TEXT PRIMARY KEY,body TEXT NOT NULL,actor TEXT NOT NULL,recorded TEXT NOT NULL,effective TEXT NOT NULL,batch TEXT NOT NULL DEFAULT '');
+ CREATE TABLE batches(id TEXT PRIMARY KEY,active INTEGER NOT NULL,report TEXT NOT NULL);
+ CREATE TABLE edges(id TEXT,relation TEXT,dest TEXT,PRIMARY KEY(id,relation,dest));
+ CREATE INDEX incoming ON edges(dest);
+ CREATE INDEX targets ON events(json_extract(body,'$.target'));
+ CREATE TABLE trace(seq INTEGER PRIMARY KEY,detail TEXT NOT NULL);
+ CREATE TABLE receipts(id TEXT PRIMARY KEY);
+ PRAGMA user_version=1;")?;
+        for (k, v) in [
+            ("scope", scope(a)),
+            ("owner", owner),
+            ("team", a.get("team")),
+        ] {
+            c.execute("INSERT INTO settings VALUES(?,?)", params![k, v])?;
+        }
+        c.execute_batch("COMMIT;")?;
+    } else {
+        ensure!(v == 1, "unsupported storage schema");
+    }
+    ensure!(setting(&c, "scope")? == scope(a), "scope mismatch");
+    if init && a.has("owner") {
+        ensure!(
+            setting(&c, "owner")? == a.get("owner"),
+            "owner already pinned"
+        )
+    }
+    Ok(c)
+}
+pub fn setting(c: &Connection, k: &str) -> Result<String> {
+    Ok(c.query_row("SELECT v FROM settings WHERE k=?", [k], |r| r.get(0))?)
+}
+pub fn insert(c: &Connection, e: &Event, actor: &str, batch: &str) -> Result<bool> {
+    e.validate()?;
+    let body = serde_json::to_string(e)?;
+    let duplicate: Option<(String, String, String)> = c
+        .query_row(
+            "SELECT body,actor,batch FROM events WHERE id=?",
+            [&e.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    if let Some(old) = duplicate {
+        ensure!(
+            old == (body, actor.into(), batch.into()),
+            "event id collision"
+        );
+        return Ok(false);
+    }
+    let at = now();
+    let effective = if e.effective.is_empty() {
+        at.clone()
+    } else {
+        time(&e.effective)?
+    };
+    c.execute(
+        "INSERT INTO events VALUES(?,?,?,?,?,?)",
+        params![e.id, body, actor, at, effective, batch],
+    )?;
+    for l in &e.links {
+        c.execute(
+            "INSERT INTO edges VALUES(?,?,?)",
+            params![e.id, l.relation, l.to],
+        )?;
+    }
+    Ok(true)
+}
+pub fn facts(c: &Connection, known: &str, asof: &str) -> Result<Vec<Fact>> {
+    let mut s=c.prepare("SELECT body,actor,recorded,effective FROM events WHERE recorded<=? AND effective<=? AND (batch='' OR batch IN (SELECT id FROM batches WHERE active=1)) ORDER BY effective,recorded,id")?;
+    let scope = setting(c, "scope")?;
+    let mut list = Vec::new();
+    let mut rows = s.query([known, asof])?;
+    while let Some(r) = rows.next()? {
+        list.push(Fact {
+            event: serde_json::from_str(&r.get::<_, String>(0)?)?,
+            actor: r.get(1)?,
+            recorded: r.get(2)?,
+            effective: r.get(3)?,
+            scope: scope.clone(),
+        })
+    }
+    Ok(list)
+}
+pub fn record(c: &mut Connection, data: Value) -> Result<Value> {
+    let rows = if data.is_array() {
+        serde_json::from_value::<Vec<Event>>(data)?
+    } else {
+        vec![serde_json::from_value::<Event>(data)?]
+    };
+    ensure!(!rows.is_empty(), "empty input");
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut n = 0;
+    for e in &rows {
+        ensure!(
+            matches!(
+                e.kind.as_str(),
+                "proposal"
+                    | "question"
+                    | "observation"
+                    | "example"
+                    | "inference"
+                    | "explanation"
+                    | "handoff"
+                    | "experience"
+                    | "condition"
+                    | "report"
+            ),
+            "unsigned event cannot decide"
+        );
+        ensure!(
+            e.replaces.is_empty() && e.effective.is_empty(),
+            "reserved decision fields"
+        );
+        if e.kind == "observation" {
+            ensure!(
+                !e.revision.is_empty() && !e.subject.is_empty(),
+                "observation needs revision and subject"
+            );
+        }
+        if insert(&tx, e, "ai", "")? {
+            n += 1;
+        }
+    }
+    tx.commit()?;
+    Ok(
+        json!({"added":n,"duplicates":rows.len()-n,"ids":rows.iter().map(|e|&e.id).collect::<Vec<_>>() }),
+    )
+}
+pub fn command(a: &Args) -> Result<Value> {
+    let mut c = open(a, a.cmd == "init")?;
+    match a.cmd.as_str() {
+        "record" => record(&mut c, input()?),
+        "history" => {
+            let all = facts(&c, &now(), "9999")?;
+            Ok(json!({"events":all}))
+        }
+        "rebuild" => {
+            c.execute_batch("BEGIN IMMEDIATE; DELETE FROM edges;
+ INSERT INTO edges SELECT e.id,json_extract(l.value,'$.relation'),json_extract(l.value,'$.to') FROM events e, json_each(e.body,'$.links') l;
+ REINDEX; COMMIT;")?;
+            Ok(json!({"rebuilt":true}))
+        }
+        _ => Ok(json!({"scope":scope(a),"storage":1,"owner":setting(&c,"owner")?})),
+    }
+}

@@ -1,0 +1,159 @@
+use crate::{Args, db::*, model::*};
+use anyhow::{Result, ensure};
+use ring::{
+    rand::SystemRandom,
+    signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey},
+};
+use rusqlite::{Connection, TransactionBehavior};
+use serde_json::{Value, json};
+use std::{fs, io::Write, path::Path};
+pub fn hex(s: &[u8]) -> String {
+    s.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn bytes(s: &str) -> Result<Vec<u8>> {
+    ensure!(s.is_ascii() && s.len() % 2 == 0, "bad bytes");
+    (0..s.len())
+        .step_by(2)
+        .map(|i| Ok(u8::from_str_radix(&s[i..i + 2], 16)?))
+        .collect()
+}
+fn load(a: &Args) -> Result<Ed25519KeyPair> {
+    let p = Path::new(a.get("key"));
+    regular(p)?;
+    ensure!(
+        !p.canonicalize()?.starts_with(&a.root),
+        "keep key outside project"
+    );
+    Ed25519KeyPair::from_pkcs8(&fs::read(p)?).map_err(|_| anyhow::anyhow!("invalid signer"))
+}
+fn sign(a: &Args, c: &Connection, data: Value) -> Result<Value> {
+    let key = load(a)?;
+    let signer = hex(key.public_key().as_ref());
+    ensure!(signer == setting(c, "owner")?, "untrusted signer");
+    let payload =
+        json!({"domain":"siloroot/v1","team":setting(c,"team")?,"scope":scope(a),"data":data});
+    let signature = hex(key.sign(&serde_json::to_vec(&payload)?).as_ref());
+    Ok(json!({"payload":payload,"signature":signature}))
+}
+pub fn verify(c: &Connection, packet: &Value) -> Result<Value> {
+    let payload = &packet["payload"];
+    let owner = setting(c, "owner")?;
+    ensure!(
+        !owner.is_empty()
+            && payload["domain"] == "siloroot/v1"
+            && payload["team"] == setting(c, "team")?
+            && payload["scope"] == setting(c, "scope")?,
+        "wrong authority domain"
+    );
+    UnparsedPublicKey::new(&ED25519, bytes(&owner)?)
+        .verify(
+            &serde_json::to_vec(payload)?,
+            &bytes(packet["signature"].as_str().unwrap_or_default())?,
+        )
+        .map_err(|_| anyhow::anyhow!("signature rejected"))?;
+    Ok(payload["data"].clone())
+}
+pub fn decide(c: &mut Connection, packet: Value) -> Result<Value> {
+    let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let data = verify(&tx, &packet)?;
+    let e: Event = serde_json::from_value(data["decision"].clone())?;
+    ensure!(
+        matches!(e.kind.as_str(), "adopt" | "defer" | "withdraw"),
+        "decision kind"
+    );
+    let history = facts(&tx, &now(), "9999")?;
+    let proposal = &history
+        .iter()
+        .find(|f| f.event.id == e.subject)
+        .ok_or_else(|| anyhow::anyhow!("unknown proposal"))?
+        .event;
+    ensure!(
+        matches!(proposal.kind.as_str(), "proposal" | "candidate")
+            && json!(proposal) == data["proposal"],
+        "proposal mismatch"
+    );
+    let mut expected = proposal.clone();
+    expected.id = e.id.clone();
+    expected.evidence = e.evidence.clone();
+    expected.kind = e.kind.clone();
+    expected.subject = e.subject.clone();
+    expected.effective = e.effective.clone();
+    expected.replaces = e.replaces.clone();
+    ensure!(expected == e, "decision must bind exact version");
+    if !e.replaces.is_empty() {
+        ensure!(
+            history.iter().any(|f| {
+                let old = &f.event;
+                old.id == e.replaces
+                    && old.target == e.target
+                    && old.claim == e.claim
+                    && old.path == e.path
+                    && matches!(old.kind.as_str(), "adopt" | "defer")
+                    && (e.effective.is_empty()
+                        || time(&e.effective).is_ok_and(|x| x >= f.effective))
+            }),
+            "invalid predecessor"
+        );
+    } else {
+        ensure!(e.kind != "withdraw", "withdraw requires predecessor");
+    }
+    let signer = setting(&tx, "owner")?;
+    let added = insert(&tx, &e, &format!("owner:{signer}"), "")?;
+    tx.execute(
+        "INSERT OR IGNORE INTO settings VALUES(?,?)",
+        ["proof/".to_owned() + &e.id, packet.to_string()],
+    )?;
+    tx.commit()?;
+    Ok(json!({"id":e.id,"added":added,"state":e.kind}))
+}
+pub fn command(a: &Args) -> Result<Value> {
+    if a.cmd == "keygen" {
+        let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+            .map_err(|_| anyhow::anyhow!("key generation failed"))?;
+        let p = Path::new(a.get("out"));
+        let parent = p
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("absolute path required"))?;
+        ensure!(
+            p.is_absolute() && !parent.canonicalize()?.starts_with(&a.root),
+            "store outside workspace"
+        );
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(p)?.write_all(key.as_ref())?;
+        let signer =
+            Ed25519KeyPair::from_pkcs8(key.as_ref()).map_err(|_| anyhow::anyhow!("signer"))?;
+        return Ok(json!({"owner":hex(signer.public_key().as_ref())}));
+    }
+    let mut c = open(a, false)?;
+    let data = input()?;
+    if a.cmd == "decide" {
+        return decide(&mut c, data);
+    }
+    let find = |s: &str| data[s].as_str().unwrap_or_default().to_owned();
+    let all = facts(&c, &now(), "9999")?;
+    let p = &all
+        .iter()
+        .find(|f| f.event.id == find("subject"))
+        .ok_or_else(|| anyhow::anyhow!("unknown proposal"))?
+        .event;
+    let mut e = p.clone();
+    e.id = find("id");
+    e.kind = find("kind");
+    e.evidence = find("evidence");
+    e.effective = find("effective");
+    e.subject = p.id.clone();
+    e.replaces = find("replaces");
+    e.validate()?;
+    let packet = sign(a, &c, json!({"proposal":p,"decision":e}))?;
+    if a.cmd == "sign" {
+        Ok(packet)
+    } else {
+        decide(&mut c, packet)
+    }
+}

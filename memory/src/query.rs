@@ -1,0 +1,177 @@
+use crate::{Args, BUILD, db::*, model::*};
+use anyhow::{Result, ensure};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+fn clock(s: &str, default: &str) -> Result<String> {
+    if s.is_empty() {
+        Ok(default.into())
+    } else {
+        time(s)
+    }
+}
+pub fn applies(e: &Event, path: &str) -> bool {
+    if e.path.is_empty() {
+        return false;
+    }
+    let (mut p, mut k) = (path.to_string(), e.path.clone());
+    if cfg!(windows) {
+        p = p.to_lowercase();
+        k = k.to_lowercase();
+    }
+    p == k || k.ends_with('/') && p.starts_with(&k)
+}
+fn score(e: &Event, terms: &[String]) -> usize {
+    let body = format!(
+        "{} {} {} {} {}",
+        e.claim, e.target, e.value, e.evidence, e.path
+    )
+    .to_lowercase();
+    terms
+        .iter()
+        .map(|q| {
+            if body.contains(q) {
+                if e.target.contains(q) { 4 } else { 2 }
+            } else {
+                0
+            }
+        })
+        .sum()
+}
+pub fn view(c: &Connection, a: &Args) -> Result<Value> {
+    ensure!(
+        !a.has("private") || !a.has("audience"),
+        "no private audience"
+    );
+    let target = a.get("target");
+    let path = a.get("path");
+    ensure!(path.is_empty() || safe(path), "invalid path");
+    let at = now();
+    let known = clock(a.get("known-at"), &at)?;
+    let asof = clock(a.get("as-of"), &at)?;
+    let facts = facts(c, &known, &asof)?;
+    let terms = a
+        .get("query")
+        .split(|x: char| !x.is_alphanumeric())
+        .filter(|s| s.chars().count() > 1)
+        .take(24)
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
+    let matches = |e: &Event| !target.is_empty() && target == e.target || applies(e, path);
+    let mut related = BTreeSet::new();
+    for f in &facts {
+        if matches(&f.event) {
+            related.insert(f.event.target.as_str());
+        }
+    }
+    let retired = facts
+        .iter()
+        .filter_map(|f| (!f.event.replaces.is_empty()).then_some(&f.event.replaces))
+        .collect::<BTreeSet<_>>();
+    let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut pending = vec![];
+    let mut candidates = vec![];
+    let mut work = vec![];
+    for f in &facts {
+        let e = &f.event;
+        let direct = matches(e) || e.path.is_empty() && related.contains(e.target.as_str());
+        let weight = score(e, &terms);
+        if matches!(
+            e.kind.as_str(),
+            "proposal" | "candidate" | "experience" | "example" | "inference"
+        ) && (weight > 0 || direct)
+        {
+            candidates.push((weight, f));
+        }
+        if !direct || retired.contains(&e.id) {
+            continue;
+        }
+        match e.kind.as_str() {
+            "adopt" => groups.entry((&e.target, &e.claim)).or_default().push(f),
+            "defer" => pending.push(f),
+            "handoff" | "report" => work.push(f),
+            _ => {}
+        }
+    }
+    let mut blockers = BTreeSet::new();
+    let mut decisions = vec![];
+    for ((entity, claim), rows) in groups {
+        let values = rows
+            .iter()
+            .map(|f| (&f.event.value, &f.event.unit, &f.event.conditions))
+            .collect::<BTreeSet<_>>();
+        if values.len() > 1 {
+            blockers.insert("claim-conflict");
+        }
+        for f in rows {
+            let e = &f.event;
+            let obs = facts.iter().rev().find(|o| {
+                let x = &o.event;
+                x.kind == "observation"
+                    && x.subject == e.id
+                    && x.target == e.target
+                    && x.claim == e.claim
+                    && x.unit == e.unit
+                    && (!a.has("revision") || x.revision == a.get("revision"))
+            });
+            let state = match obs {
+                Some(o) if o.event.value != e.value => "mismatch",
+                Some(_) => "reported-match",
+                None => "unverified",
+            };
+            decisions.push(json!({"target":entity,"claim":claim,"decision":f,"observation":obs,"implementation":state,"deployment":"unknown"}));
+        }
+    }
+    candidates
+        .sort_by_key(|(score, f)| (std::cmp::Reverse(*score), std::cmp::Reverse(&f.recorded)));
+    let limit = a.get("limit").parse::<usize>().unwrap_or(5).clamp(1, 30);
+    let partial = candidates.len() > limit;
+    let refs = candidates
+        .into_iter()
+        .take(limit)
+        .map(|(_, f)| f)
+        .collect::<Vec<_>>();
+    let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
+    out["decision_id"] = json!(hash(serde_json::to_vec(&json!([
+        out["decisions"],
+        out["blockers"],
+        out["deferred"]
+    ]))?));
+    if let Some(role) = a.opts.get("audience") {
+        ensure!(
+            matches!(role.as_str(), "developer" | "lead" | "customer"),
+            "bad audience"
+        );
+        let summaries=out["decisions"].as_array().unwrap().iter().map(|x|json!({"claim":x["claim"],"value":x["decision"]["event"]["value"],"unit":x["decision"]["event"]["unit"],"implementation":x["implementation"],"deployment":"unknown"})).collect::<Vec<_>>();
+        if role == "customer" {
+            out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"deployment":"unknown","publication":"requires-review"});
+        } else if role == "lead" {
+            out = json!({"decision_id":out["decision_id"],"audience":role,"blockers":blockers,"summary":summaries,"work":work});
+        } else {
+            out["audience"] = json!(role);
+        }
+    }
+    Ok(out)
+}
+pub fn command(a: &Args) -> Result<Value> {
+    let c = open(a, false)?;
+    if a.cmd == "trace" {
+        let mut q = c.prepare("SELECT seq,detail FROM trace ORDER BY seq DESC LIMIT 20")?;
+        let rows = q
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        return Ok(
+            json!({"calls":rows.into_iter().map(|(id,s)|json!({"id":id,"detail":serde_json::from_str::<Value>(&s).unwrap_or_default()})).collect::<Vec<_>>()}),
+        );
+    }
+    let t = std::time::Instant::now();
+    let mut out = view(&c, a)?;
+    let detail = json!({"build":BUILD,"command":a.cmd,"decision":out["decision_id"],"bytes":serde_json::to_vec(&out)?.len(),"ms":t.elapsed().as_millis(),"refs":out["candidates"].as_array().map(|r|r.iter().map(|x|&x["event"]["id"]).collect::<Vec<_>>())});
+    c.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
+    out["trace_id"] = json!(c.last_insert_rowid());
+    c.execute(
+        "DELETE FROM trace WHERE seq<=?",
+        [c.last_insert_rowid() - 500],
+    )?;
+    Ok(out)
+}
