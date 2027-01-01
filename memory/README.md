@@ -4,7 +4,7 @@ Rust-native standalone preview. Build with `cargo build --locked` from this dire
 
 ## Acceptance gates
 
-Run `cargo test --locked --test gates gateN` in order for N from 0 to 7. Stop at the first failed assertion. Fix its cause before advancing. Keep effectiveness with real users separate from deterministic integration tests.
+Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to 10, including `gate4_ranking` after 4. Stop at the first failed assertion. Fix its cause before advancing. Keep effectiveness with real users separate from deterministic integration tests.
 
 | Gate | Required evidence |
 | --- | --- |
@@ -16,6 +16,24 @@ Run `cargo test --locked --test gates gateN` in order for N from 0 to 7. Stop at
 | 5 | Signed team transfer, replay and fork checks, nested scopes, unrelated checks, workflow and handoff |
 | 6 | Conditional reconsideration, same web and CLI decision, restricted writes and shared-only responses |
 | 7 | Package both hosts, run from staged artifacts and verify upgrade and removal on each CI platform |
+| 8 | Reopen work, recheck live settings, distinguish drift, missing files, questions, authority and private data |
+| 9 | Retrieve both sides of a suspected exception, invalidate old references, restore the previous snapshot |
+| 10 | Replay two hosts and a new session, verify reasons, current values, separate topics and next steps |
+
+## Resume a project
+
+Initialize once with `siloroot init` for an unsigned trial. For a team, choose an owner at initialization as shown below. A checkpoint is an AI handoff in the selected scope. It cannot issue, replace or revoke policy. Use safe relative paths from the project root. A checkpoint describes one topic, one primary file and its current open questions.
+
+```sh
+echo '{"target":"payments","summary":"Reviewed retry settings","path":"config/pay.json","evidence":"Read max in the local config","next":"Test a timeout","notes":[{"kind":"question","claim":"timeout","value":"What is the latency budget?","reason":"Not measured"}]}' | siloroot checkpoint
+siloroot resume
+siloroot resume --target payments
+siloroot serve
+```
+
+The latest handoff wins by default, followed by file reports or signed events if no handoff exists. Ask “저번에 하던 거 이어서 하자” or “continue” in a new conversation. Topic words can select a different handoff. Check the returned target before changing code. Use `resume --target` for an exact selection. Use `trace` to verify calls. A new checkpoint replaces the topic summary for retrieval but keeps its history. Include unresolved questions again. Optional `refs` contains up to four exact imported candidate IDs. Inactive references require a new lookup. Private scope requires explicit CLI access. Do not put secrets or transcripts in shared memory.
+
+The file digest only flags change. A signed proposal bound to a JSON path and pointer can recheck a value. Numeric and boolean values can be shown. Other checks may require manual verification. No deployment status is inferred. The importer links likely exceptions to a nearby statement using headings and list syntax. Treat these links as unverified hints.
 
 ## Contract
 
@@ -71,4 +89,4 @@ The signing command is for trusted human operation only. The core pins one autho
 
 Run `siloroot package --host codex --out /new/market` or select `claude`. Choose a new directory for every build. For Codex use a clean CODEX_HOME, then run `codex plugin marketplace add /new/market` and `codex plugin add siloroot-memory@siloroot-memory`. For Claude Code use a clean CLAUDE_CONFIG_DIR and the corresponding `claude plugin marketplace add` and `claude plugin install` commands. Switch back to the original host profile to leave the preview. Keep the project data in place when replacing the package.
 
-The startup banner and `doctor` identify the build. Codex registration is a configuration check only. Verify actual calls with `trace`. Hook coverage is scoped to the manifest's edit tools. Shell edits and unregistered hosts can bypass hooks. The host or user must invoke `record` for semantic changes. The post-edit hook records a file fingerprint only. Do not treat model use of retrieved evidence as verified by these tests.
+The startup banner and `doctor` identify the build. Codex registration is a configuration check only. Verify actual calls with `trace`. Hook coverage is scoped to the manifest's edit tools. Shell edits and unregistered hosts can bypass hooks. The agent must call `checkpoint` or `record` for semantic changes. The plugin never stores raw prompts automatically. The post-edit hook records a file fingerprint only. Do not treat model use of retrieved evidence as verified by these tests.

@@ -50,6 +50,18 @@ async fn read(
         .map(Json)
         .map_err(|_| StatusCode::BAD_REQUEST)
 }
+async fn resume(State(root): State<PathBuf>) -> Result<Json<Value>, StatusCode> {
+    let a = Args {
+        cmd: "web/resume".into(),
+        root,
+        ..Default::default()
+    };
+    tokio::task::spawn_blocking(move || crate::resume::read(&a))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_REQUEST)
+}
 async fn update(
     State(root): State<PathBuf>,
     headers: HeaderMap,
@@ -96,6 +108,7 @@ pub fn serve(a: &Args) -> Result<Value> {
                     }),
                 )
                 .route("/api/brief", get(read))
+                .route("/api/resume", get(resume))
                 .route("/api/decision", post(update))
                 .with_state(a.root.clone())
                 .layer(DefaultBodyLimit::max(100_000))

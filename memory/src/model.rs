@@ -48,6 +48,8 @@ pub struct Event {
     pub links: Vec<Edge>,
     pub owner: String,
     pub next: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub legacy_status: String,
 }
 impl Event {
     pub fn validate(&self) -> Result<()> {

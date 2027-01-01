@@ -114,6 +114,144 @@ fn gate8() {
     );
 }
 
+#[test]
+fn gate9() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    get(p, &["init"]);
+    let docs = d.path().join(".siloroot/shared");
+    std::fs::create_dir_all(&docs).unwrap();
+    let path = docs.join("rules.md");
+    let src = d.path().to_str().unwrap();
+    let apply = |content: &str| {
+        std::fs::write(&path, content).unwrap();
+        let plan = get(p, &["migrate", "--source", src, "--action", "plan"]);
+        get(
+            p,
+            &[
+                "migrate",
+                "--source",
+                src,
+                "--action",
+                "apply",
+                "--revision",
+                plan["revision"].as_str().unwrap(),
+            ],
+        );
+    };
+    apply(
+        "# CSV\n## 기준\n- 3000행\n### 예외 사항\n#### 운영자\n- 5000행\n## 다른 기능\n- 7000행\n- 예전 예외를 확인함",
+    );
+    let find = |s: &str| get(p, &["recall", "--query", s, "--limit", "1"]);
+    let before = find("3000행");
+    let handoff = json!({"target":"csv","summary":"CSV 한도 검토","next":"관리자 확인","evidence":"기준 대조","refs":[before["candidates"][0]["event"]["id"]]});
+    call(p, &["checkpoint"], handoff.clone(), true);
+    assert_eq!(
+        get(p, &["resume"])["references"][0]["event"]["value"],
+        "3000행"
+    );
+    assert_eq!(before["linked_candidates"][0]["event"]["value"], "5000행");
+    assert_eq!(before["linked_candidates"][0]["relation"], "exception");
+    assert_eq!(find("7000행")["linked_candidates"], json!([]));
+    apply("# CSV\n\n## 기준\n- 3000행\n### 예외 사항\n- 6000행");
+    std::fs::remove_file(path).unwrap();
+    let now = find("6000행");
+    assert_eq!(get(p, &["resume"])["references"][0]["status"], "inactive");
+    call(p, &["checkpoint"], handoff, false);
+    assert_eq!(
+        now["linked_candidates"][0]["event"]["source"],
+        "shared/rules.md#L4"
+    );
+    assert_eq!(
+        now["linked_candidates"][0]["event"]["claim"],
+        before["candidates"][0]["event"]["claim"]
+    );
+    assert_eq!(now["decisions"], json!([]));
+    assert_eq!(
+        find("3000행")["linked_candidates"][0]["event"]["value"],
+        "6000행"
+    );
+    get(p, &["migrate", "--action", "rollback"]);
+    assert_eq!(
+        find("3000행")["linked_candidates"],
+        before["linked_candidates"]
+    );
+}
+
+#[test]
+fn gate10() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    let hook = |host: &str, q: &str| {
+        call(
+            p,
+            &["hook", "--host", host],
+            json!({"cwd":p,"hook_event_name":"UserPromptSubmit","session_id":"new","prompt":q}),
+            true,
+        )["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert!(hook("codex", "이어서").contains("없습니다"));
+    let path = "policy.json";
+    std::fs::write(p.join(path), r#"{"count":2}"#).unwrap();
+    let mut rule = event("rule", "proposal", "3");
+    rule["source"] = json!("json:/count");
+    rule["path"] = json!(path);
+    let mut store = event("cache", "proposal", "Redis");
+    store["claim"] = json!("storage");
+    call(p, &["record"], json!([rule, store]), true);
+    for (id, kind, subject, why) in [
+        ("go", "adopt", "rule", "재시도"),
+        ("hold", "defer", "cache", "운영 비용"),
+    ] {
+        call(
+            p,
+            &["approve", "--key", &key],
+            json!({"id":id,"kind":kind,"subject":subject,"evidence":why}),
+            true,
+        );
+    }
+    let checkpoint = json!({"target":"payment","path":path,"summary":"결제 재시도 구현","evidence":"설정 확인","next":"경계값 테스트","notes":[{"kind":"question","claim":"count","value":"3회가 많을까?","reason":"재검토"}]});
+    let mut bad = checkpoint.clone();
+    bad["summary"] = json!("token=secret");
+    call(p, &["checkpoint"], bad, false);
+    call(p, &["checkpoint"], checkpoint.clone(), true);
+    for host in ["codex", "claude"] {
+        let r = hook(host, "저번에 하던 거 이어서 하자");
+        for s in [
+            "채택",
+            "보류 Redis",
+            "운영 비용",
+            "mismatch",
+            "현재 값 2",
+            "경계값 테스트",
+            "미승인",
+            "3회가 많을까?",
+        ] {
+            assert!(r.contains(s), "{s} in {r}")
+        }
+    }
+    let mut other = checkpoint.clone();
+    other["target"] = json!("search");
+    other["summary"] = json!("검색 최적화");
+    other["path"] = json!("");
+    other["notes"] = json!([]);
+    call(p, &["checkpoint"], other, true);
+    assert!(hook("codex", "이어서").contains("검색 최적화"));
+    std::fs::write(p.join(path), r#"{"count":3}"#).unwrap();
+    let r = hook("codex", "결제 재시도 작업 이어서 해줘");
+    assert!(
+        r.contains("현재 값 3") && r.contains("changed") && !r.contains("검색 최적화"),
+        "{r}"
+    );
+    assert!(!get(p, &["trace"]).to_string().contains("이어서 해줘"));
+}
+
 fn event(id: &str, kind: &str, value: &str) -> Value {
     json!({"id":id,"kind":kind,"target":"payment","claim":"retries","value":value,"unit":"times","evidence":"review #42","path":"src/pay.rs"})
 }
@@ -349,6 +487,9 @@ fn gate4() {
     std::fs::rename(&source, d.path().join("detached")).unwrap();
     let found = get(p, &["recall", "--query", "5000행"]);
     assert_eq!(found["candidates"][0]["event"]["category"], "exception");
+    assert_eq!(found["candidates"][0]["event"]["legacy_status"], "확정");
+    let natural = get(p, &["recall", "--query", "관리자는 5000행만 가능한가요"]);
+    assert_eq!(natural["candidates"][0]["event"]["value"], "관리자 5000행");
     assert_eq!(found["decisions"], json!([]));
     call(p, &["record"], event("retained", "proposal", "later"), true);
     get(p, &["migrate", "--action", "rollback"]);

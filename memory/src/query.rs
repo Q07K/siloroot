@@ -26,12 +26,19 @@ fn score(e: &Event, terms: &[String]) -> usize {
         "{} {} {} {} {}",
         e.claim, e.target, e.value, e.evidence, e.path
     )
-    .to_lowercase();
+    .to_lowercase()
+    .replace(',', "");
     terms
         .iter()
         .map(|q| {
             if body.contains(q) {
-                if e.target.contains(q) { 4 } else { 2 }
+                if e.target.contains(q) {
+                    4
+                } else if q.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                    4
+                } else {
+                    2
+                }
             } else {
                 0
             }
@@ -80,6 +87,30 @@ fn implementation(a: &Args, e: &Event) -> Result<Option<Value>> {
         json!({"state":state,"revision":hash(raw),"claim":e.claim,"subject":e.id,"actual":actual}),
     ))
 }
+// Adjacency inferred from headings is context only. Never use it in the
+// authority traversal or import a result from a different snapshot.
+fn neighbors(c: &Connection, refs: &[&Fact]) -> Result<(Vec<Value>, bool)> {
+    let mut rows = Vec::new();
+    let mut q = c.prepare(
+        "SELECT e.body,edge.id,edge.dest FROM edges edge
+        JOIN events e ON e.id=CASE WHEN edge.id=?1 THEN edge.dest ELSE edge.id END
+        JOIN events origin ON origin.id=?1 AND origin.batch=e.batch
+        JOIN batches b ON b.id=e.batch AND b.active=1
+        WHERE (edge.id=?1 OR edge.dest=?1) AND edge.relation='exception'
+        ORDER BY e.rowid LIMIT 9",
+    )?;
+    for f in refs.iter().filter(|f| f.actor == "import") {
+        let mut links = q.query([&f.event.id])?;
+        while let Some(row) = links.next()? {
+            if rows.len() == 8 {
+                return Ok((rows, true));
+            }
+            let e: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
+            rows.push(json!({"from":f.event.id,"relation":if e.id==row.get::<_,String>(1)? {"exception"}else{"base"},"event":e,"status":"inferred"}));
+        }
+    }
+    Ok((rows, false))
+}
 pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     ensure!(
         !a.has("private") || !a.has("audience"),
@@ -91,8 +122,8 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     let at = now();
     let known = clock(a.get("known-at"), &at)?;
     let asof = clock(a.get("as-of"), &at)?;
-    let terms = a
-        .get("query")
+    let prompt = a.get("query").replace(',', "");
+    let mut terms = prompt
         .split(|x: char| !x.is_alphanumeric())
         .filter(|s| {
             s.chars().count() > 1
@@ -104,15 +135,29 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .take(24)
         .map(|s| {
             if s.chars().count() >= 3 {
-                s.strip_suffix(['은', '는', '을', '를']).unwrap_or(s)
+                s.strip_suffix("에서")
+                    .filter(|w| w.chars().count() >= 2)
+                    .or_else(|| s.strip_suffix(['은', '는', '을', '를', '만', '가', '이']))
+                    .unwrap_or(s)
             } else {
                 s
             }
         })
         .map(str::to_lowercase)
         .collect::<Vec<_>>();
+    for term in &mut terms {
+        if let Some(n) = term.strip_suffix('천').and_then(|x| x.parse::<u32>().ok()) {
+            *term = (u64::from(n) * 1000).to_string();
+        }
+    }
     let overview = a.cmd == "web/brief" && terms.is_empty() && path.is_empty() && target.is_empty();
     let mut filter = terms.clone();
+    for term in &terms {
+        let n = term.bytes().take_while(|c| c.is_ascii_digit()).count();
+        if n > 3 {
+            filter.push(format!("{},{}", &term[..n - 3], &term[n - 3..]));
+        }
+    }
     filter.extend(
         [target, path]
             .iter()
@@ -192,6 +237,18 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     let mut pending = vec![];
     let mut candidates = vec![];
     let mut work = vec![];
+    // Only boost statements already matching the query. A contextual word
+    // elsewhere in the document never makes a statement eligible by itself.
+    let mut coverage: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for f in facts.iter().filter(|f| f.actor == "import") {
+        let body = f.event.evidence.to_lowercase().replace(',', "");
+        coverage.entry(&f.event.target).or_default().extend(
+            terms
+                .iter()
+                .filter(|t| body.contains(t.as_str()))
+                .map(String::as_str),
+        );
+    }
     for f in &facts {
         let e = &f.event;
         let direct = required.contains(e.id.as_str())
@@ -199,6 +256,30 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             || e.path.is_empty() && related.contains(e.target.as_str());
         let mut weight = score(e, &terms) * 10;
         if weight > 0 {
+            if f.actor == "import" {
+                weight += coverage
+                    .get(e.target.as_str())
+                    .map_or(0, |s| s.len().min(4) * 4);
+                if e.evidence.contains(" 결정 · ") && e.legacy_status == "확정" {
+                    weight += 12;
+                }
+                if e.value.starts_with('|') {
+                    weight = weight.saturating_sub(10);
+                }
+            }
+            if e.legacy_status == "확정" {
+                weight += 5;
+            }
+            if matches!(e.legacy_status.as_str(), "폐기" | "철회" | "대체") {
+                weight = weight.saturating_sub(15);
+            }
+            if e.category == "exception"
+                && e.links
+                    .iter()
+                    .any(|l| l.relation == "exception" && l.to != e.target)
+            {
+                weight += 8;
+            }
             weight += match e.category.as_str() {
                 "exception" => 9,
                 "decision" | "policy" | "convention" => 7,
@@ -283,6 +364,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         .map(|(_, f)| f)
         .collect::<Vec<_>>();
     let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
+    let (linked, more) = neighbors(c, &refs)?;
+    out["linked_candidates"] = json!(linked);
+    out["partial"] = json!(partial || more);
     out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
     out["decision_id"] = json!(hash(serde_json::to_vec(&json!([
         out["decisions"],

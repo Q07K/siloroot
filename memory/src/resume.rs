@@ -16,6 +16,8 @@ struct Checkpoint {
     path: String,
     #[serde(default)]
     notes: Vec<Note>,
+    #[serde(default)]
+    refs: Vec<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,9 +45,20 @@ pub fn fingerprint(a: &Args, path: &str) -> Result<String> {
     Ok(hash(fs::read(file)?))
 }
 pub fn save(a: &Args, data: Value) -> Result<Value> {
+    if !a.has("private") {
+        let risk = crate::migrate::risk_pattern()?;
+        ensure!(
+            !risk.is_match(&data.to_string())
+                && !risk.is_match(&data.to_string().replace("\\\"", "").replace('"', "")),
+            "sensitive project handoff"
+        );
+    }
     let x: Checkpoint = serde_json::from_value(data.clone())?;
     ensure!(
-        x.notes.len() <= 12 && !x.next.trim().is_empty() && data.to_string().len() <= 8192,
+        x.notes.len() <= 12
+            && x.refs.len() <= 4
+            && !x.next.trim().is_empty()
+            && data.to_string().len() <= 8192,
         "short handoff and next step required"
     );
     let revision = if x.path.is_empty() {
@@ -55,7 +68,13 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
     };
     let mut c = open(a, false)?;
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let prior = latest(&tx, &x.target, "")?;
+    for key in &x.refs {
+        ensure!(
+            reference(&tx, key)?.is_some(),
+            "inactive or missing import reference"
+        );
+    }
+    let prior = latest(&tx, &x.target, "", "")?;
     let key = hash(serde_json::to_vec(&(&data, &revision))?);
     if let Some(f) = prior
         .as_ref()
@@ -84,6 +103,12 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
         e.links.push(Edge {
             relation: "related".into(),
             to: p.event.id,
+        });
+    }
+    for to in x.refs {
+        e.links.push(Edge {
+            relation: "supports".into(),
+            to,
         });
     }
     for (i, n) in x.notes.into_iter().enumerate() {
@@ -115,19 +140,77 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
     tx.commit()?;
     Ok(json!({"id":id,"added":1,"revision":e.revision,"approval":false}))
 }
-fn latest(c: &rusqlite::Connection, target: &str, path: &str) -> Result<Option<Fact>> {
-    let mut stmt=c.prepare("SELECT body,actor,recorded,effective FROM events WHERE batch='' AND json_extract(body,'$.kind') IN ('handoff','report','adopt','defer') AND effective<=?1 AND (?2='' OR json_extract(body,'$.target')=?2) AND (?3='' OR json_extract(body,'$.path')=?3) AND NOT EXISTS(SELECT 1 FROM events r WHERE r.batch='' AND r.effective<=?1 AND json_extract(r.body,'$.replaces')=events.id) ORDER BY json_extract(body,'$.kind')='handoff' DESC, rowid DESC LIMIT 1")?;
+fn latest(
+    c: &rusqlite::Connection,
+    target: &str,
+    path: &str,
+    prompt: &str,
+) -> Result<Option<Fact>> {
+    let mut stmt=c.prepare("SELECT body,actor,recorded,effective FROM events
+    WHERE batch='' AND json_extract(body,'$.kind') IN ('handoff','report','adopt','defer')
+    AND effective<=?1 AND (?2='' OR json_extract(body,'$.target')=?2)
+    AND (?3='' OR json_extract(body,'$.path')=?3)
+    AND id NOT IN (SELECT json_extract(body,'$.replaces') FROM events WHERE batch='' AND effective<=?1 AND json_extract(body,'$.replaces')!='')
+    ORDER BY json_extract(body,'$.kind')='handoff' DESC, rowid DESC")?;
     let mut rows = stmt.query(rusqlite::params![now(), target, path])?;
-    let Some(r) = rows.next()? else {
-        return Ok(None);
-    };
-    Ok(Some(Fact {
-        event: serde_json::from_str(&r.get::<_, String>(0)?)?,
-        actor: r.get(1)?,
-        recorded: r.get(2)?,
-        effective: r.get(3)?,
-        scope: setting(c, "scope")?,
-    }))
+    let scope = setting(c, "scope")?;
+    let q = prompt.to_lowercase();
+    let terms = q
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| {
+            s.chars().count() > 1
+                && !matches!(
+                    *s,
+                    "이어서"
+                        | "계속"
+                        | "이전"
+                        | "저번에"
+                        | "작업"
+                        | "어디까지"
+                        | "지난번"
+                        | "하던"
+                        | "어제"
+                        | "해줘"
+                        | "하자"
+                        | "the"
+                        | "resume"
+                        | "continue"
+                        | "task"
+                        | "work"
+                )
+        })
+        .take(16)
+        .collect::<Vec<_>>();
+    let mut best = None;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut high = 0;
+    while let Some(row) = rows.next()? {
+        let e: Event = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        if !seen.insert(e.target.clone()) {
+            continue;
+        }
+        let text = format!("{} {} {}", e.target, e.value, e.path).to_lowercase();
+        let score = terms.iter().filter(|t| text.contains(**t)).count();
+        if best.is_none() || score > high {
+            high = score;
+            best = Some(Fact {
+                event: e,
+                actor: row.get(1)?,
+                recorded: row.get(2)?,
+                effective: row.get(3)?,
+                scope: scope.clone(),
+            });
+        }
+        if high == terms.len() {
+            break;
+        }
+    }
+    Ok(best)
+}
+fn reference(c: &rusqlite::Connection, id: &str) -> Result<Option<Event>> {
+    use rusqlite::OptionalExtension;
+    let body:Option<String>=c.query_row("SELECT e.body FROM events e JOIN batches b ON b.id=e.batch AND b.active=1 WHERE e.id=? AND e.actor='import'",[id],|r|r.get(0)).optional()?;
+    Ok(body.map(|s| serde_json::from_str(&s)).transpose()?)
 }
 pub fn read(a: &Args) -> Result<Value> {
     ensure!(
@@ -136,7 +219,7 @@ pub fn read(a: &Args) -> Result<Value> {
     );
     let c = open(a, false)?;
     let tx = c.unchecked_transaction()?;
-    let Some(f) = latest(&tx, a.get("target"), a.get("path"))? else {
+    let Some(f) = latest(&tx, a.get("target"), a.get("path"), a.get("query"))? else {
         return Ok(json!({"build":BUILD,"state":"empty","scope":scope(a)}));
     };
     let e = &f.event;
@@ -151,6 +234,14 @@ pub fn read(a: &Args) -> Result<Value> {
     args.opts.insert("target".into(), e.target.clone());
     args.opts.insert("path".into(), e.path.clone());
     let mut view = query::view(&tx, &args)?;
+    let mut refs = vec![];
+    let mut stale = false;
+    for link in e.links.iter().filter(|l| l.relation == "supports").take(4) {
+        let source = reference(&tx, &link.to)?;
+        stale |= source.is_none();
+        refs.push(json!({"id":link.to,"status":if source.is_some(){"unverified"}else{"inactive"},"event":source}));
+    }
+    view["references"] = json!(refs);
     let mut notes = vec![];
     for link in e.links.iter().filter(|l| l.relation == "explains") {
         let mut st =
@@ -193,7 +284,7 @@ pub fn read(a: &Args) -> Result<Value> {
         .any(|d| d["implementation"] == "mismatch")
     {
         "reconcile"
-    } else if matches!(change, "changed" | "missing" | "unknown") {
+    } else if stale || matches!(change, "changed" | "missing" | "unknown") {
         "inspect"
     } else {
         "continue"

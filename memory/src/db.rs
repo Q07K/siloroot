@@ -17,7 +17,9 @@ pub fn scope(a: &Args) -> &'static str {
     }
 }
 pub fn regular(p: &Path) -> Result<()> {
-    let m = p.symlink_metadata()?;
+    regular_metadata(p.symlink_metadata()?)
+}
+fn regular_metadata(m: fs::Metadata) -> Result<()> {
     ensure!(m.is_file() && !m.is_symlink(), "unsafe file");
     #[cfg(unix)]
     {
@@ -51,8 +53,24 @@ pub fn open(a: &Args, init: bool) -> Result<Connection> {
     }
     for suffix in ["-journal", "-wal", "-shm"] {
         let f = dir.join(format!("{}.sqlite3{suffix}", scope(a)));
-        if f.symlink_metadata().is_ok() {
-            regular(&f)?
+        // SQLite unlinks its journal during commit. Validate a single
+        // metadata snapshot and allow Windows a short delete-pending window.
+        for attempt in 0..=5 {
+            match f.symlink_metadata() {
+                Ok(m) => {
+                    regular_metadata(m)?;
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e)
+                    if cfg!(windows)
+                        && e.kind() == std::io::ErrorKind::PermissionDenied
+                        && attempt < 5 =>
+                {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                Err(e) => return Err(e.into()),
+            }
         }
     }
     let c = Connection::open(file)?;
@@ -192,7 +210,7 @@ pub fn record(c: &mut Connection, data: Value) -> Result<Value> {
             "unsigned event cannot decide"
         );
         ensure!(
-            e.replaces.is_empty() && e.effective.is_empty(),
+            e.replaces.is_empty() && e.effective.is_empty() && e.legacy_status.is_empty(),
             "reserved decision fields"
         );
         if e.kind == "observation" {

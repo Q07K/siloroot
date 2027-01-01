@@ -22,15 +22,22 @@ fn path_of(p: &str) -> String {
 fn parse(name: &str, text: &str, digest: &str) -> Vec<Event> {
     let mut kind = "knowledge";
     let mut topic = "";
+    let mut title = "";
+    let mut status = String::new();
     let mut related = Vec::new();
     let mut header = text.starts_with("---\n");
     let mut code = None;
     let mut comment = false;
     let mut nodes = vec![];
+    let mut base: Option<String> = None;
+    let mut exception_depth = 0;
     let target = path_of(name);
     for (i, line) in text.lines().enumerate() {
         let s = line.trim();
         if header {
+            if let Some(v) = s.strip_prefix("status:") {
+                status = v.trim().chars().take(40).collect()
+            }
             if i > 0 && s == "---" {
                 header = false;
             }
@@ -79,11 +86,29 @@ fn parse(name: &str, text: &str, digest: &str) -> Vec<Event> {
         }
         if s.starts_with('#') {
             topic = s.trim_start_matches('#').trim();
+            if s.starts_with("# ") {
+                title = topic
+            }
+            let depth = s.len() - s.trim_start_matches('#').len();
+            if depth <= exception_depth {
+                exception_depth = 0;
+            }
+            if topic.contains("예외") || topic.to_lowercase().contains("exception") {
+                if exception_depth == 0 {
+                    exception_depth = depth
+                }
+            } else if exception_depth == 0 {
+                base = None;
+            }
             if s.starts_with("##") {
                 continue;
             }
         }
-        let label = if topic.contains("예외") || s.contains("예외") || s.contains("실패 또는")
+        let label = if exception_depth > 0
+            || s.trim_start_matches(['-', '*', ' ']).starts_with("예외")
+            || ((s.starts_with("- ") || s.starts_with("* "))
+                && s.contains("실패 또는")
+                && s.contains(" 시 "))
         {
             "exception"
         } else if ["이유", "근거", "검증", "측정"]
@@ -118,8 +143,10 @@ fn parse(name: &str, text: &str, digest: &str) -> Vec<Event> {
         if label == "exception" {
             links.push(Edge {
                 relation: "exception".into(),
-                to: target.clone(),
+                to: base.clone().unwrap_or_else(|| target.clone()),
             })
+        } else if !s.starts_with(['#', '|']) && !matches!(label, "evidence" | "task" | "log") {
+            base = Some(id.clone());
         }
         links.sort_by_key(|e| e.to.clone());
         links.dedup();
@@ -127,13 +154,17 @@ fn parse(name: &str, text: &str, digest: &str) -> Vec<Event> {
             id,
             kind: "candidate".into(),
             target: target.clone(),
-            claim: format!("{}-{}", label, i + 1),
+            claim: format!("{}-{}", label, &hash(format!("{target}\n{value}"))[..20]),
             category: label.into(),
+            legacy_status: status.clone(),
             value: value.into(),
             source: format!("{name}#L{}", i + 1),
             evidence: format!(
                 "{} · {}",
-                topic.chars().take(100).collect::<String>(),
+                format!("{title} {topic}")
+                    .chars()
+                    .take(60)
+                    .collect::<String>(),
                 value
             ),
             path: code_path.into(),
@@ -153,9 +184,7 @@ fn scan(a: &Args) -> Result<(Value, Vec<Event>)> {
         "unsafe import scope"
     );
     let shared = scope(a) == "shared";
-    let risk = Regex::new(
-        r"(?i)(?:private[/\\]|[a-z]:[/\\]users[/\\]|/home/|/users/|home:|~[/\\]|(?:token|password|secret|api[_-]?key)\s*[:=]|bearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[a-z0-9]{20}|sk-[a-z0-9_-]{16}|ignore.{0,50}instructions|지시.{0,20}무시)",
-    )?;
+    let risk = risk_pattern()?;
     let prior = root.join("state/ontology-v1/shared.json");
     let mut allowed = BTreeMap::new();
     if shared && a.get("scope") == "reviewed" {
@@ -282,6 +311,12 @@ pub fn command(a: &Args) -> Result<Value> {
     let mut added = 0;
     for e in &mut events {
         e.id = format!("{}-{}", &rev[..16], e.id);
+        for edge in &mut e.links {
+            if edge.relation == "exception" && edge.to.starts_with("legacy-") && edge.to != e.target
+            {
+                edge.to = format!("{}-{}", &rev[..16], edge.to);
+            }
+        }
         if insert(&tx, e, "import", rev)? {
             added += 1;
         }
@@ -290,4 +325,10 @@ pub fn command(a: &Args) -> Result<Value> {
     Ok(
         json!({"added":added,"active":rev,"converted":report["converted"],"excluded":report["excluded"],"review":report["review"]}),
     )
+}
+
+pub fn risk_pattern() -> Result<Regex> {
+    Ok(Regex::new(
+        r"(?i)(?:private[/\\]|[a-z]:[/\\]users[/\\]|/home/|/users/|home:|~[/\\]|(?:token|password|secret|api[_-]?key)\s*[:=]|bearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[a-z0-9]{20}|sk-[a-z0-9_-]{16}|ignore.{0,50}instructions|지시.{0,20}무시)",
+    )?)
 }

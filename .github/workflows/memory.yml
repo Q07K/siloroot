@@ -29,9 +29,10 @@ jobs:
       - name: Run acceptance gates in order
         run: |
           set -e
-          for gate in 0 1 2 3 4 5 6 7; do
+          for gate in 0 1 2 3 4 4_ranking 5 6 7 8 9 10; do
             echo "Gate $gate"
-            cargo test --release --locked --test gates "gate$gate" -- --test-threads=1
+            cargo test --release --locked --test gates "gate$gate" -- --exact --test-threads=1 | tee gate.log
+            grep -q '1 passed' gate.log
           done
       - name: Build host artifacts
         run: |
