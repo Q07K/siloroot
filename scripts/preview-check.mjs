@@ -14,6 +14,7 @@ const stage=execFileSync(process.execPath,['scripts/package-engine.mjs'],{cwd:ro
 const file=name=>path.join(stage,name);
 const read=name=>fs.readFileSync(file(name),'utf8');
 const inventory=JSON.parse(read('siloroot-build.json'));
+assert.equal(fs.existsSync(file('lib/source-only.cjs')),false);
 for(const [name,digest] of Object.entries(inventory.hashes))
   assert.equal(createHash('sha256').update(fs.readFileSync(file(name))).digest('hex'),digest,name);
 const skills=fs.readdirSync(file('skills')).sort();

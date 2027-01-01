@@ -11,6 +11,7 @@ import {fingerprint} from '../lib/decision-approval.mjs';
 import {connect,publish} from '../lib/team-sync.mjs';
 import {collaboration,updateTask} from '../lib/team-work.mjs';
 import {workBrief} from '../lib/work-brief.mjs';
+import {nativeAvailable} from '../lib/native.mjs';
 
 const pair = () => generateKeyPairSync('ed25519').privateKey;
 const feature = 'withdrawal', target = 'ui/withdraw.json';
@@ -27,7 +28,7 @@ function write(root,name,content) {
 }
 
 function setup(t) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(),'siloroot-brief-'));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'siloroot-brief-')));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
   t.mock.method(os,'userInfo',()=>({homedir:path.join(base,'home')}));
   function project(name) {
@@ -49,6 +50,25 @@ function setup(t) {
   write(web.root,target,'{"dialog":"SimpleDialog","cancelDays":7}');
   return {web,api,exchange};
 }
+
+test('CSV | 버튼 검사를 통과해도 고객에게 행 제한 구현을 확인했다고 설명하지 않는다',{skip:!nativeAvailable()},async t=>{
+  const {web}=setup(t);
+  write(web.root,target,JSON.stringify({dialog:'DangerDialog',rows:3000}));
+  const key=pair(),pin={id:'example',repo:'web',version:0,key:publicId(key)};
+  const policy=await preparePolicy(web,'web',template('example','web'),{includeChecks:true});
+  policy.rules=[{id:'csv.rows',area:'*',mode:'locked',text:'CSV 최대 5000행'}];
+  const bundle=extendBundle(null,policy,key,pin);
+  const {head}=verifyBundle(bundle,pin);
+  installTeam(web,bundle,pin,fingerprint([pin.id,pin.key,pin.repo,head]));
+  const report=await workBrief(web,{target});
+  assert.equal(report.verification.checked,1);
+  assert.equal(report.required.find(r=>r.kind==='policy').checked,0);
+  const draft=await workBrief(web,{target,audience:'customer',policy:'csv.rows'});
+  assert.equal(draft.facts.policy,'CSV 최대 5000행');
+  assert.equal(draft.facts.checked,0);
+  assert.equal(draft.facts.implementation,'unverified');
+  assert.doesNotMatch(JSON.stringify(draft),/통과|DangerDialog|checked-target-only/);
+});
 
 test('회원 탈퇴 | 두 저장소에서 승인, 디자인 검사, 인계와 정책 변경을 대조한다',async t=>{
   const {web,api,exchange}=setup(t);
@@ -161,7 +181,8 @@ test('회원 탈퇴 | 두 저장소에서 승인, 디자인 검사, 인계와 �
     const lead=await workBrief(web,{...request,audience:'lead',policy:'window'});
     assert.equal(lead.workState.state,'mismatch');
     assert.equal(lead.workState.reportedDone,1);
-    assert.equal(lead.facts.failed,1);
+    assert.equal(lead.targetVerification.failed,1);
+    assert.equal(lead.facts.failed,0);
     assert.match(lead.summary.join(' '),/기준과 다릅니다/);
   }
   assert.equal(claimed.work[0].status,'done');
@@ -183,7 +204,9 @@ test('회원 탈퇴 | 두 저장소에서 승인, 디자인 검사, 인계와 �
       assert.deepEqual(draft.blockers,[]);
       assert.equal(draft.facts.policy,'탈퇴 요청 후 14일간 취소 가능');
       assert.equal(draft.facts.version,2);
-      assert.equal(draft.facts.implementation,'checked-target-only');
+      assert.equal(draft.facts.implementation,'unverified');
+      assert.equal(draft.facts.checked,0);
+      assert.doesNotMatch(draft.summary.join(' '),/통과했습니다/);
       assert.equal(draft.facts.deployment,'unverified');
       assert.doesNotMatch(JSON.stringify(draft),/shared\/|ui\/|frontend|internal note|private-review|14일 기준 반영|DangerDialog/);
       summaries.push(draft);

@@ -8,6 +8,8 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {loadConfig,writeConfig,pluginVersion} from '../lib/config.mjs';
 import {guard,snapshot} from '../lib/decision-guard.mjs';
+import {workBrief} from '../lib/work-brief.mjs';
+import {nativeAvailable} from '../lib/native.mjs';
 import {inspectWorkspace} from '../lib/task-context.mjs';
 import {startWatch,prepareWatch,withText} from '../lib/policy-watch.mjs';
 import {fingerprint,approvalDir,readTrusted} from '../lib/decision-approval.mjs';
@@ -25,7 +27,7 @@ const write=(file,content)=>{
   return file;
 };
 function setup(t) {
-  const base=fs.mkdtempSync(join(os.tmpdir(),'srt-'));
+  const base=fs.realpathSync.native(fs.mkdtempSync(join(os.tmpdir(),'srt-')));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
   t.mock.method(os,'userInfo',()=>({homedir:join(base,'user')}));
   return (name,git=false)=>{
@@ -52,6 +54,40 @@ const hook=(cfg,file,tool_name='Edit')=>guard({cwd:cfg.root,session_id:'one',hoo
 const denied=out=>assert.equal(out?.hookSpecificOutput?.permissionDecision,'deny');
 const pair=()=>generateKeyPairSync('ed25519').privateKey;
 const pinFor=(key,repo='origin')=>({id:'test',key:publicId(key),version:0,repo});
+const claim=rows=>'<!-- siloroot:claim {"id":"csv.rows","version":1,"state":"adopted"} -->\n- '+rows+'행\n';
+async function signCsv(cfg) {
+  const key=pair(),pin=pinFor(key);
+  const policy=await preparePolicy(cfg,'origin',template('test','origin'));
+  install(cfg,extendBundle(null,policy,key,pin),pin);
+}
+test('CSV | 상하위의 같은 명제는 조회 위치와 무관하게 충돌한다',{skip:!nativeAvailable()},async t=>{
+  const make=setup(t),top=make('root'),web=make('root/web');
+  const file=write(join(web.root,'src/settings.json'),'{}');
+  fs.appendFileSync(rule(top,'상위','web/src/'),'## 결정\n'+claim(3000));
+  fs.appendFileSync(rule(web,'하위','src/'),'## 결정\n'+claim(5000));
+  await signCsv(top);
+  for(const [cfg,target] of [[top,'web/src/settings.json'],[web,'src/settings.json']]) {
+    const report=await workBrief(cfg,{target,hops:2});
+    assert.deepEqual(report.claims.map(c=>c.state),['conflict','conflict']);
+    assert.ok(report.blockers.includes('claim-conflict'));
+    assert.equal(report.workState.state,'blocked');
+    assert.match((await hook(cfg,file)).hookSpecificOutput.permissionDecisionReason,/claim-conflict/);
+  }
+});
+test('CSV | 두 채택 문장을 읽은 뒤에도 편집을 차단한다',{skip:!nativeAvailable()},async t=>{
+  const cfg=setup(t)('same'),target='src/settings.json';
+  fs.appendFileSync(rule(cfg,'한도','src/'),'## 결정\n'+claim(3000)+claim(5000));
+  const file=write(join(cfg.root,target),'{}');
+  await signCsv(cfg);
+  const {index,policy}=await lookup(cfg,target);
+  startWatch(cfg,'one',task(target),index,policy);
+  appendTrail(cfg,'one',[{kind:'read',path:'shared/decisions/same.md',source:'policy'}]);
+  for(const tool of ['Edit','apply_patch']) {
+    const decision=await hook(cfg,file,tool);
+    denied(decision);
+    assert.match(decision.hookSpecificOutput.permissionDecisionReason,/claim-conflict/);
+  }
+});
 function install(cfg,bundle,pin) {
   const {head}=verifyBundle(bundle,pin);
   return installTeam(cfg,bundle,pin,fingerprint([pin.id,pin.key,pin.repo,head]));

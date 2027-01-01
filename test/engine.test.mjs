@@ -10,6 +10,7 @@ import {binary,nativeAvailable,execute} from '../lib/engine.mjs';
 import {workBrief} from '../lib/work-brief.mjs';
 import {guard} from '../lib/decision-guard.mjs';
 import {projectAt} from '../lib/workspace-policy.mjs';
+import {workflowTask} from './fixtures/search-workflow.mjs';
 
 const rootDir=fileURLToPath(new URL('..',import.meta.url));
 const target='viewer/graph-gl.mjs', rule='shared/decisions/full.md';
@@ -18,10 +19,31 @@ const run=(cwd,name,argv,data)=>spawnSync(process.execPath,[path.join(cwd,'scrip
   input:data===undefined?'':JSON.stringify(data),encoding:'utf8',windowsHide:true,timeout:6000
 });
 const native=(title,fn)=>test(title,{skip:!nativeAvailable() && 'npm run test:engine'},fn);
+native('재고 | 경로가 없어도 검색으로만 찾은 참고 근거와 예외를 제공한다',async t=>{
+  const cfg=setup(t);
+  for(const [file,text] of Object.entries(workflowTask('policy').files)) write(cfg.root,file,text);
+  const result=await workBrief(cfg,{target:'src/stock.mjs',query:'선점 해제 기준'});
+  const hit=result.candidates[0];
+  assert.equal(hit.path,'shared/decisions/allocation.md');
+  assert.equal(hit.source,'search');
+  assert.equal(hit.approval,'unverified');
+  assert.equal(result.appliedEvidence.length,0);
+  assert.equal(result.claims,undefined);
+  assert.equal(result.plan,undefined);
+  for(const phrase of ['45분','12분','수동 잠금']) assert.ok(JSON.stringify(hit.evidence).includes(phrase));
+});
+native('CSV | 예외 제목 깊이나 표기가 달라도 두 조건을 보존한다',async t=>{
+  const cfg=setup(t);
+  for(const heading of ['## 예외','### 예외','## 예외 사항']) {
+    write(cfg.root,'.siloroot/'+rule,doc('행 제한','- '+target+' 일반 3000행\n'+heading+'\n- 관리자 5000행'));
+    const row=(await workBrief(cfg,{target})).candidates[0];
+    assert.match(JSON.stringify(row.evidence),/3000행.*5000행/);
+  }
+});
 const doc=(path,body,meta='')=>'---\ntype: decision\nstatus: 확정\ncreated: 2025-01-01\n'+meta+'---\n# '+path+'\n## 결정\n'+body;
 const render='- 2,000개 초과 시 모든 문서와 연결 표시\n- 가속 실패 시 500개로 복귀';
 function setup(t) {
-  const root=makeProject();
+  const root=fs.realpathSync.native(makeProject());
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   writeConfig(root,{layout:'wrapped',mode:'project',schema:4,plugin:pluginVersion()});
   write(root,target,'// existing');
@@ -381,6 +403,15 @@ native('두 등록 파일을 담은 설치 사본은 Rust를 호출하고 실행
   assert.equal(brief().status,2);
   assert.equal(explain().status,2);
   fs.renameSync(path.join(dir,'siloroot-build.json'),path.join(dir,'unpacked.json'));
+  assert.equal(brief().status,2);
+  fs.renameSync(path.join(dir,'disabled'),path.join(dir,exe));
+  assert.equal(brief().status,2);
+  fs.renameSync(path.join(dir,'unpacked.json'),path.join(dir,'siloroot-build.json'));
+  assert.equal(JSON.parse(brief().stdout).engine,'rust');
+  // Only an unbuilt source tree contains the compatibility implementation.
+  fs.renameSync(path.join(dir,exe),path.join(dir,'disabled'));
+  fs.renameSync(path.join(dir,'siloroot-build.json'),path.join(dir,'unpacked.json'));
+  fs.copyFileSync(path.join(rootDir,'lib/source-only.cjs'),path.join(dir,'lib/source-only.cjs'));
   const legacy=JSON.parse(brief().stdout);
   assert.equal(explain().status,2);
   assert.equal(legacy.engine,'legacy');

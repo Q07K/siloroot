@@ -15,6 +15,9 @@ pub struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 enum Command {
+    Viewer {
+        body: Value,
+    },
     Rpc {
         method: String,
         server: String,
@@ -59,6 +62,7 @@ fn identifier(s: &str) -> bool {
 pub fn run(request: Request) -> Result<Value> {
     ensure!(request.protocol == 1, "protocol");
     let result = match request.command {
+        Command::Viewer { body } => viewer_options(body),
         Command::Rpc {
             method,
             server,
@@ -151,4 +155,51 @@ pub fn run(request: Request) -> Result<Value> {
         }
     };
     Ok(json!({"protocol":1,"result":result}))
+}
+
+// The HTTP bridge supplies a JSON body, never a root or a CLI argument list.
+// Shared-only is the default even if the client omits the checkbox.
+fn viewer_options(mut body: Value) -> Value {
+    let Some(data) = body.as_object_mut() else {
+        return Value::Null;
+    };
+    if data
+        .keys()
+        .any(|k| !matches!(k.as_str(), "target" | "feature" | "memory" | "query"))
+        || !data
+            .get("target")
+            .and_then(Value::as_str)
+            .is_some_and(|p| !p.is_empty() && p.encode_utf16().count() <= 1024)
+        || data.get("feature").is_some_and(|v| !v.is_string())
+        || data
+            .get("query")
+            .is_some_and(|v| !v.as_str().is_some_and(|q| q.encode_utf16().count() <= 2000))
+        || data.get("memory").is_some_and(|v| !v.is_boolean())
+    {
+        return Value::Null;
+    }
+    let personal = data.get("memory") == Some(&Value::Bool(true));
+    data.insert("sharedOnly".into(), json!(!personal));
+    data.insert("hops".into(), json!(2));
+    body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn viewer_scope_is_chosen_by_the_engine() {
+        assert_eq!(viewer_options(json!({"target":"a.rs"}))["sharedOnly"], true);
+        assert_eq!(
+            viewer_options(json!({"target":"a.rs","memory":true}))["sharedOnly"],
+            false
+        );
+        for body in [
+            json!({"target":"a.rs","memory":1}),
+            json!({"target":"a.rs","sharedOnly":false}),
+            json!({"target":"a.rs","from-project":"other"}),
+        ] {
+            assert!(viewer_options(body).is_null());
+        }
+    }
 }

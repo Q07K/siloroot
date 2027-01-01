@@ -36,6 +36,7 @@ struct Decision {
     #[serde(default)]
     related: Vec<String>,
     required: bool,
+    search_line: Option<usize>,
     #[serde(skip)]
     signed: bool,
 }
@@ -173,6 +174,9 @@ fn evidence(
     invalid: &mut bool,
 ) -> (Vec<Value>, bool, usize) {
     let mut active = false;
+    let mut exception_section = false;
+    let mut omitted = false;
+    let mut in_body = false;
     let mut definition_section = false;
     let mut fence = None;
     let mut rows = vec![];
@@ -210,6 +214,7 @@ fn evidence(
             continue;
         }
         if t.starts_with('#') {
+            in_body = true;
             let name = t
                 .trim_start_matches('#')
                 .split(" (")
@@ -218,20 +223,35 @@ fn evidence(
                 .trim();
             definition_section =
                 t.starts_with("## ") && matches!(name, "결정" | "정한 것" | "정의");
-            active = t.starts_with("## ")
+            let level = t.bytes().take_while(|c| *c == b'#').count();
+            exception_section = (2..=6).contains(&level)
                 && matches!(
                     name,
-                    "결정"
-                        | "정한 것"
-                        | "정의"
-                        | "결정 사항"
-                        | "결정 내용"
-                        | "예외"
-                        | "적용 조건"
-                        | "Decision"
-                        | "Exceptions"
+                    "예외" | "예외 사항" | "예외사항" | "예외 조건" | "Exceptions" | "Exception"
                 );
+            active = exception_section
+                || ((2..=6).contains(&level)
+                    && matches!(
+                        name,
+                        "결정"
+                            | "정한 것"
+                            | "정의"
+                            | "결정 사항"
+                            | "결정 내용"
+                            | "적용 조건"
+                            | "Decision"
+                    ));
+            if level == 1 && doc.search_line.is_some() {
+                active = true;
+            }
             continue;
+        }
+        if in_body
+            && (!active || s.starts_with("    ") || s.starts_with('\t'))
+            && !t.is_empty()
+            && !t.starts_with("<!--")
+        {
+            omitted = true;
         }
         if !active
             || t.is_empty()
@@ -257,9 +277,10 @@ fn evidence(
                 definitions.push(json!({"path":doc.path,"hash":doc.hash,"line":i+1,"text":s}));
             }
         }
-        let exception = ["실패", "예외", "손실", "경우", "단,", "fallback", "unless"]
-            .iter()
-            .any(|k| t.contains(k));
+        let exception = exception_section
+            || ["실패", "예외", "손실", "경우", "단,", "fallback", "unless"]
+                .iter()
+                .any(|k| t.contains(k));
         let hits = terms.iter().filter(|k| t.contains(**k)).count();
         rows.push((i + 1, s, exception, hits));
     }
@@ -280,7 +301,7 @@ fn evidence(
         selected.push((n, s));
     }
     selected.sort_by_key(|r| r.0);
-    let partial = selected.len() != total || total == 0;
+    let partial = omitted || selected.len() != total || total == 0;
     (
         selected
             .into_iter()
@@ -310,10 +331,25 @@ pub fn project(mut input: Input) -> Result<Value> {
     let mut paths = BTreeSet::new();
     let mut related = BTreeSet::new();
     for doc in &mut input.decisions {
-        ensure!(doc.path.starts_with("shared/decisions/"), "scope");
+        let inherited = doc
+            .path
+            .strip_prefix("@workspace/")
+            .and_then(|v| v.split_once('/'))
+            .is_some_and(|(id, rest)| {
+                id.len() == 16
+                    && id.bytes().all(|c| c.is_ascii_hexdigit())
+                    && rest.starts_with("shared/decisions/")
+            });
+        ensure!(
+            (doc.path.starts_with("shared/decisions/") || (doc.required && inherited))
+                && !doc.path.contains('\\')
+                && !doc.path.split('/').any(|p| matches!(p, "" | ".." | "."))
+                && !(doc.required && doc.search_line.is_some()),
+            "scope"
+        );
         doc.signed = doc.required
             && policy.approved.get(doc.path.as_str()).copied() == Some(doc.hash.as_str());
-        let line = mention(&doc.text, &input.target);
+        let line = mention(&doc.text, &input.target).or(doc.search_line);
         if !doc.required && line.is_none() && !query.ends_with(" 정의") {
             continue;
         }
@@ -322,13 +358,19 @@ pub fn project(mut input: Input) -> Result<Value> {
         if !doc.required && line.is_none() {
             continue;
         }
-        paths.insert(&doc.path);
-        related.extend(&doc.related);
+        if doc.search_line.is_none() && !inherited {
+            paths.insert(&doc.path);
+            related.extend(&doc.related);
+        }
         let mut item = json!({"path":doc.path,"title":doc.title,"hash":doc.hash,"evidence":rows,"partial":partial});
         if doc.required {
             applied.push(item)
         } else {
             item["line"] = json!(line);
+            if doc.search_line.is_some() {
+                item["source"] = json!("search");
+                item["approval"] = json!("unverified");
+            }
             candidates.push((score, item));
         }
     }
@@ -348,7 +390,17 @@ pub fn project(mut input: Input) -> Result<Value> {
             }
         }
     }
-    let blocked = input.blocked || policy.mismatch || invalid || !conflicts.is_empty();
+    let mut decision_blockers = Vec::new();
+    if !conflicts.is_empty() {
+        decision_blockers.push("claim-conflict");
+    }
+    if invalid {
+        decision_blockers.push("invalid-claim");
+    }
+    if policy.mismatch {
+        decision_blockers.push("unapproved-changes");
+    }
+    let blocked = input.blocked || !decision_blockers.is_empty();
     candidates.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     // Secondary candidates need a location for follow-up, not a second copy
     // of every decision. Keep all applicable evidence and the best match.
@@ -428,7 +480,7 @@ pub fn project(mut input: Input) -> Result<Value> {
         || claims.len() > 12;
     Ok(
         json!({"protocol":1,"asOf":input.as_of,"truncated":truncated,
-            "rules":policy.rows,"unapprovedChanges":policy.mismatch,
+            "rules":policy.rows,"unapprovedChanges":policy.mismatch,"decisionBlockers":decision_blockers,
             "candidates":candidates.into_iter().take(6).map(|(_,v)|v).collect::<Vec<_>>(),
             "appliedEvidence":&applied[..applied.len().min(6)],
             "definitions":&definitions[..definitions.len().min(4)],

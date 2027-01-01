@@ -18,14 +18,14 @@ for(const manifest of ['.claude-plugin/plugin.json','.codex-plugin/plugin.json']
   const {name,version}=read(manifest);
   if(name!==pkg.name || version!==pkg.version) throw Error('mixed-plugin-versions');
 }
-const files=['LICENSE','CHANGELOG.md','package.json',path.relative(root,binary).split(path.sep).join('/')];
+const files=['LICENSE','CHANGELOG.md','PREVIEW.md','package.json',path.relative(root,binary).split(path.sep).join('/')];
 function collect(folder){
   if(!fs.lstatSync(path.join(root,folder)).isDirectory()) throw Error('unsafe-directory');
   for(const ent of fs.readdirSync(path.join(root,folder),{withFileTypes:true})){
     if(ent.name.startsWith('.') || ent.name==='node_modules') continue;
     const rel=folder+'/'+ent.name;
     if(ent.isDirectory()) collect(rel);
-    else if(ent.isFile() && !/^scripts\/(build-evidence|build-engine|package-engine|preview-check)\.mjs$/.test(rel) &&
+    else if(ent.isFile() && !/^scripts\/(benchmark-preview|build-evidence|build-engine|package-engine|preview-check)\.mjs$/.test(rel) &&
         (/\.(mjs|ps1|json|png|md|html|woff2|txt)$/.test(rel) || /^templates\/gitignore(\.wrapped)?$/.test(rel))) files.push(rel);
   }
 }

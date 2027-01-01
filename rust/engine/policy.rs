@@ -114,7 +114,7 @@ impl Scope {
                 ["shared", "design"] => "design",
                 _ => anyhow::bail!("rule-scope"),
             };
-            let expected = if kind == "policy" {
+            let expected = if kind == "policy" || rule.path.starts_with("@workspace/") {
                 self.team.get(&rule.path)
             } else {
                 self.authority

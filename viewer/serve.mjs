@@ -22,7 +22,7 @@ import { sendCachedPage } from './render.mjs';
 import { summarize } from './diff.mjs';
 import { inspectWorkspace } from '../lib/task-context.mjs';
 import { workBrief } from '../lib/work-brief.mjs';
-import { nativeAvailable } from '../lib/native.mjs';
+import { host, nativeAvailable } from '../lib/native.mjs';
 import { loadConfig, pluginVersion, DEFAULT_DIRS } from '../lib/config.mjs';
 import { placesOf, localPlace } from '../lib/layout.mjs';
 import { trailDir, latestTrail, readTurn, safeSession, turnNew } from '../lib/trail.mjs';
@@ -230,13 +230,10 @@ async function api(req, res) {
   if (req.url === '/api/work') {
     if (!nativeAvailable() || CFG.mode!=='project' || CFG.schema<3)
       return send(res,409,{error:'Rust 엔진이 연결된 프로젝트에서 사용할 수 있습니다.'});
-    if (!body || typeof body.target!=='string' || body.target.length>1024 ||
-        Object.keys(body).some(k=>!['target','feature','memory'].includes(k)) ||
-        (body.memory!==undefined && typeof body.memory!=='boolean') ||
-        (body.feature!==undefined && typeof body.feature!=='string'))
-      return send(res,400,{error:'대상 파일과 기능 ID를 확인하세요.'});
     try {
-      const result=await workBrief(CFG,{...body,hops:2,sharedOnly:!body.memory});
+      const options=host('viewer',{body});
+      if(!options) return send(res,400,{error:'대상 파일과 기능 ID를 확인하세요.'});
+      const result=await workBrief(CFG,options);
       return send(res,200,result);
     } catch(e) {
       return send(res,e instanceof RangeError?400:409,{error:e instanceof RangeError?
