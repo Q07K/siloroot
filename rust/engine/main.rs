@@ -2,6 +2,7 @@ mod approval;
 mod brief;
 mod host;
 mod memory;
+mod ontology;
 mod policy;
 mod relations;
 // Keep the standalone Wasm build's cdylib-only optimization profile.
@@ -18,6 +19,7 @@ use std::io::{self, Read};
 
 const COMMANDS: &[&str] = &[
     "workspace",
+    "ontology",
     "host",
     "verify-project",
     "verify-team",
@@ -60,6 +62,7 @@ fn context(req: Context) -> Result<Value> {
 
 fn dispatch(command: &str, bytes: &[u8]) -> Result<Value> {
     match command {
+        "ontology" => ontology::project(serde_json::from_slice(bytes)?),
         "host" => host::run(serde_json::from_slice(bytes)?),
         "verify-project" | "verify-team" => approval::run(command, bytes),
         "team-rules" => policy::resolve(serde_json::from_slice(bytes)?),

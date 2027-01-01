@@ -52,6 +52,19 @@ struct Claim {
 // An explicit marker binds only the next single bullet. Neither a heading nor
 // a signed file alone implies that every proposal in the file was adopted.
 fn claim_at(doc: &Decision, marker: &str, line: usize, bullet: &str) -> Option<Value> {
+    let claim = parse_claim(marker, bullet)?;
+    let state = match claim.state.as_str() {
+        "adopted" if doc.required && doc.signed => "adopted",
+        "adopted" => "unverified",
+        "proposed" => "proposed",
+        _ => return None,
+    };
+    Some(
+        json!({"id":claim.id,"version":claim.version,"state":state,"path":doc.path,"hash":doc.hash,"line":line,"text":bullet}),
+    )
+}
+
+fn parse_claim(marker: &str, bullet: &str) -> Option<Claim> {
     let raw = marker
         .strip_prefix("<!-- siloroot:claim ")?
         .strip_suffix("-->")?;
@@ -69,15 +82,12 @@ fn claim_at(doc: &Decision, marker: &str, line: usize, bullet: &str) -> Option<V
     {
         return None;
     }
-    let state = match claim.state.as_str() {
-        "adopted" if doc.required && doc.signed => "adopted",
-        "adopted" => "unverified",
-        "proposed" => "proposed",
-        _ => return None,
-    };
-    Some(
-        json!({"id":claim.id,"version":claim.version,"state":state,"path":doc.path,"hash":doc.hash,"line":line,"text":bullet}),
-    )
+    matches!(claim.state.as_str(), "adopted" | "proposed").then_some(claim)
+}
+
+pub(crate) fn declared_claim(marker: &str, bullet: &str) -> Option<Value> {
+    let c = parse_claim(marker, bullet)?;
+    Some(json!({"id":c.id,"version":c.version,"declared":c.state}))
 }
 #[derive(Deserialize)]
 struct Requirement {
