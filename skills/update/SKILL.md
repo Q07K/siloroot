@@ -123,7 +123,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/update.mjs" "<프로젝트 폴더>" --versio
    node "<S>/scripts/update.mjs" "<프로젝트 폴더>" --servers
    ```
 
-   다음 호출에서 한 번 더 돌려 프로젝트와 홈 서버가 모두 `state: mine`이고 `version`이 새 버전인지 확인한다. `stopFailed`면 그 포트의 서버를 끄고 다시 돌리라고 알린다. `homeSkipped`가 `dev`면 개발 플러그인이라 다른 프로젝트도 쓰는 홈 서버는 그대로 두었다.
+   다음 호출에서 한 번 더 돌려 프로젝트와 홈 서버가 모두 `state: mine`이고 `version`이 새 버전인지 확인한다. `stopFailed`면 그 포트의 서버를 끄고 다시 돌리라고 알린다. `state`가 `blocked`면 브라우저와 Node가 막는 포트라, 그 작업 공간의 `.siloroot/config.json`의 `port`를 다른 값으로 바꿀지 묻는다. `homeSkipped`가 `dev`면 개발 플러그인이라 다른 프로젝트도 쓰는 홈 서버는 그대로 두었다.
 
 9. 이번에 바뀐 것을 보인다.
 

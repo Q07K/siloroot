@@ -12,7 +12,7 @@ hero:
       text: Team setup
       link: /en/guide/team
     - theme: alt
-      text: v0.8.26 · Release notes
+      text: v0.8.27 · Release notes
       link: /en/reference/releases
 features:
   - title: Shared rules and local exceptions

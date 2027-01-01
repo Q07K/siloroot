@@ -2,6 +2,10 @@
 
 [Update instructions](./update.md) · [Team setup](../guide/team.md) · [Full changelog in Korean](https://github.com/Q07K/siloroot/blob/main/CHANGELOG.md)
 
+## v0.8.27 · Blocked port {#v0-8-27}
+
+New workspaces no longer get port 4190, which browsers block. If a workspace already uses it, SiloRoot tells you to change the port when a session starts.
+
 ## v0.8.26 · Team policies and approvals {#v0-8-26}
 
 Check shared and area-specific rules in Codex and Claude Code. Use `/siloroot:team` to review signed policies and compare devices.

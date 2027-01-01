@@ -1,6 +1,6 @@
 {
   "name": "siloroot",
-  "version": "0.8.26",
+  "version": "0.8.27",
   "description": "Share decisions and check team and workspace rules before and after edits. Start with /siloroot:init and connect with /siloroot:team.",
   "author": { "name": "Q07K", "url": "https://github.com/Q07K" },
   "repository": "https://github.com/Q07K/siloroot",

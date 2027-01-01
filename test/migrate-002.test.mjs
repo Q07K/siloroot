@@ -323,3 +323,17 @@ test('홈이 등록된 다른 프로젝트 이름과 겹치지 않게 프로젝�
   assert.equal(res.stoppedAt, null, JSON.stringify(res));
   assert.match(read(HOME(), 'study/a.md'), /앱-2:shared\/ideas\/app\.md/);
 });
+
+test('홈 포트는 4181~4189를 다 쓰고 있어도 막힌 4190을 고르지 않는다', () => {
+  reset();
+  setHome(HOME());
+  for (let port = 4181; port <= 4189; port++) {
+    const p = makeProject('앱' + port);
+    writeConfig(p, { port, layout: 'wrapped', schema: 3 });
+    registerProject(p);
+  }
+  const root = v2Project('새 앱');
+  const res = applyUpdate(root, answersFor(root));
+  assert.equal(res.stoppedAt, null, JSON.stringify(res));
+  assert.equal(loadConfig(HOME()).port, 4191);
+});

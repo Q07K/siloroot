@@ -66,6 +66,15 @@ test('설정 포트를 다른 폴더의 서버가 쓰고 있으면 켜지 않고
   }
 });
 
+test('막힌 포트는 다른 폴더가 쓴다고 하지 않고 막힌 번호라고 알린다', () => {
+  const root = makeProject();
+  writeConfig(root, { port: 4190 });
+  const out = JSON.parse(run('autostart.mjs', root)).hookSpecificOutput.additionalContext;
+  assert.doesNotMatch(out, /다른 폴더가 쓰는 중/);
+  assert.match(out, /포트 4190은 브라우저와 Node가 막는 번호/);
+  assert.match(out, /\.siloroot\/config\.json의 port를 바꾸세요/);
+});
+
 test('승인된 사용자 정보 후보는 profile.md 반영 대기로 알린다', () => {
   const root = makeProject();
   writeConfig(root, { port: 4180 });

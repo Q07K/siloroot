@@ -1,6 +1,6 @@
 # SiloRoot
 
-**English** · [한국어](README.ko.md) · [Get started](https://q07k.github.io/siloroot/en/guide/getting-started) · [Team setup](https://q07k.github.io/siloroot/en/guide/team) · [v0.8.26](https://q07k.github.io/siloroot/en/reference/releases)
+**English** · [한국어](README.ko.md) · [Get started](https://q07k.github.io/siloroot/en/guide/getting-started) · [Team setup](https://q07k.github.io/siloroot/en/guide/team) · [v0.8.27](https://q07k.github.io/siloroot/en/reference/releases)
 
 **Build with AI using your team’s decisions.** Codex and Claude Code can check the same team rules and file-specific decisions before editing. Markdown keeps the reasoning and evidence alongside your project.
 
