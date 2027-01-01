@@ -144,11 +144,17 @@ async function recent(n) {
   const r=await fetch('/api/resume');
   if(!r.ok||n!==serial)return;
   const v=await r.json();
-  if(n!==serial||!v.checkpoint)return;
+  if(n!==serial)return;
+  if(v.reason==='unassigned-edit'){
+    add($('resume'),'p','마지막 인계 뒤 다른 파일이 바뀌었습니다. 이어 갈 파일이나 업무를 먼저 선택하세요.','warn');
+    $('resume').hidden=false;
+  }
+  if(!v.checkpoint)return;
   const e=v.checkpoint.event, el=$('resume');
   const state={resolve:'충돌 해결 필요',inspect:'현재 파일 재확인',reconcile:'결정과 구현 비교 필요',continue:'파일 변경 없음'};
   add(el,'b','최근 작업 · '+e.target+'　/　'+state[v.state],'good');
   add(el,'p',e.kind==='handoff'?'AI 인계 · '+e.value:e.kind==='report'?'최근 편집 기록 · 작업 결과 미확인':'최근 결정 · '+e.value);
+  if(v.recent_edit)add(el,'p',v.recent_edit.host+'에서 편집 · 이유 미기록 · 당시 불일치 '+(v.recent_edit.evidence?.mismatched??'미확인')+'건','warn');
   if(e.next)add(el,'p','다음 제안 · '+e.next);
   if(v.references?.some(x=>x.status==='inactive'))add(el,'p','일부 원문이 교체됐습니다. 최신 자료를 다시 확인하세요.','warn');
   add(el,'button',e.path?'파일 기준과 대조':'업무 기록 확인').onclick=()=>{

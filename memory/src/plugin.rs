@@ -123,7 +123,9 @@ fn continuation(q: &str) -> bool {
 }
 fn handoff(r: &Value) -> Vec<String> {
     if r["state"] == "clarify" {
-        let why = if r["reason"] == "ambiguous" {
+        let why = if r["reason"] == "unassigned-edit" {
+            "인계 후 다른 파일을 편집했지만 작업 이유가 기록되지 않았습니다."
+        } else if r["reason"] == "ambiguous" {
             "여러 작업이 같은 정도로 일치합니다."
         } else {
             "요청한 작업을 찾지 못했습니다."
@@ -154,6 +156,12 @@ fn handoff(r: &Value) -> Vec<String> {
         ));
     } else if e["kind"] == "report" {
         out.push("최근 파일 관찰만 있음. 작업 성공 여부 미확인.".into());
+    }
+    if let Some(edit) = r.get("recent_edit") {
+        out.push(format!(
+            "최근 편집 {} · 이유 미기록 · 당시 불일치 {}건 · 현재 기준 재확인 필요",
+            edit["host"], edit["evidence"]["mismatched"]
+        ));
     }
     out.extend(crate::delivery::rules(r));
     out.extend(crate::delivery::reviews(r));
@@ -259,7 +267,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         "unknown"
     };
     if event == "SessionStart" {
-        notes.push(format!("SiloRoot Rust {BUILD} · {mode} · {}. 작업 전 brief --path <file> 또는 recall --query <terms> 사용. 후보는 참고 근거임. 작업 재개 시 resume 사용. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {{target,summary,evidence,next,path,notes:[{{kind,claim,value,reason}}]}}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 기존 미결은 자동 유지됨. 새 질문만 추가. questions --target <업무>로 조회. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.",env::current_exe()?.display()));
+        notes.push(format!("SiloRoot Rust {BUILD} · {mode} · {}. 작업 전 brief --path <file> 또는 recall --query <terms> 사용. 후보는 참고 근거임. 작업 재개 시 resume 사용. 셸로 변경한 파일은 audit로 별도 확인. 편집 후에는 파일 지문과 검사 수치만 자동 기록됨. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {{target,summary,evidence,next,path,notes:[{{kind,claim,value,reason}}]}}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 기존 미결은 자동 유지됨. 새 질문만 추가. questions --target <업무>로 조회. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.",env::current_exe()?.display()));
     } else if event == "UserPromptSubmit" {
         let q = v["prompt"].as_str().unwrap_or("").trim();
         if q.is_empty() || q.starts_with('/') || q.chars().count() > 1800 {
@@ -350,12 +358,23 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         for path in files {
             a.opts.insert("path".into(), path.clone());
             if event == "PostToolUse" {
+                let low = path.to_lowercase();
+                if low
+                    .split('/')
+                    .any(|s| matches!(s, ".siloroot" | ".siloroot-memory" | ".git"))
+                    || crate::migrate::risk_pattern()?.is_match(&path)
+                {
+                    continue;
+                }
                 let c = open(&a, false)?;
+                let tx = c.unchecked_transaction()?;
+                let audit = crate::audit::inspect(&tx, &a, &path)?;
+                let stats = &audit["verification"];
                 let revision =
                     crate::resume::fingerprint(&a, &path).unwrap_or_else(|_| "unknown".into());
                 let id = hash(format!(
-                    "{host}:{path}:{revision}:{}:{}",
-                    v["session_id"], v["tool_use_id"]
+                    "{host}:{path}:{revision}:{}:{}:{}",
+                    audit["decision_id"], v["session_id"], v["tool_use_id"]
                 ));
                 let e = Event {
                     id,
@@ -368,15 +387,25 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                     path,
                     claim: "edit.result".into(),
                     value: revision,
-                    evidence: "post-tool file fingerprint only".into(),
+                    evidence: serde_json::to_string(stats)?,
+                    subject: audit["policy_id"].as_str().unwrap_or_default().to_string(),
                     source: host.into(),
                     ..Default::default()
                 };
-                insert(&c, &e, "system", "")?;
+                let fresh = insert(&tx, &e, "system", "")?;
                 let detail = json!({"build":BUILD,"command":a.cmd,"event":e.id});
-                c.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
-                if notes.is_empty() {
-                    notes.push("SiloRoot · 파일 지문만 기록됨. 작업을 마칠 때 의미 있는 진척과 남은 일이 있다면 checkpoint로 한 번 인계하세요.".into());
+                tx.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
+                tx.commit()?;
+                if fresh
+                    && matches!(
+                        audit["state"].as_str(),
+                        Some("blocked" | "review" | "mismatch")
+                    )
+                {
+                    notes.push(format!(
+                        "편집 직후 {} · {} · 불일치 {}건 · 미검사 {}건. brief로 확인 필요",
+                        e.path, audit["state"], stats["mismatched"], stats["unchecked"]
+                    ));
                 }
                 continue;
             }

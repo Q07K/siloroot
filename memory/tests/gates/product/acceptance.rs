@@ -226,3 +226,175 @@ fn stage_trial_without_repinning_or_sharing_private_data() {
         false,
     );
 }
+
+fn post(p: &Path, host: &str, path: &str) -> Value {
+    call(
+        p,
+        &["hook", "--host", host],
+        json!({"cwd":p,"session_id":"editing","tool_use_id":path,"hook_event_name":"PostToolUse","tool_input":{"file_path":path,"content":"untrusted edit content"}}),
+        true,
+    )
+}
+#[test]
+fn another_host_sees_uncheckpointed_edits_without_making_up_intent() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    let file = "orders.json";
+    fs::write(p.join(file), r#"{"tries":3}"#).unwrap();
+    approve(
+        &p,
+        &k,
+        "limit",
+        json!({"target":"orders","path":file,"claim":"tries","value":"3","source":"json:/tries","evidence":"approved"}),
+    );
+    call(
+        &p,
+        &["checkpoint"],
+        json!({"target":"orders","path":file,"summary":"주문 재처리","evidence":"운영 회의","next":"재검사","notes":[{"kind":"question","claim":"rollback","value":"복구 가능?","reason":"운영"}]}),
+        true,
+    );
+    fs::write(p.join(file), r#"{"tries":2}"#).unwrap();
+    let msg = post(&p, "codex", file);
+    assert!(msg.to_string().contains("불일치"));
+    let r = get(&p, &["resume", "--target", "orders"]);
+    assert_eq!(r["recent_edit"]["host"], "codex");
+    assert_eq!(r["recent_edit"]["evidence"]["mismatched"], 1);
+    assert_eq!(r["state"], "reconcile");
+    let answer = prompt(&p, "claude", "주문 이어서 하자");
+    for needle in ["codex", "이유 미기록", "복구 가능?", "현재 값 2"] {
+        assert!(answer.contains(needle), "{answer}")
+    }
+    assert!(
+        !get(&p, &["history"])
+            .to_string()
+            .contains("untrusted edit content")
+    );
+    post(&p, "claude", ".siloroot/private/notes/a.md");
+    assert!(!get(&p, &["history"]).to_string().contains("private/notes"));
+    fs::write(p.join("other.rs"), "x").unwrap();
+    post(&p, "claude", "other.rs");
+    let ask = get(&p, &["resume"]);
+    assert_eq!(ask["reason"], "unassigned-edit");
+    assert_eq!(ask["state"], "clarify");
+    let selected = get(&p, &["resume", "--path", "other.rs"]);
+    assert_eq!(selected["state"], "inspect");
+    assert_eq!(selected["recent_edit"]["host"], "claude");
+    assert_eq!(
+        get(&p, &["resume", "--target", "orders"])["state"],
+        "reconcile"
+    );
+}
+#[test]
+fn audit_checks_final_files_and_reports_missing_coverage() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let k = owner(&p);
+    for (file, source) in [("orders.json", "json:/tries"), ("other.rs", "")] {
+        approve(
+            &p,
+            &k,
+            file,
+            json!({"target":"orders","path":file,"claim":"tries","value":"3","source":source,"evidence":"required"}),
+        );
+    }
+    fs::write(p.join("orders.json"), r#"{"tries":2}"#).unwrap();
+    let input = json!(["orders.json", "other.rs", "none.rs", "orders.json"]);
+    let r = call(&p, &["audit"], input, true);
+    assert_eq!(r["files"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        r["counts"],
+        json!({"mismatch":1,"unverified":1,"unscoped":1,"blocked":0,"review":0,"matched":0})
+    );
+    assert_eq!(r["complete"], false);
+    for path in ["orders.json", "other.rs", "none.rs", "../escape"] {
+        call(&p, &["audit", "--action", "enforce"], json!([path]), false);
+    }
+    fs::write(p.join("orders.json"), r#"{"tries":3}"#).unwrap();
+    assert_eq!(
+        get(
+            &p,
+            &["audit", "--action", "enforce", "--path", "orders.json"]
+        )["complete"],
+        true
+    );
+    approve(
+        &p,
+        &k,
+        "conflict",
+        json!({"target":"orders","path":"orders.json","claim":"tries","value":"4","source":"json:/tries","evidence":"conflict"}),
+    );
+    assert_eq!(
+        get(&p, &["audit", "--path", "orders.json"])["counts"]["blocked"],
+        1
+    );
+}
+#[test]
+fn multiple_topic_delivery_sample() {
+    let t = tempdir().unwrap();
+    let p = project(&t);
+    let key = owner(&p);
+    let cases = [
+        ("cancellation", "배송 시작 후 주문 취소 제한"),
+        ("login", "로그인 실패 제한"),
+        ("stock", "재고 선점 해제 기준"),
+        ("delivery", "묶음 배송 요금 계산"),
+        ("voucher", "쿠폰 중복 사용 금지"),
+    ];
+    for (topic, value) in cases {
+        approve(
+            &p,
+            &key,
+            topic,
+            json!({"target":topic,"path":format!("{topic}.rs"),"claim":"base","value":value,"evidence":"scope"}),
+        );
+        approve(
+            &p,
+            &key,
+            &format!("ex-{topic}"),
+            json!({"target":topic,"path":format!("{topic}.rs"),"claim":"special","category":"exception","value":"담당자 검토","evidence":"scope","links":[{"relation":"exception","to":topic}]}),
+        );
+    }
+    let requests = [
+        ("주문 취소 API 좀 만들어 줘", "cancellation"),
+        ("관리자도 주문을 취소할 수 있어?", "cancellation"),
+        ("취소 요청이 들어오면 주문 상태 확인해줘", "cancellation"),
+        ("로그인 실패 카운트 바꿔줘", "login"),
+        ("계정 로그인 실패하면 잠깐 막아", "login"),
+        ("재고 선점 언제 풀어?", "stock"),
+        ("선점 해제 시점 조정해 줘", "stock"),
+        ("묶음 배송 얼마야?", "delivery"),
+        ("배송 요금 계산이 이상해", "delivery"),
+        ("쿠폰 중복 막아야 하지?", "voucher"),
+        ("중복으로 쿠폰 쓰면 어떻게 돼?", "voucher"),
+        ("쿠폰 사용 화면 보완해줘", "voucher"),
+        ("배송 주소 오타 수정", ""),
+        ("실패 로그에 시간도 찍어줘", ""),
+        ("대시보드 배경을 파랗게 바꿔", ""),
+        ("정렬 순서를 바꾸자", ""),
+        ("설정 파일 정리해줘", ""),
+        ("파일 중복 제거해 줘", ""),
+        ("빌드 속도 좀 봐줘", ""),
+        ("백업 시작 시간 바꾸자", ""),
+    ];
+    let mut failures = vec![];
+    for h in ["codex", "claude"] {
+        for (q, want) in requests {
+            let output = prompt(&p, h, q);
+            let hits: Vec<_> = cases
+                .iter()
+                .filter(|(topic, _)| output.contains(&format!("ex-{topic}")))
+                .map(|(topic, _)| *topic)
+                .collect();
+            let ok = if want.is_empty() {
+                output.is_empty()
+            } else {
+                hits == [want] && output.contains(&format!(" {want} "))
+            };
+            if !ok {
+                failures.push((h, q, want, hits));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}

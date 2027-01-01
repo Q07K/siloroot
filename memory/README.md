@@ -10,6 +10,17 @@ For an unsigned trial, `siloroot team --action stage --team store --owner PUBLIC
 
 `siloroot explain --path orders.json --audience customer` returns a draft containing a text and an evidence-bound ID. Only draft.text is intended for review as external wording. Pipe the original draft object as JSON to the same command with `--action verify` to require an exact match against current evidence. Extra promises or stale drafts fail. Matching is not publication approval. No external messages are sent. Arbitrary host prose outside this route is not checked.
 
+## Check the final file set
+
+A registered edit records the host, file fingerprint and check counts. It does not record source text, infer why work changed, or replace a handoff. A later edit outside the latest handoff prompts for a target on a topic-free resume. Use a checkpoint for reasons and questions.
+
+```sh
+echo '["src/orders.json","src/worker.rs"]' | siloroot audit
+siloroot audit --path src/orders.json --action enforce
+```
+
+Run from the project root. Include final files changed via shell commands or other tools. Report mode separates blocked, mismatch, review, unverified, unscoped and matched. Strict mode returns the report on stderr and exits 3 unless every supplied file has applicable rules and every rule was checked and matched. Scope is limited to the supplied files and supported checks, not the entire repository or a running service.
+
 ## Acceptance gates
 
 Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to 11, including `gate4_ranking` after 4. Stop at the first failed assertion. Fix its cause before advancing. Keep effectiveness with real users separate from deterministic integration tests.

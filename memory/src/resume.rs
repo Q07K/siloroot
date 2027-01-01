@@ -414,12 +414,48 @@ fn latest(
     if (specific || select_pr) && best.is_none() {
         return Ok((None, "unmatched"));
     }
+    // A newer unassigned edit is not evidence that an older, unrelated
+    // handoff should be resumed. An explicit target still wins.
+    if target.is_empty()
+        && path.is_empty()
+        && !specific
+        && !select_pr
+        && files.is_empty()
+        && let Some(f) = &best
+        && f.event.kind == "handoff"
+        && let Some(edit) = history
+            .iter()
+            .rev()
+            .find(|x| x.actor == "system" && x.event.claim == "edit.result")
+        && edit.recorded > f.recorded
+        && edit.event.path != f.event.path
+    {
+        return Ok((None, "unassigned-edit"));
+    }
     Ok((best, ""))
 }
 fn reference(c: &rusqlite::Connection, id: &str) -> Result<Option<Event>> {
     use rusqlite::OptionalExtension;
     let body:Option<String>=c.query_row("SELECT e.body FROM events e JOIN batches b ON b.id=e.batch AND b.active=1 WHERE e.id=? AND e.actor='import'",[id],|r|r.get(0)).optional()?;
     Ok(body.map(|s| serde_json::from_str(&s)).transpose()?)
+}
+// Keep the latest observed facts separate from the author of the handoff.
+fn recent_edit(c: &rusqlite::Connection, chosen: &Fact) -> Result<Option<Value>> {
+    use rusqlite::OptionalExtension;
+    if chosen.event.path.is_empty() {
+        return Ok(None);
+    }
+    let row=c.query_row("SELECT body, recorded FROM events WHERE actor='system' AND batch='' AND recorded>=?1
+        AND json_extract(body,'$.path')=?2 AND json_extract(body,'$.claim')='edit.result' ORDER BY rowid DESC LIMIT 1",
+        rusqlite::params![chosen.recorded,chosen.event.path],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?;
+    let Some((body, at)) = row else {
+        return Ok(None);
+    };
+    let e: Event = serde_json::from_str(&body)?;
+    let evidence = serde_json::from_str::<Value>(&e.evidence).unwrap_or_default();
+    Ok(Some(
+        json!({"host":e.source,"recorded":at,"policy_id":e.subject,"evidence":evidence,"meaning":"unreported","event":e.id}),
+    ))
 }
 pub fn read(a: &Args) -> Result<Value> {
     ensure!(
@@ -444,6 +480,7 @@ pub fn read(a: &Args) -> Result<Value> {
         );
     };
     let e = &f.event;
+    let recent = recent_edit(&tx, &f)?;
     let mut args = Args {
         root: a.root.clone(),
         cmd: "resume".into(),
@@ -514,7 +551,7 @@ pub fn read(a: &Args) -> Result<Value> {
         .any(|d| d["implementation"] == "mismatch")
     {
         "reconcile"
-    } else if stale || matches!(change, "changed" | "missing" | "unknown") {
+    } else if recent.is_some() || stale || matches!(change, "changed" | "missing" | "unknown") {
         "inspect"
     } else {
         "continue"
@@ -525,6 +562,9 @@ pub fn read(a: &Args) -> Result<Value> {
     view["file"] = json!({"change":change,"revision":revision});
     view["checkpoint"] = json!(f);
     view["notes"] = json!(notes);
+    if let Some(edit) = recent {
+        view["recent_edit"] = edit;
+    }
     tx.commit()?;
     let detail = json!({"build":BUILD,"command":a.cmd,"decision":view["decision_id"],"checkpoint":e.id,"state":action});
     c.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;

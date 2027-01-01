@@ -31,6 +31,8 @@ pub fn file_matches(path: &str, hint: &str) -> bool {
 fn stem(s: &str) -> &str {
     [
         "하려면",
+        "하면",
+        "할",
         "하는",
         "에서는",
         "에서",
@@ -117,6 +119,7 @@ pub fn related<'a>(
         .filter(|s| tokens.contains(s))
         .collect();
     let mut weak = BTreeSet::new();
+    let mut anchored = false;
     for f in &live {
         let e = &f.event;
         let body = format!("{} {} {}", e.target, e.claim, e.value).to_lowercase();
@@ -149,10 +152,19 @@ pub fn related<'a>(
         if hit {
             topics.insert((&e.target, &e.path));
         } else if files.is_empty() && ordered.first().is_some_and(|s| terms.contains(s)) {
+            // A lone interior word often describes a symptom shared by unrelated tasks.
+            // Count all matching scopes for ambiguity, but require a topic boundary.
+            let value = e.value.to_lowercase();
+            let mut span = value
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|s| !s.is_empty())
+                .map(stem);
+            anchored |= span.next() == ordered.first().copied()
+                || span.next_back() == ordered.first().copied();
             weak.insert((&e.target, &e.path));
         }
     }
-    if topics.is_empty() && weak.len() == 1 {
+    if topics.is_empty() && weak.len() == 1 && anchored {
         topics = weak;
     }
     for f in &live {

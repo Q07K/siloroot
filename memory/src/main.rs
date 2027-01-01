@@ -1,3 +1,4 @@
+mod audit;
 mod customer;
 mod db;
 mod delivery;
@@ -100,6 +101,7 @@ fn run(a: &Args) -> Result<Value> {
             json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":plugin::registration(),"storage":1,"initialized":a.root.join(".siloroot-memory/shared.sqlite3").is_file(),"legacy":onboarding::legacy(&a.root).is_some()}),
         ),
         "init" | "record" | "history" | "rebuild" => db::command(a),
+        "audit" => audit::command(a),
         "checkpoint" => resume::save(a, db::input()?),
         "question" | "questions" => questions::command(a),
         "personal" => portable::personal(a),
@@ -122,6 +124,11 @@ fn main() {
             if !v.is_null() {
                 if v.get("hookSpecificOutput").is_none() {
                     v["schema"] = json!(1);
+                }
+                if v["enforced"] == true && v["complete"] == false {
+                    v["error"] = json!("final file check incomplete");
+                    eprintln!("{v}");
+                    std::process::exit(3);
                 }
                 println!("{v}");
             }
