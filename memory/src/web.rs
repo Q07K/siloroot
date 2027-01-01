@@ -33,10 +33,12 @@ async fn read(
     State(root): State<PathBuf>,
     Query(opts): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
-    if opts
-        .keys()
-        .any(|s| !matches!(s.as_str(), "query" | "target" | "path" | "limit"))
-    {
+    if opts.keys().any(|s| {
+        !matches!(
+            s.as_str(),
+            "query" | "target" | "path" | "limit" | "audience"
+        )
+    }) {
         return Err(StatusCode::BAD_REQUEST);
     }
     let a = Args {

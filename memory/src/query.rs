@@ -462,16 +462,65 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         out["blockers"],
         scoped_pending
     ]))?));
+    if a.cmd == "web/brief" || matches!(a.cmd.as_str(), "brief" | "check" | "explain" | "recall") {
+        let mut questions = vec![];
+        if !a.has("known-at") && !a.has("as-of") && !a.has("revision") {
+            let topics = facts
+                .iter()
+                .map(|f| &f.event)
+                .filter(|e| e.kind == "question" && matches(e))
+                .map(|e| e.target.as_str())
+                .collect::<BTreeSet<_>>();
+            for topic in topics {
+                questions.extend(
+                    crate::questions::list(c, topic)?
+                        .into_iter()
+                        .filter(|q| matches(&q.question)),
+                );
+            }
+        }
+        let open = questions.iter().filter(|q| q.open()).count();
+        out["questions"] = json!(questions);
+        let rows = out["decisions"].as_array_mut().unwrap();
+        for d in &mut *rows {
+            let id = d["decision"]["event"]["id"].as_str().unwrap();
+            let proof: Value = serde_json::from_str(&setting(c, &format!("proof/{id}"))?)?;
+            d["proposal_evidence"] = proof["payload"]["data"]["proposal"]["evidence"].clone();
+        }
+        let matched = rows
+            .iter()
+            .filter(|d| d["check"]["state"] == "match")
+            .count();
+        let mismatched = rows
+            .iter()
+            .filter(|d| d["check"]["state"] == "mismatch")
+            .count();
+        let approved = rows.len();
+        let review = out["reviews"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| v["state"] != "covered")
+            .count();
+        out["verification"] = json!({"approved":approved,"matched":matched,"mismatched":mismatched,"unchecked":approved-matched-mismatched,
+            "blocked":!blockers.is_empty(),"held":pending.len(),"open_questions":open,"review":review,"deployment":"unknown",
+            "historical":a.has("known-at") || a.has("as-of") || a.has("revision")});
+    }
     if let Some(role) = a.opts.get("audience") {
         ensure!(
             matches!(role.as_str(), "developer" | "lead" | "customer"),
             "bad audience"
         );
-        let summaries=out["decisions"].as_array().unwrap().iter().map(|x|json!({"claim":x["claim"],"value":x["decision"]["event"]["value"],"unit":x["decision"]["event"]["unit"],"implementation":x["implementation"],"deployment":"unknown"})).collect::<Vec<_>>();
+        let summaries=out["decisions"].as_array().unwrap().iter().map(|x|{
+            let e=&x["decision"]["event"];
+            json!({"id":e["id"],"claim":e["claim"],"value":e["value"],"unit":e["unit"],"reason":e["evidence"],"proposal_evidence":x["proposal_evidence"],
+                "owner":e["owner"],"next":e["next"],"implementation":x["implementation"],"check":x["check"],"deployment":"unknown"})
+        }).collect::<Vec<_>>();
         if role == "customer" {
-            out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"deployment":"unknown","publication":"requires-review"});
+            out = json!({"decision_id":out["decision_id"],"audience":role,"blocked":!blockers.is_empty(),"count":summaries.len(),"verification":out["verification"],"deployment":"unknown","publication":"requires-review"});
         } else if role == "lead" {
-            out = json!({"decision_id":out["decision_id"],"audience":role,"blockers":blockers,"summary":summaries,"work":work});
+            out = json!({"decision_id":out["decision_id"],"audience":role,"blockers":blockers,"summary":summaries,"work":work,"verification":out["verification"],
+                "reviews":out["reviews"],"questions":out["questions"],"deferred":pending});
         } else {
             out["audience"] = json!(role);
         }

@@ -349,6 +349,12 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                     json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("SiloRoot {} · {}",result["decision_id"],result["blockers"])}}),
                 );
             }
+            if result["decisions"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty())
+            {
+                notes.push(format!("파일 {path} · 판정 {}", result["decision_id"]));
+            }
             notes.extend(crate::delivery::rules(&result));
             notes.extend(crate::delivery::reviews(&result));
             if result["candidates"]

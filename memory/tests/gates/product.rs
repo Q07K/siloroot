@@ -1,6 +1,82 @@
 use super::*;
 
 #[test]
+fn explain_one_check_without_certifying_the_whole_file() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let a = root.as_path();
+    let key = owner(a);
+    let b = d.path().join("peer");
+    std::fs::create_dir(&b).unwrap();
+    let signer = get(a, &["init"]);
+    get(
+        &b,
+        &[
+            "init",
+            "--team",
+            "shop",
+            "--owner",
+            signer["owner"].as_str().unwrap(),
+        ],
+    );
+    for (id, value, pointer) in [("color", "blue", "json:/color"), ("limit", "5000", "")] {
+        approve(
+            a,
+            &key,
+            id,
+            json!({"target":"csv","path":"settings.json","claim":id,"value":value,"source":pointer,"evidence":"internal reason"}),
+        );
+    }
+    let packet = get(a, &["team", "--action", "publish", "--key", &key]);
+    call(&b, &["team", "--action", "receive"], packet, true);
+    for (p, host) in [(a, "codex"), (b.as_path(), "claude")] {
+        std::fs::write(p.join("settings.json"), r#"{"color":"blue","limit":3000}"#).unwrap();
+        call(
+            p,
+            &["checkpoint"],
+            json!({"target":"csv","summary":"file check","evidence":"internal","next":"test 5001","path":"settings.json","notes":[{"kind":"question","claim":"admin","value":"admin exception?","reason":"unknown"}]}),
+            true,
+        );
+        let v = get(p, &["brief", "--path", "settings.json"]);
+        for role in ["developer", "lead", "customer"] {
+            let r = get(
+                p,
+                &["explain", "--path", "settings.json", "--audience", role],
+            );
+            assert_eq!(v["decision_id"], r["decision_id"]);
+            assert_eq!(v["verification"], r["verification"]);
+            assert_eq!(r["verification"]["matched"], 1);
+            assert_eq!(r["verification"]["unchecked"], 1);
+            assert_eq!(r["verification"]["open_questions"], 1);
+            assert_eq!(r["verification"]["deployment"], "unknown");
+            if role == "customer" {
+                let t = r.to_string();
+                for secret in [
+                    "internal",
+                    "test 5001",
+                    "blue",
+                    "5000",
+                    "admin exception",
+                    "settings.json",
+                ] {
+                    assert!(!t.contains(secret));
+                }
+            } else {
+                assert!(r.to_string().contains("internal reason"));
+                assert!(r.to_string().contains("test 5001"));
+            }
+        }
+        let msg = call(
+            p,
+            &["hook", "--host", host],
+            json!({"cwd":p,"hook_event_name":"PreToolUse","tool_input":{"file_path":"settings.json"}}),
+            true,
+        );
+        assert!(msg.to_string().contains(v["decision_id"].as_str().unwrap()));
+    }
+}
+
+#[test]
 fn infer_uncovered_window_without_promoting_a_guess() {
     let d = tempdir().unwrap();
     let root = project(&d);

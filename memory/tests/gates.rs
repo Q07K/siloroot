@@ -821,6 +821,21 @@ fn gate6() {
     assert!(r.contains("\"state\":\"clarify\"") && !r.contains("\"next\""));
     assert!(request("GET", "/api/resume?private=true", &url, "").contains("400 Bad"));
     let id = get(p, &["brief", "--path", "src/pay.rs"])["decision_id"].clone();
+    for role in ["developer", "lead", "customer"] {
+        let r = request(
+            "GET",
+            &format!("/api/brief?path=src%2Fpay.rs&audience={role}"),
+            &url,
+            "",
+        );
+        assert!(
+            r.contains(id.as_str().unwrap()) && r.contains("verification"),
+            "{role}"
+        );
+        if role == "customer" {
+            assert!(!r.contains("review #42") && !r.contains("src/pay.rs"));
+        }
+    }
     assert!(request("GET", "/api/resume?target=payment", &url, "").contains(id.as_str().unwrap()));
     assert_eq!(
         get(p, &cmd)["decisions"][0]["decision"]["event"]["id"],

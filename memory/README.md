@@ -81,6 +81,12 @@ siloroot serve --port 4291
 - Use `--target` for entities, `--path` for workspace-relative paths, `--as-of` for effective time and `--known-at` for recorded time. Both clocks accept RFC 3339. A policy with an exact JSON file path and `source` set to `json:/pointer` supports a current-file value check. Other checks require independent evidence. Treat nonempty `blockers` as a stop signal even on a successful JSON response.
 - The local web UI accepts signed changes on the loopback interface only. It reads shared facts. `--private` selects a separate local database for explicit CLI use. Scope separation is not OS access control. Keep both databases out of source control.
 
+## Review in the browser
+
+Run `siloroot serve` from the project. Select a file and switch between developer, team lead and customer draft views. The same `decision_id` and `verification` counts are available with `explain --path <file> --audience developer|lead|customer`. An observation report does not count as a direct file check. Only direct checks on the selected file contribute to matches or mismatches. Unknown or missing checks stay unchecked. Deployment is always separate.
+
+The customer draft contains aggregate counts. It does not automatically publish anything. The local viewer is a review tool with switchable views, so keep the server and browser session private.
+
 ## Finding a changed premise
 
 Two teams in one signed workspace can describe their own constraints independently. Use `retry.window` or `replay.window` for reprocessing, and `dedup.window` or `idempotency.window` for the promised coverage. Set an integer value with an explicit unit (seconds, minutes, hours or days). Use `links: [{"relation":"affects","to":"charge"}]` to specify a shared operation across targets. With no such link the target itself is the operation.
