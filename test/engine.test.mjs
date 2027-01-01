@@ -38,7 +38,12 @@ native('CSV | 예외 제목 깊이나 표기가 달라도 두 조건을 보존�
     write(cfg.root,'.siloroot/'+rule,doc('행 제한','- '+target+' 일반 3000행\n'+heading+'\n- 관리자 5000행'));
     const row=(await workBrief(cfg,{target})).candidates[0];
     assert.match(JSON.stringify(row.evidence),/3000행.*5000행/);
+    assert.equal(row.partial,false);
   }
+  write(cfg.root,'.siloroot/'+rule,doc('행 제한','- '+target+' 일반 3000행\n### 별도 취급\n관리자 5000행'));
+  const incomplete=await workBrief(cfg,{target});
+  assert.equal(incomplete.candidates[0].partial,true);
+  assert.ok(incomplete.review.includes('partial-evidence'));
 });
 const doc=(path,body,meta='')=>'---\ntype: decision\nstatus: 확정\ncreated: 2025-01-01\n'+meta+'---\n# '+path+'\n## 결정\n'+body;
 const render='- 2,000개 초과 시 모든 문서와 연결 표시\n- 가속 실패 시 500개로 복귀';

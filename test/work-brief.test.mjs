@@ -225,7 +225,14 @@ test('회원 탈퇴 | 두 저장소에서 승인, 디자인 검사, 인계와 �
     assert.ok(collaboration(web,[target]).overlaps.some(r=>r.id==='private-review'));
   }
   assert.deepEqual(after.blockers,[]);
-  assert.deepEqual(after.review,[]);
+  // Both bullets are typed claims, so the free-text evidence list is empty.
+  // Completing a handoff must not clear the instruction to consult the source.
+  if(after.engine==='rust'){
+    const evidence=after.appliedEvidence.find(d=>d.path===deadline);
+    assert.deepEqual(evidence.evidence,[]);
+    assert.equal(evidence.partial,true);
+    assert.deepEqual(after.review,['partial-evidence']);
+  } else assert.deepEqual(after.review,[]);
   assert.equal(after.work[0].owner,'frontend');
   assert.equal(after.checks[0].passed,true);
   write(web.root,target,'{"dialog":"SimpleDialog","cancelDays":14}');
