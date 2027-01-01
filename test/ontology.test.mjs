@@ -75,6 +75,9 @@ test('live links, evidence lines, privacy and supersession without promoting leg
   assert.equal(graph.sources[0].path,decision);
   assert.equal(graph.sources[0].evidence.find(x=>x.kind==='exception').line,10);
   assert.equal(graph.sources[1].via,decision);
+  const question=await ontologyFor(cfg,{query:'CSV 3000행은 왜 적용했고 지금도 유효한지 원문과 함께 알려줘'});
+  assert.equal(question.sources[0].path,decision);
+  assert.equal(question.sources[0].approval,'unverified');
   const r=await workBrief(cfg,{target,sharedOnly:true});
   assert.equal(r.ontology.sources[0].approval,'unverified');
   assert.doesNotMatch(JSON.stringify(r),/secret|confidential/);
