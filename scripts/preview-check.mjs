@@ -41,6 +41,25 @@ try {
   const brief=JSON.parse(run(['scripts/brief.mjs',project,'--target','src/app.rs']));
   assert.equal(brief.engine,'rust');
   assert.equal(brief.candidates[0].path,'shared/decisions/preview.md');
+  const market=execFileSync(process.execPath,['scripts/preview-codex.mjs'],{cwd:root,encoding:'utf8',windowsHide:true}).trim();
+  const companion=path.join(market,'plugins','siloroot-preview');
+  const hooks=JSON.parse(fs.readFileSync(path.join(companion,'hooks/ontology.json'),'utf8')).hooks;
+  const hook=(hook_event_name,extra={})=>{
+    const command=hooks[hook_event_name][0].hooks[0].command;
+    return execFileSync(process.execPath,['-e',command.match(/^node -e "(.*)"$/)[1]],{
+      cwd:project,env:{...env,PLUGIN_ROOT:companion},encoding:'utf8',windowsHide:true,timeout:15000,
+      input:JSON.stringify({hook_event_name,cwd:project,...extra})});
+  };
+  assert.equal(hook('SessionStart'),'');
+  const migrate=action=>JSON.parse(run(['scripts/ontology.mjs',project,action]));
+  assert.equal(migrate('apply').documents,1);
+  assert.match(hook('SessionStart'),/brief\.mjs/);
+  assert.match(hook('UserPromptSubmit',{prompt:'Preview'}),/preview\.md#L/);
+  const edit=hook('PreToolUse',{tool_name:'apply_patch',tool_input:{patch:'*** Begin Patch\n*** Update File: src/app.rs\n*** End Patch'}});
+  assert.match(edit,/preview\.md#L/);
+  assert.doesNotMatch(edit,/Keep src/);
+  assert.equal(migrate('rollback').documents,0);
+  assert.equal(hook('SessionStart'),'');
   assert.equal(fs.readFileSync(doc,'utf8'),text);
   for(const server of Object.values(JSON.parse(read('.codex-plugin/prompt-servers.json')).mcpServers)) {
     const response=JSON.parse(run(server.args,JSON.stringify({method:'tools/list',id:1})+'\n'));

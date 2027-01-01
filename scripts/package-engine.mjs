@@ -25,7 +25,7 @@ function collect(folder){
     if(ent.name.startsWith('.') || ent.name==='node_modules') continue;
     const rel=folder+'/'+ent.name;
     if(ent.isDirectory()) collect(rel);
-    else if(ent.isFile() && !/^scripts\/(benchmark-preview|build-evidence|build-engine|package-engine|preview-check)\.mjs$/.test(rel) &&
+    else if(ent.isFile() && !/^scripts\/(benchmark-preview|build-evidence|build-engine|package-engine|preview-check|preview-codex)\.mjs$/.test(rel) &&
         (/\.(mjs|ps1|json|png|md|html|woff2|txt)$/.test(rel) || /^templates\/gitignore(\.wrapped)?$/.test(rel))) files.push(rel);
   }
 }

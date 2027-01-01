@@ -9,6 +9,8 @@ description: SiloRoot에서 코드 편집 전 관련 결정과 예외를 찾고,
 
 ## 작업 전에
 
+온톨로지를 적용한 프로젝트에서는 파일을 모를 때 `node "<플러그인 폴더>/scripts/ontology.mjs" "<작업 공간>" lookup --query "<핵심어>"`로 공유 원문을 찾는다. 파일을 알면 기존 업무 조회의 `ontology.sources`에서 원문 행을 확인한다. 후보와 승인 판정을 구분하고 개인 자료는 사용자가 요청했을 때만 조회한다.
+
 ```sh
 node "<플러그인 폴더>/scripts/context.mjs" "<작업 공간>" policy --scope shared --target viewer/template.html --action edit --watch
 ```

@@ -5393,6 +5393,13 @@ function viewWork() {
         (d.source==='search'?'검색 후보 · 미승인':mode)+' · '+d.evidence.map(s=>s.line+'행 '+(s.text||'')).join(' / ')+
         (d.partial?' · 일부만 표시됨. 원문 확인 필요':''))).join('');
       html+=section('결정 근거',proof(r.appliedEvidence,'적용')+proof(r.candidates,'참고')||note('찾은 결정이 없습니다.'),true);
+      for(const graph of [r.ontology,r.localOntology].filter(Boolean)){
+        const head=(graph.scope==='shared'?'공유':'개인')+' 온톨로지 · 참고용';
+        html+=section(head,note('문서 '+graph.documents+'개 · 제외 '+graph.excluded+'개'+
+          (graph.stale?' · 변경된 원문으로 다시 계산함':'')+' · 승인 여부는 적용 규칙에서 확인하세요.')+
+          graph.sources.map(d=>item(link(d.path,d.title||d.path),
+            d.evidence.map(s=>s.line+'행 '+s.text).join(' · '))).join(''),true);
+      }
       const trace=r.trace?.paths||[];
       if(trace.length) html+=section('문서 관계',trace.map(t=>'<div class="item chain">'+link(t.from)+'<small>'+esc(t.direction==='incoming'?'←':'→')+' '+esc(t.relation)+' · '+t.hop+'홉</small>'+link(t.path)+'</div>').join(''),true);
       if(r.review.length) html+=section('추가 확인',issues(r.review),true);

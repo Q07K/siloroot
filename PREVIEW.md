@@ -2,6 +2,20 @@
 
 이 브랜치에서 만든 패키지는 공개 릴리스와 같은 0.8.26 버전을 표시합니다. PR의 커밋과 패키지 안의 `siloroot-build.json`을 함께 확인하세요. 검토판은 기존 설치 폴더와 분리해서 사용하세요.
 
+## 기존 프로젝트에서 Codex로 사용하기
+
+모양 4의 `.siloroot/config.json`이 있는 프로젝트에서 사용합니다. 원본 문서, 설정, 승인 서명은 그대로 두고 로컬 `.siloroot/state/ontology-v1/`에 문서별 해시·종류·상태와 관계·근거 행을 저장합니다. 이 폴더는 Git에서 제외하세요. 다른 사람의 자료나 로컬 상태를 커밋하지 마세요.
+
+1. 이 브랜치의 소스 폴더에서 `node scripts/build-engine.mjs`를 실행합니다. 아래 명령의 `<프로젝트>`는 프로젝트 루트의 절대 경로로 바꿉니다.
+2. `node scripts/ontology.mjs "<프로젝트>" plan`으로 추가·변경·제거 건수와 제외 건수를 확인합니다. `apply --revision <plan에서 받은 revision>`으로 같은 자료에만 적용할 수 있습니다. 기본은 공유 자료입니다. 개인 일지를 포함하려면 같은 절차에 각각 `--scope private`를 붙입니다.
+3. `node scripts/preview-codex.mjs`가 출력한 경로를 유지합니다. `codex plugin marketplace add "<출력 경로>"`, `codex plugin add siloroot-preview@siloroot-preview`를 실행합니다. 기존 공개판과 함께 사용하는 로컬 검토판입니다. 이 설치는 공개 릴리스에 영향을 주지 않습니다.
+4. Codex에서 이전한 프로젝트를 열고 새 대화를 시작합니다. 훅 검토가 표시되면 내용을 확인합니다. “주문 취소 API를 바꾸기 전에 적용 규칙과 예외를 원문 행과 함께 알려줘”처럼 요청합니다. 세션 시작 시 조회 방법을 안내하고 짧은 질문과 `apply_patch` 편집 전에는 관련 공유 문서 경로와 행을 찾아 전달합니다. 개인 자료는 자동으로 가져오지 않습니다.
+5. 파일을 지정하지 않고 직접 찾으려면 `node scripts/ontology.mjs "<프로젝트>" lookup --query "주문 취소"`를 사용합니다. 파일 단위 판정은 `scripts/brief.mjs`와 업무 뷰에서 확인합니다. `ontology.sources`는 참고 후보입니다. 확정이라는 문구나 일지의 기록만으로 승인·구현·실제 발생을 보증하지 않습니다.
+
+공유 검사에 걸린 문서는 통째로 제외합니다. 첨부 파일, 숨김 경로, 밑줄로 시작하는 경로, 심볼릭 링크는 탐색하지 않습니다. 큰 파일 등으로 읽기가 불완전하면 저장을 중단합니다. 문서 항목은 제목과 명시적 표식으로 찾으므로 자유로운 서술과 예외가 빠질 수 있습니다. 결정 전에 원문을 확인하세요.
+
+원문이 달라지면 조회 시 즉시 다시 계산합니다. `status`에서 `stale`이 참이면 `plan`과 `apply`로 저장본을 갱신합니다. `rollback`은 직전 저장본 한 개까지 복원하며 이전본이 없으면 해당 범위를 비활성화합니다. 원문은 복원하지 않습니다. 검토판만 끄려면 `codex plugin remove siloroot-preview@siloroot-preview`를 실행하세요.
+
 ## 설치 없이 확인하기
 
 1. PR의 **Rust plugin preview** 검사에서 운영체제에 맞는 결과물을 내려받습니다. ZIP 안의 `.tar.gz`까지 빈 폴더에 풉니다. 소스에서 직접 만들 때는 Node.js 24와 Rust 도구를 준비하고 저장소에서 `npm run preview`를 실행합니다.
