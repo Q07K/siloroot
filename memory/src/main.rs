@@ -5,6 +5,7 @@ mod model;
 mod package;
 mod plugin;
 mod query;
+mod resume;
 mod team;
 mod web;
 use anyhow::{Result, bail, ensure};
@@ -93,6 +94,8 @@ fn run(a: &Args) -> Result<Value> {
             json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":plugin::registration(),"storage":1}),
         ),
         "init" | "record" | "history" | "rebuild" => db::command(a),
+        "checkpoint" => resume::save(a, db::input()?),
+        "resume" => resume::read(a),
         "brief" | "recall" | "check" | "trace" | "explain" => query::command(a),
         "keygen" | "decide" | "sign" | "approve" => team::command(a),
         "hook" => plugin::hook(a.get("host"), db::input()?),

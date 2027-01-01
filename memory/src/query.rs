@@ -75,8 +75,9 @@ fn implementation(a: &Args, e: &Event) -> Result<Option<Value>> {
         }
         _ => "mismatch",
     };
+    let actual = value.filter(|v| v.is_number() || v.is_boolean());
     Ok(Some(
-        json!({"state":state,"revision":hash(raw),"claim":e.claim,"subject":e.id}),
+        json!({"state":state,"revision":hash(raw),"claim":e.claim,"subject":e.id,"actual":actual}),
     ))
 }
 pub fn view(c: &Connection, a: &Args) -> Result<Value> {
@@ -118,7 +119,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             .filter(|s| !s.is_empty())
             .map(|s| s.to_lowercase()),
     );
-    let facts = if overview {
+    let facts = if a.cmd == "resume" {
+        filtered(c, &known, &asof, Some(&[]))?
+    } else if overview {
         facts(c, &known, &asof)?
     } else {
         crate::db::filtered(c, &known, &asof, Some(&filter))?

@@ -50,6 +50,70 @@ fn gate0() {
     assert_eq!(d.path().read_dir().unwrap().count(), 0);
 }
 
+#[test]
+fn gate8() {
+    let d = tempdir().unwrap();
+    let root = project(&d);
+    let p = root.as_path();
+    let key = owner(p);
+    assert_eq!(get(p, &["resume"])["state"], "empty");
+    let config = p.join("settings.json");
+    std::fs::write(&config, r#"{"tries":2}"#).unwrap();
+    let mut proposal = event("spec", "proposal", "3");
+    proposal["path"] = json!("settings.json");
+    proposal["source"] = json!("json:/tries");
+    let mut later = event("store", "proposal", "Redis");
+    later["claim"] = json!("storage");
+    call(p, &["record"], json!([proposal, later]), true);
+    for (id, kind, subject, reason) in [
+        ("yes", "adopt", "spec", "일시 오류"),
+        ("wait", "defer", "store", "운영 비용"),
+    ] {
+        call(
+            p,
+            &["approve", "--key", &key],
+            json!({"id":id,"kind":kind,"subject":subject,"evidence":reason}),
+            true,
+        );
+    }
+    let data = json!({"target":"payment","path":"settings.json","summary":"결제 재시도","evidence":"설정 검사","next":"경계값 테스트","notes":[{"kind":"question","claim":"limit","value":"3회가 많을까?","reason":"검토"}]});
+    let first = call(p, &["checkpoint"], data.clone(), true);
+    assert_eq!(call(p, &["checkpoint"], data.clone(), true)["added"], 0);
+    let mut bad = data.clone();
+    bad["notes"][0]["kind"] = json!("adopt");
+    call(p, &["checkpoint"], bad, false);
+    let v = get(p, &["resume"]);
+    assert_eq!(v["checkpoint"]["event"]["id"], first["id"]);
+    assert_eq!(v["state"], "reconcile");
+    assert_eq!(v["decisions"][0]["check"]["actual"], 2);
+    assert_eq!(v["deferred"][0]["event"]["evidence"], "운영 비용");
+    assert_eq!(v["notes"][0]["kind"], "question");
+    assert_eq!(v["file"]["change"], "unchanged");
+    std::fs::write(&config, r#"{"tries":3}"#).unwrap();
+    let v = get(p, &["resume"]);
+    assert_eq!(v["file"]["change"], "changed");
+    assert_eq!(v["decisions"][0]["implementation"], "match");
+    assert_eq!(v["state"], "inspect");
+    call(p, &["checkpoint"], data.clone(), true);
+    get(p, &["init", "--private"]);
+    let mut other = data.clone();
+    other["summary"] = json!("private-only");
+    call(p, &["checkpoint", "--private"], other.clone(), true);
+    assert!(!get(p, &["resume"]).to_string().contains("private-only"));
+    other["target"] = json!("elsewhere");
+    other["path"] = json!("");
+    call(p, &["checkpoint"], other, true);
+    assert_eq!(
+        get(p, &["resume", "--target", "payment"])["state"],
+        "continue"
+    );
+    std::fs::remove_file(config).unwrap();
+    assert_eq!(
+        get(p, &["resume", "--target", "payment"])["file"]["change"],
+        "missing"
+    );
+}
+
 fn event(id: &str, kind: &str, value: &str) -> Value {
     json!({"id":id,"kind":kind,"target":"payment","claim":"retries","value":value,"unit":"times","evidence":"review #42","path":"src/pay.rs"})
 }
