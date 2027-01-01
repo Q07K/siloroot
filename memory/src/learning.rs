@@ -144,11 +144,7 @@ fn evidence(c: &Connection, f: &Fact) -> Result<String> {
     if !signed(f) {
         return Ok(f.event.evidence.clone());
     }
-    let proof: Value = serde_json::from_str(&setting(c, &format!("proof/{}", f.event.id))?)?;
-    Ok(proof["payload"]["data"]["proposal"]["evidence"]
-        .as_str()
-        .unwrap_or(&f.event.evidence)
-        .to_owned())
+    proposal_evidence(c, &f.event.id)
 }
 
 fn check_next(source: &Event, matched: &Signals) -> String {
@@ -248,6 +244,7 @@ fn anchors<'a>(
     active: &BTreeMap<&str, &'a Fact>,
     view: &Value,
     glossary: &BTreeMap<String, BTreeSet<String>>,
+    task_evidence: &BTreeMap<&str, &str>,
 ) -> Vec<Anchor<'a>> {
     let mut rows = Vec::new();
     let q = a.get("query");
@@ -268,13 +265,7 @@ fn anchors<'a>(
             ids.insert(id);
         }
     }
-    for item in view["team_work"].as_array().into_iter().flatten() {
-        if item["work_state"] != "resolved"
-            && let Some(id) = item["id"].as_str()
-        {
-            ids.insert(id);
-        }
-    }
+    ids.extend(task_evidence.keys().copied());
     for item in view["deferred"].as_array().into_iter().flatten() {
         if let Some(id) = item["event"]["id"].as_str() {
             ids.insert(id);
@@ -297,7 +288,10 @@ fn anchors<'a>(
     for id in ids {
         let Some(f) = active.get(id) else { continue };
         let e = &f.event;
-        let base = signals(e);
+        let mut base = signals(e);
+        if let Some(reason) = task_evidence.get(id) {
+            base.extend(cues(reason));
+        }
         if base.len() >= 2 || e.kind == "defer" {
             rows.push(Anchor {
                 event: Some(e),
@@ -353,7 +347,16 @@ pub fn suggest(
         .map(|f| (f.event.id.as_str(), f))
         .collect();
     let glossary = vocabulary(a.get("query"), &active);
-    let triggers = anchors(a, &active, view, &glossary);
+    // A reviewer may only have written "approved". Scope the original
+    // observation to this task so unrelated work cannot supply extra cues.
+    let task_evidence: BTreeMap<_, _> = view["team_work"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["work_state"] != "resolved")
+        .filter_map(|w| Some((w["id"].as_str()?, w["proposal_evidence"].as_str()?)))
+        .collect();
+    let triggers = anchors(a, &active, view, &glossary, &task_evidence);
     if triggers.is_empty() {
         return Ok(());
     }
@@ -541,7 +544,8 @@ pub fn suggest(
             "authority":"review-only","state":state,"provenance":if signed(f){"team-reviewed"}else{"reported"},
             "recorded":f.recorded,"occurred":src.occurred,"signals":matched,
             "value":src.value,"evidence":original,"review_reason":if signed(f){Some(&src.evidence)}else{None},
-            "then":anchor.event.map(|e|&e.evidence),"possible":possible,"unverified":anchor.event.map(|e|&e.conditions),
+            "then":anchor.event.map(|e|task_evidence.get(e.id.as_str()).copied().unwrap_or(&e.evidence)),
+            "possible":possible,"unverified":anchor.event.map(|e|&e.conditions),
             "differences":keys.difference(&anchor.keys).collect::<Vec<_>>(),
             "counterevidence":counter.iter().map(|e|json!({"id":e.id,"value":e.value})).collect::<Vec<_>>(),
             "next":check_next(src,&matched),"feedback":response});

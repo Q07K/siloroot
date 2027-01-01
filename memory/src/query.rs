@@ -564,6 +564,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         }
         pending.sort_by_key(|e| (&e.target, &e.claim, &e.id));
         out["team_work"] = json!(pending);
+        for item in out["team_work"].as_array_mut().unwrap() {
+            item["proposal_evidence"] = json!(proposal_evidence(c, item["id"].as_str().unwrap())?);
+        }
         out["work_conflicts"] = json!(conflicts);
         let mut references = library
             .iter()
@@ -579,6 +582,10 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         out["knowledge_partial"] = json!(references.len() > limit);
         references.truncate(limit);
         out["team_knowledge"] = json!(references);
+        for item in out["team_knowledge"].as_array_mut().unwrap() {
+            item["proposal_evidence"] =
+                json!(proposal_evidence(c, item["event"]["id"].as_str().unwrap())?);
+        }
         if !path.is_empty() {
             out["work_id"] = json!(hash(serde_json::to_vec(&(
                 "work/v1",
@@ -643,8 +650,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         let rows = out["decisions"].as_array_mut().unwrap();
         for d in &mut *rows {
             let id = d["decision"]["event"]["id"].as_str().unwrap();
-            let proof: Value = serde_json::from_str(&setting(c, &format!("proof/{id}"))?)?;
-            d["proposal_evidence"] = proof["payload"]["data"]["proposal"]["evidence"].clone();
+            d["proposal_evidence"] = json!(proposal_evidence(c, id)?);
         }
         let matched = rows
             .iter()

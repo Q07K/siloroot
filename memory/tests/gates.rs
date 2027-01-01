@@ -799,10 +799,39 @@ fn gate6() {
     let host = url.trim_start_matches("http://");
     let request = |method: &str, path: &str, origin: &str, body: &str| {
         let mut socket = std::net::TcpStream::connect(host).unwrap();
-        write!(socket,"{method} {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-        let mut r = String::new();
-        socket.read_to_string(&mut r).unwrap();
-        r
+        // A rejected origin can close the connection before a separately
+        // written body arrives. Send one frame and read the declared body,
+        // without relying on a clean TCP shutdown after an HTTP response.
+        let frame = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        socket.write_all(frame.as_bytes()).unwrap();
+        let mut input = BufReader::new(socket);
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            assert!(
+                input.read_line(&mut headers).unwrap() > 0,
+                "truncated {method} {path}"
+            );
+        }
+        let len = headers
+            .lines()
+            .find_map(|line| {
+                let (key, val) = line.split_once(':')?;
+                if key.eq_ignore_ascii_case("content-length") {
+                    val.trim().parse::<usize>().ok()
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| panic!("missing response length for {method} {path}"));
+        let mut response = vec![0; len];
+        input.read_exact(&mut response).unwrap();
+        headers + &String::from_utf8(response).unwrap()
     };
     let v = request("GET", "/api/brief?target=payment", &url, "");
     assert!(v.contains(result["decision_id"].as_str().unwrap()));

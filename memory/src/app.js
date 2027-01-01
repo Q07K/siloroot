@@ -75,7 +75,8 @@ function summary(v) {
     const box=panel(label+' · '+item.owner,item.work_state==='open');
     add(box,'p',item.value);
     if(item.next&&item.work_state!=='resolved')add(box,'p','다음 확인 · '+item.next);
-    add(box,'small','검토 근거 · '+item.evidence+' · '+item.id+' · 정책 판정과 별도');
+    if(item.proposal_evidence)add(box,'small','제안 당시 근거 · '+item.proposal_evidence);
+    add(box,'small','팀 검토 근거 · '+item.evidence+' · '+item.id+' · 정책 판정과 별도');
   }
   for (const lesson of v.lessons || []) {
     const label=lesson.state==='revisit'?'보류한 선택지 재검토':lesson.state==='contested'?'반례가 있는 경험':'비슷한 상황에서 배운 점';
@@ -192,6 +193,7 @@ function records(v) {
         line((link.relation==='base'?'기본 규칙':'예외')+' · 추정 관계, 미승인',link.event.value);
         add(d,'small',link.event.source);
       }
+      if(f?.proposal_evidence)line('제안 당시 근거',f.proposal_evidence);
       line('현재 기록의 근거',e.evidence||e.reason);
       line('적용 조건',e.conditions?.join(' · '));
       line('담당',e.owner);

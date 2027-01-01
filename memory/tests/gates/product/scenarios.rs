@@ -862,6 +862,10 @@ fn the_next_operator_can_inspect_active_knowledge_without_receiving_an_instructi
     );
     let before = get(&b, &["brief", "--target", "billing"]);
     assert_eq!(before["team_knowledge"][0]["event"]["id"], "shared");
+    assert_eq!(
+        before["team_knowledge"][0]["proposal_evidence"],
+        lesson()["evidence"]
+    );
     assert_eq!(before["verification"]["approved"], 0);
     let snapshot = d.path().join("review.md");
     get(
@@ -958,4 +962,155 @@ fn many_matching_examples_warn_about_omissions_and_never_become_mandatory() {
     for h in ["codex", "claude"] {
         assert!(prompt(&p, h, QUESTION).contains("다른 경험 후보"));
     }
+}
+
+#[test]
+fn work_review_keeps_the_observation_and_the_reviewer_reason_distinct() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = peer(&p, "peer");
+    approve(&p, &k, "open", task("open", "복구 후 누락 건수는?"));
+    publish(&p, &k);
+    let page = catch_up(&p, "start");
+    let preview = call(&b, &["team", "--action", "inspect"], page.clone(), true);
+    let apply = [
+        "team",
+        "--action",
+        "receive",
+        "--revision",
+        preview["revision"].as_str().unwrap(),
+    ];
+    call(&b, &apply, page, true);
+    for item in [
+        &get(&b, &["resume", "--target", "archive"])["team_work"][0],
+        &get(
+            &b,
+            &["explain", "--path", "restore.rs", "--audience", "lead"],
+        )["team_work"][0],
+    ] {
+        assert_eq!(item["evidence"], "team review");
+        assert_eq!(item["proposal_evidence"], "대상 복구 기록");
+    }
+    assert_eq!(
+        preview["changes"]["timeline"][0]["proposal_evidence"],
+        "대상 복구 기록"
+    );
+    for h in ["codex", "claude"] {
+        let msg = prompt(&b, h, "archive 이어서 하자");
+        assert!(
+            msg.contains("대상 복구 기록") && msg.contains("team review"),
+            "{msg}"
+        );
+    }
+    let public = get(
+        &b,
+        &["explain", "--path", "restore.rs", "--audience", "customer"],
+    )
+    .to_string();
+    assert!(!public.contains("대상 복구 기록") && !public.contains("team review"));
+}
+
+#[test]
+fn work_review_requires_a_new_preview_after_a_source_edit_without_a_json_rule() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = peer(&p, "peer");
+    approve(&p, &k, "open", task("open", "복구 후 누락 건수는?"));
+    publish(&p, &k);
+    let page = catch_up(&p, "start");
+    let inspect = || {
+        call(
+            &b,
+            &["team", "--action", "inspect", "--path", "restore.rs"],
+            page.clone(),
+            true,
+        )
+    };
+    let apply = |v: &Value, ok| {
+        call(
+            &b,
+            &[
+                "team",
+                "--action",
+                "receive",
+                "--path",
+                "restore.rs",
+                "--revision",
+                v["revision"].as_str().unwrap(),
+            ],
+            page.clone(),
+            ok,
+        )
+    };
+    let file = b.join("restore.rs");
+    let scope = call(
+        &b,
+        &[
+            "team",
+            "--action",
+            "inspect",
+            "--path",
+            ".config/restore.rs",
+        ],
+        page.clone(),
+        true,
+    );
+    assert_eq!(scope["file"]["before"]["scope_only"], true);
+    assert!(scope["file"]["before"]["fingerprint"].is_null());
+    let missing = inspect();
+    assert_eq!(missing["file"]["before"]["fingerprint"], "missing");
+    std::fs::write(&file, "fn main() {}").unwrap();
+    let before = inspect();
+    std::fs::write(&file, "fn main() { run(); }").unwrap();
+    apply(&before, false);
+    apply(&missing, false);
+    assert_eq!(get(&b, &["history"])["events"], json!([]));
+    let after = inspect();
+    assert_ne!(
+        after["file"]["before"]["fingerprint"],
+        before["file"]["before"]["fingerprint"]
+    );
+    assert_eq!(after["file"]["after"]["matched"], 0);
+    assert_eq!(after["file"]["after"]["checks"], json!([]));
+    assert_eq!(apply(&after, true)["received"], 1);
+}
+
+#[test]
+fn a_reviewed_task_can_recall_a_lesson_from_the_proposal_after_transfer() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = peer(&p, "peer");
+    let mut work = task("open", "처리 결과를 어떻게 확인하지?");
+    work["evidence"] = json!("타임아웃 후 같은 요청을 재전송함");
+    approve(&p, &k, "ask", work.clone());
+    let mut entry = lesson();
+    entry["category"] = json!("experience");
+    entry["links"] = json!([signal("outcome.unknown"), signal("request.repeat")]);
+    approve(&p, &k, "billing-note", entry);
+    call(&b, &["team", "--action", "receive"], publish(&p, &k), true);
+    let view = get(&b, &["brief", "--path", "restore.rs"]);
+    assert_eq!(view["lessons"][0]["source"], "billing-note");
+    assert_eq!(view["lessons"][0]["anchor"], "ask");
+    assert_eq!(view["lessons"][0]["then"], work["evidence"]);
+    assert_eq!(view["decisions"], json!([]));
+    assert_eq!(
+        get(&b, &["brief", "--path", "other.rs"])["lessons"],
+        json!([])
+    );
+    for h in ["codex", "claude"] {
+        let msg = prompt(&b, h, "archive 이어서 하자");
+        assert!(
+            msg.contains("고유 거래 번호") && msg.contains("재전송함"),
+            "{msg}"
+        );
+    }
+    withdraw(&p, &k, "ask");
+    call(&b, &["team", "--action", "receive"], publish(&p, &k), true);
+    assert_eq!(
+        get(&b, &["brief", "--path", "restore.rs"])["lessons"],
+        json!([])
+    );
 }

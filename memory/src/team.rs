@@ -310,7 +310,8 @@ fn accept(c: &Connection, head: &str, packet: &Value, log: &mut Vec<Value>) -> R
         })? {
             received+=1;
             log.push(json!({"id":e.id,"subject":e.subject,"kind":e.kind,"replaces":e.replaces,"target":e.target,
-                "claim":e.claim,"path":e.path,"reason":e.evidence,"effective":e.effective,"work_state":e.work_state}));
+                "claim":e.claim,"path":e.path,"reason":e.evidence,"proposal_evidence":p.evidence,
+                "effective":e.effective,"work_state":e.work_state}));
             c.execute("INSERT INTO settings VALUES(?,?)",[key,proof.to_string()])?;
         } else {
             ensure!(serde_json::from_str::<Value>(&setting(c,&key)?)? == *proof,"signed proof conflict");
@@ -343,10 +344,19 @@ fn file_status(a: &Args, c: &Connection) -> Result<Value> {
     };
     args.opts.insert("path".into(), a.get("path").into());
     let v = crate::query::view(c, &args)?;
+    // File identity must survive even when the file has no JSON checks.
+    // Dot paths and directory scopes only participate in policy matching.
+    let path = a.get("path");
+    let fingerprint = if path.ends_with('/') || path.split('/').any(|part| part.starts_with('.')) {
+        None
+    } else {
+        Some(crate::resume::fingerprint(a, path)?)
+    };
     let checks=v["decisions"].as_array().unwrap().iter().map(|r|
         json!({"id":r["decision"]["event"]["id"],"state":r["check"]["state"],"revision":r["check"]["revision"]})).collect::<Vec<_>>();
     Ok(
-        json!({"policy_id":v["policy_id"],"work_id":v["work_id"],"blockers":v["blockers"],"checks":checks,
+        json!({"policy_id":v["policy_id"],"work_id":v["work_id"],"work_conflicts":v["work_conflicts"],
+        "fingerprint":fingerprint,"scope_only":fingerprint.is_none(),"blockers":v["blockers"],"checks":checks,
         "matched":v["verification"]["matched"],"mismatched":v["verification"]["mismatched"],
         "unchecked":v["verification"]["unchecked"],"review":v["verification"]["review"]}),
     )
@@ -384,6 +394,10 @@ fn receive(a: &Args, tx: rusqlite::Transaction<'_>, head: String) -> Result<Valu
     ensure!(!page || input["through"] == cursor, "incomplete page");
     let current = snapshot(&tx)?;
     let after = file_status(a, &tx)?;
+    ensure!(
+        before["fingerprint"] == after["fingerprint"],
+        "file changed during review"
+    );
     let diff = |left: &std::collections::BTreeMap<String, Event>,
                 right: &std::collections::BTreeMap<String, Event>| {
         left.keys()
@@ -398,7 +412,7 @@ fn receive(a: &Args, tx: rusqlite::Transaction<'_>, head: String) -> Result<Valu
     let changes = json!({"added":added,"retired":retired,"items":items,"timeline":timeline});
     let file = json!({"path":a.get("path"),"before":before,"after":after});
     let revision = hash(serde_json::to_vec(&(
-        "inspect/v1",
+        "inspect/v2",
         setting(&tx, "team")?,
         setting(&tx, "owner")?,
         &head,

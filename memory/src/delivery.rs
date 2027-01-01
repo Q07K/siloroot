@@ -248,7 +248,12 @@ pub fn assignments(v: &Value) -> Vec<String> {
         } else {
             format!(" · 다음 확인 {}", short(&work["next"]))
         };
-        lines.push(format!("{state} · {} · 담당 {} · {} · 근거 {}{step} · 업무 기록, 정책이나 도구 권한 아님 · 출처 {}",short(&work["target"]),short(&work["owner"]),short(&work["value"]),short(&work["evidence"]),short(&work["id"])));
+        let original = if work["proposal_evidence"] == work["evidence"] {
+            String::new()
+        } else {
+            format!(" · 제안 당시 근거 {}", short(&work["proposal_evidence"]))
+        };
+        lines.push(format!("{state} · {} · 담당 {} · {}{original} · 팀 검토 근거 {}{step} · 업무 기록, 정책이나 도구 권한 아님 · 출처 {}",short(&work["target"]),short(&work["owner"]),short(&work["value"]),short(&work["evidence"]),short(&work["id"])));
     }
     lines
 }

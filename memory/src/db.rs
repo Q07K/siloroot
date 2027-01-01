@@ -124,6 +124,15 @@ pub fn open(a: &Args, init: bool) -> Result<Connection> {
 pub fn setting(c: &Connection, k: &str) -> Result<String> {
     Ok(c.query_row("SELECT v FROM settings WHERE k=?", [k], |r| r.get(0))?)
 }
+// A recipient may never have stored the proposal as a local event. Resolve
+// its evidence from the exact approved payload, never a local ID lookup.
+pub fn proposal_evidence(c: &Connection, id: &str) -> Result<String> {
+    let proof: Value = serde_json::from_str(&setting(c, &format!("proof/{id}"))?)?;
+    proof["payload"]["data"]["proposal"]["evidence"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| anyhow::anyhow!("missing proposal evidence"))
+}
 pub fn insert(c: &Connection, e: &Event, actor: &str, batch: &str) -> Result<bool> {
     e.validate()?;
     let body = serde_json::to_string(e)?;
