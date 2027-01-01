@@ -51,7 +51,13 @@ async function recent(){
  if(e.path)add(el,'small',e.path+' · '+change[v.file.change]);
  for(const d of v.decisions)add(el,'p','채택 · '+d.claim+' '+d.decision.event.value+' · '+states[d.implementation]+(d.check?.actual!=null?' ('+d.check.actual+')':''));
  for(const d of v.deferred)add(el,'p','보류 · '+d.event.value+' · '+d.event.evidence);
- for(const n of v.notes)add(el,'p',(n.kind==='question'?'남은 질문':'미승인 참고')+' · '+n.value);
+ for(const n of v.notes)if(n.kind!=='question')add(el,'p','미승인 참고 · '+n.value);
+ for(const q of v.questions||[]){
+   const label={open:'남은 질문',proposed:'답변 제안 · 미결',resolved:'해결 보고',withdrawn:'철회 보고'}[q.state];
+   add(el,'p',label+' · '+q.question.value);
+   if(q.latest)add(el,'small',q.latest.value+' · 근거 '+q.latest.evidence+' · 팀 승인과 별개');
+   if(['open','proposed'].includes(q.state)&&q.question.next&&q.question.next!==e.next)add(el,'small','당시 검사 제안 · '+q.question.next);
+ }
  if(e.next)add(el,'p','이전 작업에서 제안한 다음 단계 · '+e.next);
  for(const ref of v.references)add(el,'p',ref.event?'미승인 자료 · '+ref.event.value+' ('+ref.event.source+')':'이전 근거 비활성 · 최신 자료 재조회 필요');
  add(el,'button','관련 기록 보기').onclick=()=>{$('mode').value='target';$('term').value=e.target;load()};

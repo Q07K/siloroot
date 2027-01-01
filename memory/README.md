@@ -26,12 +26,12 @@ Run `cargo test --locked --test gates gateN -- --exact` in order for N from 0 to
 Run `cargo test --locked --test gates product:: -- --test-threads=1` for synthetic, model-free host replays. The Windows baseline at `daaf0eb` delivered the full six rules on 0/12 related requests per host with a technical target ID. The eight controls received no context. See `tests/gates/product.rs` for inputs and per-request ID and character counts with `--nocapture`.
 
 1. Planning. Match live signed text, identifiers and file hints. `recall --query` separates `related_decisions` from decisions in scope. Always verify applicability with `brief --path`. Related results cannot change file blockers or the decision ID. Both hosts preserve signed exception groups within a 1,800-character budget and signal omitted groups. Matching is lexical. A missing result does not establish that no rules apply.
-2. Question continuity. Pending.
+2. Question continuity. A progress-only checkpoint keeps all unresolved questions. Replaying old snapshots cannot reopen resolved items. A question change stays separate from team policy.
 3. Review after unrelated work. Pending. Real model use and human outcomes require separate evidence.
 
 ## Resume a project
 
-Initialize once with `siloroot init` for an unsigned trial. For a team, choose an owner at initialization as shown below. A checkpoint is an AI handoff in the selected scope. It cannot issue, replace or revoke policy. Use safe relative paths from the project root. A checkpoint describes one topic, one primary file and its current open questions.
+Initialize once with `siloroot init` for an unsigned trial. For a team, choose an owner at initialization as shown below. A checkpoint is an AI handoff in the selected scope. It cannot issue, replace or revoke policy. Use safe relative paths from the project root. A checkpoint describes one topic, one primary file and only newly raised questions.
 
 ```sh
 echo '{"target":"payments","summary":"Reviewed retry settings","path":"config/pay.json","evidence":"Read max in the local config","next":"Test a timeout","notes":[{"kind":"question","claim":"timeout","value":"What is the latency budget?","reason":"Not measured"}]}' | siloroot checkpoint
@@ -40,7 +40,17 @@ siloroot resume --target payments
 siloroot serve
 ```
 
-The latest handoff wins by default, followed by file reports or signed events if no handoff exists. Ask “저번에 하던 거 이어서 하자” or “continue” in a new conversation. Use `resume --query "결제를 이어서 하자"` for topic matching. The CLI, prompt hooks and `/api/resume?query=...` use the same selector. Only a topic-free prompt defaults to the latest work. Unmatched or tied topics return `clarify` with no checkpoint or next action. This is token matching with limited particle and exclusion handling. A direct missing target returns `empty`. Check the returned target before changing code. Use `resume --target` for an exact selection. Use `trace` to verify calls. A new checkpoint replaces the topic summary for retrieval but keeps its history. Include unresolved questions again. Optional `refs` contains up to four exact imported candidate IDs. Inactive references require a new lookup. Private scope requires explicit CLI access. Do not put secrets or transcripts in shared memory.
+The latest handoff wins by default, followed by file reports or signed events if no handoff exists. Ask “저번에 하던 거 이어서 하자” or “continue” in a new conversation. Use `resume --query "결제를 이어서 하자"` for topic matching. The CLI, prompt hooks and `/api/resume?query=...` use the same selector. Only a topic-free prompt defaults to the latest work. Unmatched or tied topics return `clarify` with no checkpoint or next action. This is token matching with limited particle and exclusion handling. A direct missing target returns `empty`. Check the returned target before changing code. Use `resume --target` for an exact selection. Use `trace` to verify calls. A new checkpoint replaces the topic summary for retrieval but keeps its history. Send only new questions. Up to 128 notes per checkpoint and 64 KiB of JSON. Open questions accumulate across checkpoints without a list-size limit. Optional `refs` contains up to four exact imported candidate IDs. Inactive references require a new lookup. Private scope requires explicit CLI access. Do not put secrets or transcripts in shared memory.
+
+### Question lifecycle
+
+Run `siloroot questions --target payments` to read the full list, including closed entries. `resume` also returns `questions` and includes only open questions in `notes`. The question ID stays stable. Legacy copies at the same target and path with the same claim and normalized wording collapse on read. Use a distinct claim for a new occurrence. Historical events stay intact.
+
+```bash
+echo '{"id":"<question.id>","previous":"<question.id>","value":"check the retry logs","evidence":"review 31"}' | siloroot question --target payments --action answer
+```
+
+Use the latest change ID in `previous` for subsequent changes. An `answer` remains open. `resolve` and `withdraw` close a question with recorded evidence. `reopen` restores it. Old versions are rejected. These are AI reports, never approval or proof of deployment. Use `--private` consistently for personal entries.
 
 The file digest only flags change. A signed proposal bound to a JSON path and pointer can recheck a value. Numeric and boolean values can be shown. Other checks may require manual verification. No deployment status is inferred. The importer links likely exceptions to a nearby statement using headings and list syntax. Treat these links as unverified hints.
 

@@ -6,6 +6,7 @@ mod model;
 mod package;
 mod plugin;
 mod query;
+mod questions;
 mod relevance;
 mod resume;
 mod team;
@@ -97,6 +98,7 @@ fn run(a: &Args) -> Result<Value> {
         ),
         "init" | "record" | "history" | "rebuild" => db::command(a),
         "checkpoint" => resume::save(a, db::input()?),
+        "question" | "questions" => questions::command(a),
         "resume" => resume::read(a),
         "brief" | "recall" | "check" | "trace" | "explain" => query::command(a),
         "keygen" | "decide" | "sign" | "approve" => team::command(a),

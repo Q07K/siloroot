@@ -1,5 +1,85 @@
 use super::*;
 
+#[test]
+fn questions_survive_and_close_only_with_evidence() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    get(p, &["init"]);
+    let mut notes = vec![];
+    let mut cp = json!({"target":"payments","summary":"start","evidence":"inspected","next":"simulate failure"});
+    for n in 1..=13 {
+        notes.push(json!({"kind":"question","claim":format!("open.{n}"),"value":format!("issue {n}?"),"reason":"pending"}));
+        if n % 2 == 0 || n == 13 {
+            cp["notes"] = json!(notes);
+            cp["summary"] = json!(format!("step {n}"));
+            call(p, &["checkpoint"], cp.clone(), true);
+            let r = get(p, &["resume"]);
+            assert_eq!(r["notes"].as_array().unwrap().len(), n);
+            assert_eq!(r["checkpoint"]["event"]["value"], cp["summary"]);
+        }
+    }
+    let events = get(p, &["history"]);
+    assert_eq!(
+        events["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["event"]["kind"] == "question")
+            .count(),
+        13
+    );
+    cp["notes"] = json!([]);
+    cp["summary"] = json!("new progress");
+    cp["next"] = json!("review");
+    call(p, &["checkpoint"], cp.clone(), true);
+    let r = get(p, &["resume"]);
+    assert_eq!(r["notes"].as_array().unwrap().len(), 13);
+    assert_eq!(r["questions"][0]["question"]["next"], "simulate failure");
+    let id = r["questions"][0]["question"]["id"].clone();
+    for host in ["codex", "claude"] {
+        let text = prompt(p, host, "payments 이어서");
+        assert!(text.contains("issue 1?") && text.contains("simulate failure"));
+    }
+    let change = |action: &str, head: &Value, reason: &str, pass: bool| {
+        call(
+            p,
+            &["question", "--target", "payments", "--action", action],
+            json!({"id":id,"previous":head,"value":"tested","evidence":reason}),
+            pass,
+        )
+    };
+    let reply = change("answer", &id, "draft", true);
+    assert_eq!(get(p, &["resume"])["notes"].as_array().unwrap().len(), 13);
+    change("resolve", &id, "stale", false);
+    change("resolve", &reply["id"], " ", false);
+    let resolved = change("resolve", &reply["id"], "boundary test passed", true);
+    assert_eq!(
+        change("resolve", &reply["id"], "boundary test passed", true)["added"],
+        false
+    );
+    let v = get(p, &["resume"]);
+    assert_eq!(v["notes"].as_array().unwrap().len(), 12);
+    assert_eq!(v["questions"][0]["state"], "resolved");
+    assert_eq!(v["decisions"], json!([]));
+    cp["notes"] = json!(notes);
+    call(p, &["checkpoint"], cp, true);
+    assert_eq!(get(p, &["resume"])["notes"].as_array().unwrap().len(), 12);
+    let reopened = change("reopen", &resolved["id"], "new evidence", true);
+    assert_eq!(get(p, &["resume"])["notes"].as_array().unwrap().len(), 13);
+    change("withdraw", &reopened["id"], "no longer relevant", true);
+    assert_eq!(get(p, &["resume"])["notes"].as_array().unwrap().len(), 12);
+    call(
+        p,
+        &["question", "--target", "other", "--action", "reopen"],
+        json!({"id":id,"previous":id,"value":"new","evidence":"why"}),
+        false,
+    );
+    get(p, &["init", "--private"]);
+    assert_eq!(
+        get(p, &["questions", "--private", "--target", "payments"])["questions"],
+        json!([])
+    );
+}
 fn prompt(p: &Path, host: &str, text: &str) -> String {
     call(
         p,

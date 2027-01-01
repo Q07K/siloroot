@@ -44,7 +44,7 @@ pub fn fingerprint(a: &Args, path: &str) -> Result<String> {
     );
     Ok(hash(fs::read(file)?))
 }
-pub fn save(a: &Args, data: Value) -> Result<Value> {
+pub fn check_sensitive(a: &Args, data: &Value) -> Result<()> {
     if !a.has("private") {
         let risk = crate::migrate::risk_pattern()?;
         ensure!(
@@ -53,12 +53,16 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
             "sensitive project handoff"
         );
     }
+    Ok(())
+}
+pub fn save(a: &Args, data: Value) -> Result<Value> {
+    check_sensitive(a, &data)?;
     let x: Checkpoint = serde_json::from_value(data.clone())?;
     ensure!(
-        x.notes.len() <= 12
+        x.notes.len() <= 128
             && x.refs.len() <= 4
             && !x.next.trim().is_empty()
-            && data.to_string().len() <= 8192,
+            && data.to_string().len() <= 65536,
         "short handoff and next step required"
     );
     let revision = if x.path.is_empty() {
@@ -111,6 +115,10 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
             to,
         });
     }
+    let mut previous = crate::questions::list(&tx, &e.target)?
+        .into_iter()
+        .map(|x| crate::questions::identity(&x.question))
+        .collect::<std::collections::BTreeSet<_>>();
     for (i, n) in x.notes.into_iter().enumerate() {
         ensure!(
             matches!(
@@ -119,7 +127,7 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
             ),
             "notes cannot authorize decisions"
         );
-        let child = Event {
+        let mut child = Event {
             id: format!("{id}-{i}"),
             kind: n.kind,
             target: e.target.clone(),
@@ -130,6 +138,14 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
             subject: id.clone(),
             ..Default::default()
         };
+        if child.kind == "question" {
+            let key = crate::questions::identity(&child);
+            if !previous.insert(key.clone()) {
+                continue;
+            }
+            child.id = format!("q-{key}");
+            child.next = e.next.clone();
+        }
         insert(&tx, &child, "ai", "")?;
         e.links.push(Edge {
             relation: "explains".into(),
@@ -386,11 +402,19 @@ pub fn read(a: &Args) -> Result<Value> {
         let mut rs = st.query([&link.to])?;
         if let Some(r) = rs.next()? {
             let n: Event = serde_json::from_str(&r.get::<_, String>(0)?)?;
-            if n.subject == e.id && n.target == e.target {
+            if n.subject == e.id && n.target == e.target && n.kind != "question" {
                 notes.push(n)
             }
         }
     }
+    let questions = crate::questions::list(&tx, &e.target)?;
+    notes.extend(
+        questions
+            .iter()
+            .filter(|q| q.open())
+            .map(|q| q.question.clone()),
+    );
+    view["questions"] = json!(questions);
     let baseline = match e.kind.as_str() {
         "handoff" if e.source.starts_with("checkpoint/") => e.revision.as_str(),
         "report" if f.actor == "system" => e.value.as_str(),

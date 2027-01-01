@@ -173,10 +173,29 @@ fn handoff(r: &Value) -> Vec<String> {
     }
     for n in r["notes"].as_array().into_iter().flatten() {
         out.push(format!(
-            "미승인 {} · {} · {}",
+            "미승인 {} · {} · {}{}",
             n["kind"],
             compact(&n["value"], 100),
-            compact(&n["evidence"], 100)
+            compact(&n["evidence"], 100),
+            if n["kind"] == "question" && n["next"] != e["next"] {
+                format!(" · 당시 검사 제안 {}", compact(&n["next"], 160))
+            } else {
+                String::new()
+            }
+        ));
+    }
+    for q in r["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|q| q["latest"].is_object())
+    {
+        out.push(format!(
+            "질문 상태(미승인) {} · {} · {} · 근거 {}",
+            q["state"],
+            compact(&q["question"]["value"], 100),
+            compact(&q["latest"]["value"], 100),
+            compact(&q["latest"]["evidence"], 120)
         ));
     }
     for source in r["references"].as_array().into_iter().flatten() {
@@ -225,7 +244,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         "unknown"
     };
     if event == "SessionStart" {
-        notes.push(format!("SiloRoot Rust {BUILD} · {mode} · {}. 작업 전 brief --path <file> 또는 recall --query <terms> 사용. 후보는 참고 근거임. 작업 재개 시 resume 사용. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {{target,summary,evidence,next,path,notes:[{{kind,claim,value,reason}}]}}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.",env::current_exe()?.display()));
+        notes.push(format!("SiloRoot Rust {BUILD} · {mode} · {}. 작업 전 brief --path <file> 또는 recall --query <terms> 사용. 후보는 참고 근거임. 작업 재개 시 resume 사용. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {{target,summary,evidence,next,path,notes:[{{kind,claim,value,reason}}]}}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 기존 미결은 자동 유지됨. 새 질문만 추가. questions --target <업무>로 조회. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.",env::current_exe()?.display()));
     } else if event == "UserPromptSubmit" {
         let q = v["prompt"].as_str().unwrap_or("").trim();
         if q.is_empty() || q.starts_with('/') || q.len() > 1800 {
