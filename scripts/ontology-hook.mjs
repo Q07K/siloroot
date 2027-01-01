@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {projectAt} from '../lib/workspace-policy.mjs';
+import {projectAt,physical,relative} from '../lib/workspace-policy.mjs';
 import {sourcePath} from '../lib/guard-checks.mjs';
 import {patchFiles} from '../lib/trail.mjs';
 import {migrated,ontologyFor} from '../lib/ontology.mjs';
@@ -46,7 +46,9 @@ async function run(input){
   const files=patchFiles(typeof data==='string'?data:data?.command??data?.patch??data?.input,cwd);
   const notes=new Set();
   for(const file of files){
-    const target=path.relative(cfg.root,file).split(path.sep).join('/');
+    // projectAt resolves the workspace. The patch can still use an 8.3
+    // Windows alias, /var on macOS or an absolute path through a junction.
+    const target=relative(cfg.root,physical(file));
     if(!sourcePath(target)||/^(shared|private)\/|\.(md|markdown)$/i.test(target))continue;
     const r=await workBrief(cfg,{target,sharedOnly:true});
     const conflict=r.blockers.filter(code=>['claim-conflict','policy-conflict','unapproved-changes'].includes(code));

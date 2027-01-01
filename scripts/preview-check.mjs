@@ -58,6 +58,10 @@ try {
   const edit=hook('PreToolUse',{tool_name:'apply_patch',tool_input:{patch:'*** Begin Patch\n*** Update File: src/app.rs\n*** End Patch'}});
   assert.match(edit,/preview\.md#L/);
   assert.doesNotMatch(edit,/Keep src/);
+  const alias=path.join(temp,'alias');
+  fs.symlinkSync(project,alias,process.platform==='win32'?'junction':'dir');
+  assert.match(hook('PreToolUse',{cwd:alias,tool_name:'apply_patch',
+    tool_input:{patch:'*** Begin Patch\n*** Add File: src/app.rs\n*** End Patch'}}),/preview\.md#L/);
   assert.equal(migrate('rollback').documents,0);
   assert.equal(hook('SessionStart'),'');
   assert.equal(fs.readFileSync(doc,'utf8'),text);
