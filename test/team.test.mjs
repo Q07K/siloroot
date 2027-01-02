@@ -8,6 +8,8 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {loadConfig,writeConfig,pluginVersion} from '../lib/config.mjs';
 import {guard,snapshot} from '../lib/decision-guard.mjs';
+import {workBrief} from '../lib/work-brief.mjs';
+import {nativeAvailable} from '../lib/native.mjs';
 import {inspectWorkspace} from '../lib/task-context.mjs';
 import {startWatch,prepareWatch,withText} from '../lib/policy-watch.mjs';
 import {fingerprint,approvalDir,readTrusted} from '../lib/decision-approval.mjs';
@@ -25,7 +27,7 @@ const write=(file,content)=>{
   return file;
 };
 function setup(t) {
-  const base=fs.mkdtempSync(join(os.tmpdir(),'srt-'));
+  const base=fs.realpathSync.native(fs.mkdtempSync(join(os.tmpdir(),'srt-')));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
   t.mock.method(os,'userInfo',()=>({homedir:join(base,'user')}));
   return (name,git=false)=>{
@@ -52,42 +54,50 @@ const hook=(cfg,file,tool_name='Edit')=>guard({cwd:cfg.root,session_id:'one',hoo
 const denied=out=>assert.equal(out?.hookSpecificOutput?.permissionDecision,'deny');
 const pair=()=>generateKeyPairSync('ed25519').privateKey;
 const pinFor=(key,repo='origin')=>({id:'test',key:publicId(key),version:0,repo});
-test('팀 시작과 참여, 하위 공간, 재검토와 신뢰 실패를 구분하고 받은 파일을 다시 쓰지 않는다',async t=>{
-  const make=setup(t),cfg=make('app',true),child=make('app/sub');
-  const file=join(cfg.docsRoot,'shared/team.json');
-  assert.equal(teamOverview(child.root).action,'start');
-  assert.equal(teamOverview(child.root).root,cfg.root);
+const claim=rows=>'<!-- siloroot:claim {"id":"csv.rows","version":1,"state":"adopted"} -->\n- '+rows+'행\n';
+async function signCsv(cfg) {
   const key=pair(),pin=pinFor(key);
   const policy=await preparePolicy(cfg,'origin',template('test','origin'));
-  const one=extendBundle(null,policy,key,pin),text=JSON.stringify(one);
-  write(file,text);
-  assert.equal(teamOverview(child.root).action,'accept');
-  const save=(b,source,trust=pin)=>installTeam(cfg,b,trust,fingerprint([trust.id,trust.key,trust.repo,verifyBundle(b,trust).head]),{source});
-  assert.throws(()=>save(one,'new'),/EEXIST/);
-  assert.equal(fs.readFileSync(file,'utf8'),text);
-  save(one,'workspace');
-  assert.equal(fs.readFileSync(file,'utf8'),text);
-  assert.equal(teamOverview(child.root).action,'doctor');
-  const two=extendBundle(one,{...policy,version:2},key,pin);
-  write(file,JSON.stringify(two));
-  assert.equal(teamOverview(child.root).action,'review');
-  assert.throws(()=>save(one,'workspace'),/review-changed/);
-  save(two,'workspace');
-  assert.equal(teamOverview(child.root).installed,2);
-  write(file,text);
-  assert.equal(teamOverview(child.root).action,'blocked');
-  assert.equal(teamOverview(child.root).reason,'rollback');
+  install(cfg,extendBundle(null,policy,key,pin),pin);
+}
+test('CSV | 상하위의 같은 명제는 조회 위치와 무관하게 충돌한다',{skip:!nativeAvailable()},async t=>{
+  const make=setup(t),top=make('root'),web=make('root/web');
+  const file=write(join(web.root,'src/settings.json'),'{}');
+  fs.appendFileSync(rule(top,'상위','web/src/'),'## 결정\n'+claim(3000));
+  fs.appendFileSync(rule(web,'하위','src/'),'## 결정\n'+claim(5000));
+  await signCsv(top);
+  for(const [cfg,target] of [[top,'web/src/settings.json'],[web,'src/settings.json']]) {
+    const report=await workBrief(cfg,{target,hops:2});
+    assert.deepEqual(report.claims.map(c=>c.state),['conflict','conflict']);
+    assert.ok(report.blockers.includes('claim-conflict'));
+    assert.equal(report.workState.state,'blocked');
+    assert.match((await hook(cfg,file)).hookSpecificOutput.permissionDecisionReason,/claim-conflict/);
+  }
 });
-
-test('개인 모드와 최초 설정을 구분하고 에이전트의 자동 팀 등록을 거부한다',t=>{
-  const make=setup(t),cfg=make('app',true);
-  assert.equal(teamOverview(join(cfg.root,'..')).action,'init');
-  assert.throws(()=>execFileSync(process.execPath,[script('team'),'start',cfg.root,'repo','team'],
-    {env:{...process.env,CODEX_THREAD_ID:'agent'},stdio:'pipe',windowsHide:true}));
-  assert.equal(fs.existsSync(join(cfg.docsRoot,'shared/team.json')),false);
-  const file=join(cfg.root,'.siloroot/config.json');
-  write(file,JSON.stringify({...JSON.parse(fs.readFileSync(file,'utf8')),solo:true}));
-  assert.equal(teamOverview(cfg.root).action,'solo');
+test('CSV | 두 채택 문장을 읽은 뒤에도 편집을 차단한다',{skip:!nativeAvailable()},async t=>{
+  const cfg=setup(t)('same'),target='src/settings.json';
+  fs.appendFileSync(rule(cfg,'한도','src/'),'## 결정\n'+claim(3000)+claim(5000));
+  const file=write(join(cfg.root,target),'{}');
+  await signCsv(cfg);
+  const {index,policy}=await lookup(cfg,target);
+  startWatch(cfg,'one',task(target),index,policy);
+  appendTrail(cfg,'one',[{kind:'read',path:'shared/decisions/same.md',source:'policy'}]);
+  for(const tool of ['Edit','apply_patch']) {
+    const decision=await hook(cfg,file,tool);
+    denied(decision);
+    assert.match(decision.hookSpecificOutput.permissionDecisionReason,/claim-conflict/);
+  }
+});
+test('CSV | 깨진 참조를 읽어도 충돌하거나 검증할 수 없는 편집은 거부한다',{skip:!nativeAvailable()},async t=>{
+  const cfg=setup(t)('broken'),target='src/settings.json';
+  fs.appendFileSync(rule(cfg,'한도','src/'),'## 결정\n'+claim(3000)+claim(5000)+'\n<!-- siloroot:depends shared/decisions/missing.md -->\n');
+  const file=write(join(cfg.root,target),'{}');
+  await signCsv(cfg);
+  const {index,policy}=await lookup(cfg,target);
+  assert.ok(index.issuesFor(target,'edit').length);
+  startWatch(cfg,'one',task(target),index,policy);
+  appendTrail(cfg,'one',[{kind:'read',path:'shared/decisions/same.md',source:'policy'}]);
+  for(const tool of ['Edit','apply_patch']) denied(await hook(cfg,file,tool));
 });
 function install(cfg,bundle,pin) {
   const {head}=verifyBundle(bundle,pin);
@@ -221,6 +231,27 @@ test('공통 고정 규칙과 담당 규칙의 충돌, 만료일이 있는 기�
   assert.throws(()=>validatePolicy(p),/invalid-exception/);
 });
 
+test('승인 이력 병합은 같은 시작점과 최상위 권한을 요구하고 양쪽 순서를 보존한다',()=>{
+  const owner=pair(), member=pair(), pin=pinFor(owner);
+  const p=template('test','origin');
+  p.workspaces.push({repo:'origin',path:'',documents:[],checks:[]});
+  p.delegates.push({key:publicId(member),areas:['service']});
+  const first=extendBundle(null,p,owner,pin);
+  const left=extendBundle(first,{...p,version:2},owner,pin);
+  const reordered=Object.fromEntries(Object.entries({...p,version:2}).reverse());
+  assert.throws(()=>extendBundle(first,reordered,member,pin),/not-authorized/);
+  const right=extendBundle(first,{...p,version:2},member,pin);
+  const next={...p,version:3};
+  assert.throws(()=>extendBundle(left,next,member,pin,right),/not-authorized/);
+  const unrelated=extendBundle(null,{...p,delegates:[]},owner,pin);
+  assert.throws(()=>extendBundle(left,next,owner,pin,unrelated),/invalid-merge/);
+  const merged=extendBundle(left,next,owner,pin,right);
+  const head=b=>fingerprint(b.releases.at(-1).body);
+  const state=verifyBundle(merged,{...pin,version:2,head:head(right)});
+  assert.deepEqual([...state.history],[first,left,right,merged].map(head));
+  assert.throws(()=>verifyBundle(merged,{...pin,version:2,head:head(unrelated)}),/forked-history/);
+});
+
 test('팀 승인 이력은 복제본 간 이동 가능하고 위임 범위, 변조, 분기 및 롤백을 검사한다',async t=>{
   const make=setup(t), cfg=make('a'), clone=make('b'), owner=pair(), member=pair(), pin=pinFor(owner);
   rule(cfg,'policy');const file=rule(clone,'policy');
@@ -341,6 +372,23 @@ test('분리된 작업 폴더에 서명 정책 발행, 관련 편집만 보류, 
   assert.equal(synchronization(b).status,'unavailable');
   connect(b,'local');
   assert.equal(synchronization(b).status,'local');
+});
+
+test('긴 발행 경로에서도 같은 버전은 재시도할 수 있고 다른 내용은 덮어쓰지 않는다',async t=>{
+  const cfg=setup(t)('work'), key=pair(), pin=pinFor(key);
+  const folder=join(path.dirname(cfg.root),'long-'.repeat(24));
+  fs.mkdirSync(folder);
+  const policy=await preparePolicy(cfg,'origin',template('test','origin'));
+  const v1=extendBundle(null,policy,key,pin);
+  const {head}=install(cfg,v1,pin);
+  connect(cfg,'folder',folder,true);
+  assert.deepEqual(publish(cfg),{published:head,version:1});
+  const file=join(exchange(cfg,'releases'),head+'.json');
+  assert.equal(fs.readFileSync(file,'utf8'),JSON.stringify(v1));
+  assert.equal(publish(cfg).published,head);
+  write(file,'{}');
+  assert.throws(()=>publish(cfg),/publication-conflict/);
+  assert.equal(fs.readFileSync(file,'utf8'),'{}');
 });
 
 test('기한은 조회나 같은 버전 재설치로 연장되지 않고 원본 지문 확인 후에만 갱신한다',async t=>{
@@ -570,4 +618,42 @@ test('동시 공유가 끊긴 두 폴더를 다시 연결하면 같은 작업의
   updateTask(b,next,heads.map(h=>h.revision),true);
   assert.equal(tasks(b,{shared:true}).length,1);
   assert.equal(tasks(b,{shared:true})[0].conflict,false);
+});
+
+test('팀 시작과 참여, 하위 공간, 재검토와 신뢰 실패를 구분하고 받은 파일을 다시 쓰지 않는다',async t=>{
+  const make=setup(t),cfg=make('app',true),child=make('app/sub');
+  const file=join(cfg.docsRoot,'shared/team.json');
+  assert.equal(teamOverview(child.root).action,'start');
+  assert.equal(teamOverview(child.root).root,cfg.root);
+  const key=pair(),pin=pinFor(key);
+  const policy=await preparePolicy(cfg,'origin',template('test','origin'));
+  const one=extendBundle(null,policy,key,pin),text=JSON.stringify(one);
+  write(file,text);
+  assert.equal(teamOverview(child.root).action,'accept');
+  const save=(b,source,trust=pin)=>installTeam(cfg,b,trust,fingerprint([trust.id,trust.key,trust.repo,verifyBundle(b,trust).head]),{source});
+  assert.throws(()=>save(one,'new'),/EEXIST/);
+  assert.equal(fs.readFileSync(file,'utf8'),text);
+  save(one,'workspace');
+  assert.equal(fs.readFileSync(file,'utf8'),text);
+  assert.equal(teamOverview(child.root).action,'doctor');
+  const two=extendBundle(one,{...policy,version:2},key,pin);
+  write(file,JSON.stringify(two));
+  assert.equal(teamOverview(child.root).action,'review');
+  assert.throws(()=>save(one,'workspace'),/review-changed/);
+  save(two,'workspace');
+  assert.equal(teamOverview(child.root).installed,2);
+  write(file,text);
+  assert.equal(teamOverview(child.root).action,'blocked');
+  assert.equal(teamOverview(child.root).reason,'rollback');
+});
+
+test('개인 모드와 최초 설정을 구분하고 에이전트의 자동 팀 등록을 거부한다',t=>{
+  const make=setup(t),cfg=make('app',true);
+  assert.equal(teamOverview(join(cfg.root,'..')).action,'init');
+  assert.throws(()=>execFileSync(process.execPath,[script('team'),'start',cfg.root,'repo','team'],
+    {env:{...process.env,CODEX_THREAD_ID:'agent'},stdio:'pipe',windowsHide:true}));
+  assert.equal(fs.existsSync(join(cfg.docsRoot,'shared/team.json')),false);
+  const file=join(cfg.root,'.siloroot/config.json');
+  write(file,JSON.stringify({...JSON.parse(fs.readFileSync(file,'utf8')),solo:true}));
+  assert.equal(teamOverview(cfg.root).action,'solo');
 });

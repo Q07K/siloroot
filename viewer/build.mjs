@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { scanDocuments, readDocument, mapFiles, parseFrontmatter, titleOf, digest as hash } from '../lib/documents.mjs';
 import { renderPage } from './render.mjs';
-import { watchRefs, saveIndex } from './graph-index.mjs';
+import { watchRefs, saveIndex, webJSON } from './graph-index.mjs';
 import { diffLines, compact } from './diff.mjs';
 import { loadConfig, DEFAULT_DIRS } from '../lib/config.mjs';
 import { AI_COMMENT_FILE, AI_COMMENT_HOUR } from '../lib/me-schedule.mjs';
@@ -21,7 +21,7 @@ import { readReviews, reviewStatus } from '../lib/review.mjs';
 import { TYPE_LABEL } from '../lib/vocab.mjs';
 import { placesOf, localPlace, groupOf, slotFolders } from '../lib/layout.mjs';
 import { readUser, workspaceRoot } from '../lib/user.mjs';
-import { extractLinks, webData } from './web-data.mjs';
+import { extractLinks, kinds, webData } from './web-data.mjs';
 import { makeIndex } from '../lib/links.mjs';
 import { readTurn, turnNew } from '../lib/trail.mjs';
 
@@ -76,10 +76,20 @@ const docs = originals.map(d => {
   const refs = web ? watchRefs(d, LINK_INDEX, wsRef) : null;
   const { links, exts, linkMap } = extractLinks(d.text, d.path, LINK_INDEX, wsRef, refs?.watch);
   if (refs) aliases.set(d.path, [...refs.aliases]);
-  return { ...d, folder: groupOf(d.path, CFG), linkMap, _links: links, _exts: exts };
+  return Object.assign(d, { folder: groupOf(d.path, CFG), linkMap, _links: links, _exts: exts });
 }).sort((a, b) => a.path.localeCompare(b.path));
 
 const edges = [];
+// 웹은 정렬된 문서 순번으로 바로 기록한다. 경로 쌍 객체는 오프라인 파일에서만 쓴다.
+const ids = web && new Map(docs.map((d, i) => [d.path, i]));
+let edgeCount = 0, codeCount = 0, propCount = 0;
+function addEdge(d, to, kind) {
+  if (web) d.arcs.push(ids.get(to) * kinds.length + kinds.indexOf(kind));
+  else edges.push({ from: d.path, to, kind });
+  edgeCount++;
+  if (kind === 'code') codeCount++;
+  if (kind === 'prop') propCount++;
+}
 // 다른 작업 공간으로 가는 연결은 edges와 따로 둔다. 문서 화면의 앞뒤 연결 목록에 섞이지 않게 한다. 그 작업 공간 문서는 읽지 않는다
 const extEdges = [];
 const externals = new Map();
@@ -92,16 +102,16 @@ function addExt(from, name, target, kind) {
   if (!extEdges.some((e) => e.from === from && e.target === target && e.kind === kind)) extEdges.push({ from, to: '@' + name, kind, target });
 }
 for (const d of docs) {
+  if (web) d.arcs = [];
   const seen = new Set();
   for (const l of d._links) {
     const key = l.to + '|' + l.kind;
     if (seen.has(key)) continue;
     seen.add(key);
-    edges.push({ from: d.path, to: l.to, kind: l.kind });
+    addEdge(d, l.to, l.kind);
   }
   for (const x of d._exts) addExt(d.path, x.name, x.target, x.kind);
-  delete d._links;
-  delete d._exts;
+  d._links = d._exts = undefined;
 }
 
 // ---------- 3-1. 속성 점검과 related 연결 ----------
@@ -122,9 +132,10 @@ for (const d of docs) {
     if (ref.name) addExt(d.path, ref.name, ref.target, 'prop');
     else {
       d.related.push(ref.to);
-      if (ref.to !== d.path) edges.push({ from: d.path, to: ref.to, kind: 'prop' });
+      if (ref.to !== d.path) addEdge(d, ref.to, 'prop');
     }
   }
+  related.delete(d.path);
 }
 
 // 바깥 문서 제목과 본문: 가리킨 문서만 읽는다(그 작업 공간의 다른 문서는 읽지 않는다). 못 읽으면 null.
@@ -420,10 +431,12 @@ const turnIds = new Set(docs.map((d) => d.path));
 for (const e of extEdges) turnIds.add('@' + e.target);
 const turnKeys = new Set();
 // 큰 작업 공간의 서버는 원문 경로 쌍 전체를 별도 프로세스에 복사하지 않는다.
-const cacheLinks = args.includes('--graph-json') && !args.includes('--persist-graph') && edges.length + extEdges.length < 250000;
+const cacheLinks = args.includes('--graph-json') && !args.includes('--persist-graph') && edgeCount + extEdges.length < 250000;
 if (cacheLinks || readTurn(CFG)) {
-for (const e of edges) if (e.from !== e.to) turnKeys.add(turnKey(e.from, e.to));
-for (const e of extEdges) turnKeys.add(turnKey(e.from, '@' + e.target));
+  if (web) {
+    for (const d of docs) for (const c of d.arcs) turnKeys.add(turnKey(d.path, docs[Math.floor(c / kinds.length)].path));
+  } else for (const e of edges) turnKeys.add(turnKey(e.from, e.to));
+  for (const e of extEdges) turnKeys.add(turnKey(e.from, '@' + e.target));
 }
 const turn = turnNew(CFG, turnIds, turnKeys);
 
@@ -446,8 +459,8 @@ const data = {
   builtAt, prevBuiltAt: prev ? prev.builtAt : null, root: path.basename(ROOT), docs, edges, objects, changes, edits, turn,
   mode: CFG.mode || 'project', schema: CFG.schema ?? null, home: homeLink, externals: [...externals.values()], extEdges, extTitles, extTexts, extFms, typeLabel: TYPE_LABEL,
 };
-const output = web ? webData(data, web) : data;
-const json = JSON.stringify(output).replace(/</g, '\\u003c');
+const output = web ? webData(data, web, edgeCount) : data;
+const json = web ? webJSON(output) : JSON.stringify(output).replace(/</g, '\\u003c');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 if (DATA_ONLY) fs.writeFileSync(path.join(OUT_DIR, web ? 'data-web-private.json' : 'data-private.json'), json);
 else fs.writeFileSync(OUT_HTML, renderPage(data, json));
@@ -459,7 +472,7 @@ if (!KEEP_SNAPSHOT || !prev) {
 
 if (web && args.includes('--persist-graph')) {
   const stamps = new Map(files.map(f => [f.path, f.stamp]));
-  saveIndex(CFG, { data: output, stamps: docs.map(d => stamps.get(d.path)), aliases: docs.map(d => aliases.get(d.path)) });
+  saveIndex(CFG, { data: output, stamps: docs.map(d => stamps.get(d.path)), aliases: docs.map(d => aliases.get(d.path)) }, json);
 }
 
 timer.set({ docs: docs.length });
@@ -473,7 +486,7 @@ if (args.includes('--persist-graph')) {
   process.stdout.write(graph && Buffer.byteLength(graph) < 30 * 1024 * 1024 ? graph : JSON.stringify({ nodes }));
 } else {
 const changed = changes.added.length + changes.modified.length + changes.removed.length;
-console.log(`문서 ${docs.length}개, 연결 ${edges.length}개 (경로 글자 ${edges.filter((e) => e.kind === 'code').length}개, related ${edges.filter((e) => e.kind === 'prop').length}개)`);
+console.log(`문서 ${docs.length}개, 연결 ${edgeCount}개 (경로 글자 ${codeCount}개, related ${propCount}개)`);
 console.log(`객체: 질문 ${objects.questions.length}, 주장 ${objects.claims.length}, 아이디어 ${objects.ideas.length}, 공부 노트 ${objects.study.length}, 속성 분류 ${objects.typed.length}`);
 console.log(changes.first ? '처음 생성이라 비교 기준이 없습니다.' : `지난 생성 뒤 바뀐 문서 ${changed}개`);
 console.log(`속성 점검: 경고 ${issues.length}개`);

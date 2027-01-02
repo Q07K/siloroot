@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SiloRoot · 문항별 검증 결과</title>
+<style>
+:root{--ink:#122d40;--muted:#49647a;--green:#026b62;--warm:#a13714;--edge:#d7e1e7}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f4f7f9;font:15px/1.65 "Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:1120px;margin:auto;padding:32px 24px 70px}header,.line,.tools,nav,.brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.line{justify-content:space-between}.brand{font-size:20px;font-weight:800;letter-spacing:-.8px}.dot{height:18px;width:18px;display:inline-block;border-radius:5px 12px 5px 12px;background:var(--green)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,36px);margin-top:25px;line-height:1.28;letter-spacing:-1.2px}
+h2{font-size:18px;letter-spacing:-.4px}p{color:var(--muted);margin-top:7px}.sub,small{font-size:13px;color:var(--muted)}
+nav{margin:24px 0 13px}button,select,input{border:1px solid #bbcdd8;background:white;color:var(--ink);border-radius:8px;padding:9px 12px;font:inherit;min-width:0}
+button,select,summary{cursor:pointer}button[aria-pressed=true]{color:white;background:var(--ink);border-color:var(--ink)}button:hover{border-color:var(--green)}
+:focus-visible{outline:3px solid #2e80b5;outline-offset:2px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+article,#list,aside{background:#fff;border:1px solid var(--edge);border-radius:13px}article{padding:18px}
+.big{font-size:31px;letter-spacing:-1px;font-weight:750;line-height:1.7}small,.big,.tag{font-variant-numeric:tabular-nums}
+.tag{background:#edf2f6;font-size:13px;padding:3px 9px;border-radius:6px;font-weight:600;color:#35546c}
+.pass{color:var(--green);background:#ddf3eb}.fail,.rejected{color:var(--warm);background:#fff0e8}
+.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:14px;padding-top:12px;border-top:1px solid var(--edge)}
+.track{background:#e9eff2;height:5px;border-radius:4px;margin:5px 0;overflow:hidden}.track i{height:100%;display:block;background:var(--green)}
+aside{padding:14px 18px;margin:14px 0 26px;background:#e6f0f5;border-color:#d4e4ee;font-size:14px}
+.tools{margin:12px 0}.tools input{flex:1 1 190px}details+details{border-top:1px solid var(--edge)}
+summary{padding:14px 17px}summary:hover{background:#f4f9fa}.code{display:inline-block;font-size:13px;color:#526c80;min-width:86px}
+summary .tag{float:right;margin-left:7px}.detail{padding:0 20px 17px}.detail b{color:var(--ink)}
+.results{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.results div{background:#f2f6f8;border-radius:7px;padding:9px 13px}
+footer{margin-top:20px;font-size:13px;color:var(--muted)}#empty{padding:20px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}main{padding:21px 14px}article{padding:14px}.levels{margin-top:6px;padding-top:6px}.results{grid-template-columns:1fr}.big{font-size:25px}}
+</style></head>
+<body><main>
+<header><div class="brand"><i class="dot"></i>SiloRoot</div><span id="build" class="sub"></span></header>
+<h1>필요한 기억이 첫 요청에 도착했나?</h1>
+<p>합성 업무를 두 빌드에서 비교했어요. 실제 사용자의 목표 달성률은 아직 측정하지 않았어요.</p>
+<nav aria-label="검사 종류"><button id="request" aria-pressed="true">첫 요청 96문장</button><button id="check" aria-pressed="false">기능과 직접 관찰 60건</button></nav>
+<div class="grid" id="cards"></div>
+<aside id="note">로컬에서 dashboard.py로 결과를 먼저 생성하세요.</aside>
+<div class="line"><h2>문항별 기록</h2><span id="count" class="sub" aria-live="polite"></span></div>
+<div class="tools">
+<select id="axis" aria-label="영역"><option value="">모든 영역</option><option value="R">경험과 지식</option><option value="V">사람과 AI</option><option value="T">팀 협업</option></select>
+<select id="difficulty" aria-label="난이도"><option value="">모든 난이도</option><option value="1">쉬움</option><option value="2">보통</option><option value="3">어려움</option></select>
+<select id="status" aria-label="결과"><option value="">모든 결과</option><option value="fail">미달</option><option value="pass">통과</option><option value="changed">결과가 바뀜</option><option value="manual">사람 확인</option></select>
+<input type="search" id="search" aria-label="검색" placeholder="번호 · 질문 · 근거 검색"><button id="reset">초기화</button></div>
+<div id="list"></div>
+<footer>상단은 선택한 검사 전체의 수치예요. 필터는 아래 목록에만 적용돼요. 두 훅의 결과는 Codex / Claude 순서예요. 동일한 Rust 실행 파일로 검증했고 모델은 호출하지 않았어요. 비율은 소수 첫째 자리까지 표시해요.</footer>
+</main><script>
+"use strict";
+const data=/*BENCHMARK*/null;
+const $=id=>document.getElementById(id);
+const statusText={pass:"통과",fail:"미달",unsupported:"미지원",manual:"사람 확인",rejected:"입력 거절"};
+const names={R:"경험과 지식",V:"사람과 AI",T:"팀 협업"}, levels=["","쉬움","보통","어려움"];
+let tab="request";
+function el(parent,tag,txt="",cls=""){const n=document.createElement(tag);n.className=cls;n.textContent=txt;parent.append(n);return n}
+function measure(rows,index){
+ const flags=rows.map(r=>r.observations[index][0]).filter(x=>!["manual","unsupported"].includes(x));
+ const n=flags.length,ok=flags.filter(s=>s==="pass").length;
+ return {p:n?100*ok/n:0,rate:n?(100*ok/n).toFixed(1)+"%":"미지원",frac:n?ok+"/"+n:"미지원",count:n};
+}
+function show(){
+ $("cards").replaceChildren();
+ const rows=data.rows.filter(r=>r.tab===tab);
+ for(const axis of "RVT"){
+  const group=rows.filter(r=>r.axis===axis), now=measure(group,1), old=measure(group,0);
+  const c=el($("cards"),"article"), head=el(c,"div","","line");
+  const title=tab==="request"?{R:"경험과 확인 방법",V:"정책과 예외",T:"인계와 담당자"}[axis]:names[axis];
+  el(head,"h2",title);el(head,"span","실사용 목표 "+({R:85,V:90,T:95}[axis])+"%","tag");
+  const current=el(c,"div","","line");el(current,"b",now.rate,"big");el(current,"span",now.frac+" 통과");
+  el(c,"small","이전 "+old.frac+(group.length>now.count?" · 자동 집계 제외 "+(group.length-now.count)+"건":""));
+  const l=el(c,"div","","levels");
+  for(let k=1;k<=3;k++){
+   const v=measure(group.filter(r=>r.level===k),1),cell=el(l,"div");
+   el(cell,"small",levels[k]);el(el(cell,"div","","track"),"i").style.width=v.p+"%";el(cell,"b",v.frac);
+  }
+ }
+ const hard=measure(rows.filter(r=>r.level===3),1);
+ $("note").textContent=tab==="request"?"어려운 요청 "+hard.frac+" 통과. 두 도구에 필요한 근거가 모두 전달돼야 한 건으로 셌어요. 무관한 요청에 시험 정책을 넣어도 실패예요.":"56건은 Rust 상태와 훅 출력을 검사했어요. 새 사례를 직접 설명하거나 팀이 합의하는 등 4건은 사람이 확인해야 해요. 질문은 기능 과제 설명도 포함해요.";
+ filter();
+}
+function filter(){
+ const text=$("search").value.trim().toLowerCase(), state=$("status").value;
+ const rows=data.rows.filter(r=>r.tab===tab&&(!$("axis").value||r.axis===$("axis").value)&&
+  (!$("difficulty").value||r.level===Number($("difficulty").value))&&
+  (!state||(state==="changed"?r.observations[0][0]!==r.observations[1][0]:r.observations[1][0]===state))&&
+  [r.id,r.context,r.question,r.expect].join(" ").toLowerCase().includes(text));
+ $("list").replaceChildren();$("count").textContent=rows.length+"건";
+ if(!rows.length)el($("list"),"div","조건에 맞는 문항이 없어요.").id="empty";
+ for(const r of rows){
+  const d=el($("list"),"details"),s=el(d,"summary"),status=r.observations[1][0];
+  el(s,"span",statusText[status],"tag "+status);el(s,"span",r.id+" · "+levels[r.level],"code");el(s,"span",r.question);
+  const body=el(d,"div","","detail");el(body,"small",names[r.axis]+" · "+r.channel);
+  for(const [key,value] of [["상황",r.context],["기대",r.expect]]){
+    const p=el(body,"p");el(p,"b",key+"　");el(p,"span",value);
+  }
+  const both=el(body,"div","","results");
+  r.observations.forEach(([state,detail],i)=>{
+    const col=el(both,"div");el(col,"b",data.builds[i]+" · "+statusText[state]);if(detail)el(col,"p",detail,"sub");
+  });
+ }
+}
+function reset(){for(const id of ["axis","difficulty","status","search"])$(id).value="";show()}
+if(data){
+ $("build").textContent=data.builds.join("  →  ")+"　·　공개 개발 세트 v1";
+ for(const key of ["request","check"])$(key).onclick=()=>{tab=key;for(const k of ["request","check"])$(k).setAttribute("aria-pressed",String(tab===k));reset()};
+ for(const id of ["axis","difficulty","status","search"])$(id).oninput=filter;
+ $("reset").onclick=reset;show();
+}
+</script></body></html>

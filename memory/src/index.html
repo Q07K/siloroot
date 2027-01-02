@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiloRoot · 프로젝트 기억</title>
+<style>
+:root{--ink:#16263a;--muted:#54677c;--line:#d7e0e9;--green:#006a60;--amber:#903d13}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:var(--ink);font:15px/1.58 "Segoe UI","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+header{background:#14263a;color:white}
+header>div,main{width:min(1160px,93%);margin:auto}
+header>div,.flex{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header>div{min-height:62px;padding:10px 0}
+header b{font-size:21px;letter-spacing:-.6px}
+svg{width:29px;stroke:#77dbcc;fill:none;stroke-width:2.4}
+header small{margin-left:auto;color:#b9dfdc}
+small,footer,.muted{font-size:13px;color:var(--muted)}
+main{padding:28px 0}
+h1,h2,p{margin:0}
+h1{font-size:27px;letter-spacing:-1.2px;margin-right:auto}
+h2{font-size:17px;margin-bottom:12px}
+p+p,p+small{display:block;margin-top:6px}
+form{display:flex;gap:8px;margin:18px 0}
+input,button,select,textarea{font:inherit;color:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;min-width:0}
+input{flex:1}
+button,select,summary{cursor:pointer}
+button:hover,:focus-visible{outline:2px solid #32a99a;outline-offset:1px}
+form button{background:var(--green);color:white;font-weight:600;padding:10px 24px}
+#role{padding:6px 10px}
+#metrics,.grid{display:grid;gap:16px;align-items:start}
+#metrics{grid-template-columns:repeat(4,1fr);background:white;border:1px solid var(--line);border-radius:12px;margin:16px 0;padding:18px}
+#metrics div{border-left:1px solid var(--line);padding-left:18px}
+#metrics div:first-child{border:0;padding:0}
+#metrics strong{display:block;font-size:27px;line-height:1.25;font-variant-numeric:tabular-nums}
+.good{color:var(--green)}
+.warn,#alert{color:var(--amber)}
+#focus>section,#resume,article,aside{background:white;border:1px solid var(--line);border-radius:12px;padding:20px}
+#focus>section,#resume{margin:12px 0;padding:15px 18px;border-left:4px solid var(--green)}
+#focus>section.attention{border-left-color:#bc581f;background:#fff9f2}
+#focus b,#resume b{display:block;font-size:14px;margin-bottom:6px}
+#focus details{margin:9px 0 0}
+#focus p+details{padding-top:10px;border-top:1px solid var(--line)}
+#resume button{padding:5px 10px;margin-top:10px;color:var(--green);font-size:13px}
+#count{margin:20px 0 10px}
+.grid{grid-template-columns:minmax(260px,4fr) minmax(0,6fr)}
+#items{max-height:68vh;overflow:auto;padding:4px}
+#items button{width:100%;text-align:left;padding:11px 13px;display:block;font-size:14px;margin-bottom:8px}
+#items button.active{background:#ecf8f5;border-color:#349689}
+#items button span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#items b{font-size:12px;color:var(--green)}
+#detail p{white-space:pre-wrap}
+#detail strong{display:block;font-size:13px;color:var(--muted);margin-top:14px}
+#detail .value{font-size:20px;font-weight:650;letter-spacing:-.4px}
+code{font:13px/1.6 Consolas,monospace;overflow-wrap:anywhere}
+#detail code{display:block;padding:9px;background:#f4f6f9;border-radius:6px}
+details{margin-top:20px}
+textarea{display:block;width:100%;margin:10px 0}
+#focus summary{color:var(--green);font-weight:600}
+#focus summary+p{margin-top:10px}
+#focus details textarea{resize:vertical}
+#focus details details{border-top:1px solid var(--line);padding-top:12px}
+footer{margin-top:22px}
+[hidden]{display:none!important}
+@media(max-width:740px){
+ .grid{grid-template-columns:minmax(0,1fr)}
+ #items{max-height:32vh}
+ #metrics{grid-template-columns:repeat(2,1fr);padding:14px}
+ #metrics div:nth-child(odd){padding:0;border:0}
+ form{flex-wrap:wrap}input{flex-basis:50%}
+ header small{font-size:11px}main{padding-top:18px}
+ article,aside{padding:14px}h1{font-size:23px}
+}
+@media(max-width:520px){form input{order:-1;flex-basis:100%}form select{flex:1}}
+</style>
+<header><div><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M6 10v4l10 7 10-7v-4M16 21V11"/><circle cx="6" cy="7" r="3"/><circle cx="16" cy="8" r="3"/><circle cx="26" cy="7" r="3"/><circle cx="16" cy="24" r="3"/></svg><b>SiloRoot</b><small id="engine">Rust · 로컬</small></div></header>
+<main>
+<div class="flex"><h1>프로젝트 기억</h1>
+<label for="role" class="muted">설명 대상</label><select id="role"><option value="developer">개발자</option><option value="lead">팀 리드</option><option value="customer">고객 설명 초안</option></select></div>
+<form id="form"><select id="mode" aria-label="조회 기준"><option value="query">키워드</option><option value="path">파일 경로</option><option value="target">대상 ID</option></select><input id="term" aria-label="검색어" placeholder="관심 있는 작업이나 파일을 찾아보세요"><button>조회</button></form>
+<p id="alert" role="status"></p>
+<div id="metrics" hidden></div>
+<p class="muted" id="coverage"></p>
+<div id="focus" aria-label="검토할 근거"></div>
+<section id="resume" aria-label="최근 작업" hidden></section>
+<p id="count" class="muted"></p>
+<div class="grid" id="results" hidden>
+<article><h2>관련 기록</h2><div id="items"></div></article>
+<aside><h2>판정과 근거</h2><div id="detail"></div>
+<details id="editor"><summary>서명한 결정 반영</summary><small>담당자가 CLI에서 서명한 JSON만 처리합니다. 개인 키를 입력하지 마세요.</small><textarea aria-label="서명된 변경" id="packet" rows="4"></textarea><button type="button" id="submit">서명 확인 후 반영</button></details></aside>
+</div><footer id="id"></footer>
+</main><script src="/app.js"></script></html>

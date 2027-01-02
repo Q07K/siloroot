@@ -3,3 +3,6 @@ node_modules/
 test/banned-words.local.txt
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+/target/
+/bin/*/siloroot
+/bin/*/siloroot.exe

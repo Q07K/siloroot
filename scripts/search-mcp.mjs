@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { lookup, lookupTool } from '../lib/search-delivery.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { host,nativeAvailable } from '../lib/native.mjs';
 
 const workspace = process.argv[2];
 if (!workspace || !path.isAbsolute(workspace)) throw new Error('프로젝트 절대 경로가 필요합니다.');
@@ -33,7 +34,11 @@ for await (const line of createInterface({input:process.stdin})) {
   try { message = JSON.parse(line); }
   catch { send({error:{code:-32700,message:'Parse error'}}); continue; }
   if (message?.id === undefined) continue;
-  const {method,params} = message;
+  const {params} = message;
+  const route=nativeAvailable()?host('rpc',{server:'search',
+    method:typeof message.method==='string'?message.method:'',
+    tool:typeof params?.name==='string'?params.name:undefined}):message.method;
+  const method=route==='lookup'?'tools/call':route;
   if (method === 'initialize') {
     send({result:{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},
       serverInfo:{name:'siloroot-search',version:'1'}}});

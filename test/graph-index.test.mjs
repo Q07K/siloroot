@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeProject, write } from './fixtures.mjs';
 import { loadConfig, writeConfig } from '../lib/config.mjs';
-import { preparePatch, commitPatch, loadIndex, changedPaths, mergeGraph } from '../viewer/graph-index.mjs';
-import { renderPage } from '../viewer/render.mjs';
+import { preparePatch, commitPatch, loadIndex, syncIndex, changedPaths, mergeGraph } from '../viewer/graph-index.mjs';
+import { renderPage, sendCachedPage } from '../viewer/render.mjs';
 
 test('축소한 그래프는 현재 500개 밖의 폴더, 폴더 내부 연결과 필터를 함께 집계함', () => {
   const template = fs.readFileSync(new URL('../viewer/template.html', import.meta.url), 'utf8');
@@ -48,6 +48,31 @@ function graph(data) {
     d.arcs.map(c => [data.docs[Math.floor(c / 3)].path, c % 3]).sort()]).sort();
 }
 
+test('첫 웹 색인의 본문·코드·속성 선과 원문이 오프라인 및 저장 결과와 일치함', () => {
+  const root = makeProject();
+  writeConfig(root, { port: 4202 });
+  const cfg = loadConfig(root);
+  const a = '03-ideas/a.md', b = '02-study/b.md';
+  write(root, a, '---\ntype: rule\nrelated: [' + b + ', ' + a + ']\n---\n# </script>\n[대상](../02-study/b.md) [중복](../02-study/b.md) `02-study/b.md`');
+  write(root, b, '# 대상');
+  const web = build(cfg, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cfg.stateDir, 'graph-index-private.json'))).data, web);
+  const reopened = loadIndex(cfg).data;
+  assert.equal(reopened.changes.first, false);
+  assert.equal(reopened.prevBuiltAt, web.builtAt);
+  assert.deepEqual(reopened.docs, web.docs);
+  execFileSync(process.execPath, [builder, root, '--data-only']);
+  const offline = JSON.parse(fs.readFileSync(path.join(cfg.stateDir, 'data-private.json')));
+  const restored = web.docs.flatMap(d => d.arcs.map(c => ({
+    from: d.path, to: web.docs[Math.floor(c / 3)].path, kind: web.kinds[c % 3],
+  })));
+  assert.equal(web.edgeCount, 3);
+  assert.deepEqual(restored, offline.edges);
+  assert.deepEqual(web.docs.find(d => d.path === a).related, [b, a]);
+  assert.equal(web.docs.find(d => d.path === a).title, '</script>');
+  assert.equal(web.docs.find(d => d.path === b).text, undefined);
+});
+
 test('폴더 이동, 파일명 중복, 미해결 링크와 삭제 뒤 부분 갱신이 전체 빌드와 일치함', async () => {
   const root = makeProject();
   writeConfig(root, { port: 4202 });
@@ -80,6 +105,63 @@ test('폴더 이동, 파일명 중복, 미해결 링크와 삭제 뒤 부분 갱
   await patch([b]);
   write(root, a, '# 변경\n<!-- siloroot:depends 03-ideas/b.md -->');
   assert.equal(await preparePatch(cfg, loadIndex(cfg), [a]), null);
+});
+
+test('저장 색인은 검증한 문서만 보내며 변경 확인에는 해당 색인의 경로와 지문만 재사용함', async () => {
+  const root = makeProject('한글 __VIEWER_DATA__');
+  writeConfig(root, { port: 4203 });
+  const cfg = loadConfig(root), file = path.join(cfg.stateDir, 'graph-index-private.json');
+  const a = '02-study/a.md';
+  write(root, a, '# </script><script>throw 7348</script>\n');
+  build(cfg, true);
+  function check(fast) {
+    const page = {}, { data } = loadIndex(cfg, page);
+    assert.equal(Buffer.isBuffer(page.docs), fast);
+    const parts = [];
+    sendCachedPage({ write: s => parts.push(s), end: s => parts.push(s) }, data, page.docs);
+    const html = parts.join('');
+    assert(!html.includes('<script>throw 7348'));
+    const body = html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+    assert.deepEqual(JSON.parse(body), { ...data, checking: true });
+    assert.deepEqual(page.sync.data.docs, [{ path: a }]);
+    return page.sync;
+  }
+  const sync = check(true);
+  assert.deepEqual(await changedPaths(cfg, syncIndex(cfg, sync)), []);
+  write(root, a, '# 더 긴 내용으로 바뀜');
+  assert.deepEqual(await changedPaths(cfg, syncIndex(cfg, sync)), [a]);
+  const saved = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, JSON.stringify(JSON.parse(saved)));
+  assert.equal(syncIndex(cfg, sync), null);
+  check(false);
+  fs.writeFileSync(file, saved.replaceAll('\\u003c', '<'));
+  const snapshot = check(false);
+  fs.writeFileSync(path.join(cfg.stateDir, 'web-edits.jsonl'), '{}\n');
+  assert.equal(syncIndex(cfg, snapshot), null);
+  assert.equal(loadIndex(cfg, {}), null);
+});
+
+test('파일 대조는 폴더 이동, 같은 크기의 수정, 제외 경로와 너무 큰 파일을 구분함', async () => {
+  const root = makeProject();
+  writeConfig(root, { port: 4203 });
+  const cfg = loadConfig(root);
+  const a = '02-study/a.md', b = '02-study/set/b.md';
+  write(root, a, '원본');
+  write(root, b, '문서');
+  const file = path.join(root, a), fixed = new Date(1700000000000);
+  fs.utimesSync(file, fixed, fixed);
+  build(cfg, true);
+  const record = loadIndex(cfg);
+  write(root, '.tmp/hidden.md', '# 숨김');
+  write(root, 'node_modules/a.md', '# 제외');
+  assert.deepEqual(await changedPaths(cfg, record), []);
+  fs.renameSync(path.join(root, '02-study/set'), path.join(root, '02-study/moved'));
+  fs.renameSync(file, file + '.old');
+  write(root, a, '수정');
+  fs.utimesSync(file, fixed, fixed);
+  assert.deepEqual((await changedPaths(cfg, record)).sort(), [a, '02-study/moved/b.md', b]);
+  write(root, 'big.md', 'x'.repeat(2 * 1024 * 1024 + 1));
+  assert.equal(await changedPaths(cfg, record), null);
 });
 
 test('손상된 색인과 비교 기준 변경은 전체 빌드로 넘기고 원문 안의 태그는 실행하지 않음', () => {

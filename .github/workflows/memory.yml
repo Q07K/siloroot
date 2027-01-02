@@ -1,0 +1,52 @@
+name: Rust memory gates
+on:
+  pull_request:
+    paths:
+      - 'memory/**'
+      - '.github/workflows/memory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  memory:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: memory
+        shell: bash
+    env:
+      SILOROOT_BUILD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check && cargo test --locked --release --bin siloroot
+      - name: Run acceptance gates in order
+        run: |
+          set -e
+          for gate in 0 1 2 3 4 4_ranking 5 6 7 8 9 10 11; do
+            echo "Gate $gate"
+            cargo test --release --locked --test gates "gate$gate" -- --exact --test-threads=1 | tee gate.log
+            grep -q '1 passed' gate.log
+          done
+      - name: Check delivery and continuity across both hosts
+        run: |
+          cargo test --release --locked --test gates product:: -- --test-threads=1
+      - name: Build host artifacts
+        run: |
+          set -e
+          for host in codex claude; do
+            target/release/siloroot package --host "$host" --out "target/$host"
+            tar czf "target/siloroot-memory-$host.tar.gz" -C "target/$host" .
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memory-${{ matrix.os }}
+          path: memory/target/siloroot-memory-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14

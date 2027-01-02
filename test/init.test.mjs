@@ -301,7 +301,7 @@ function docsPages() {
     .filter((f) => f.endsWith('.md') && !/(^|\/)(node_modules|\.vitepress|public)\//.test(f));
 }
 
-test('docs/의 쪽은 한국어, 영어 두 벌이고 README가 가리킨다', () => {
+test('두 언어의 문서가 사이트 메뉴에 있으며 README에서 안내한다', () => {
   const pages = docsPages();
   const en = pages.filter((f) => f.startsWith('en/')).map((f) => f.slice(3));
   const ko = pages.filter((f) => !f.startsWith('en/'));
@@ -309,9 +309,15 @@ test('docs/의 쪽은 한국어, 영어 두 벌이고 README가 가리킨다', (
   assert.deepEqual(ko.slice().sort(), en.slice().sort(), '한국어 쪽과 영어 쪽(en/)이 짝을 이뤄야 한다');
   const readmeEn = fs.readFileSync(path.join(REPO, 'README.md'), 'utf8');
   const readmeKo = fs.readFileSync(path.join(REPO, 'README.ko.md'), 'utf8');
-  for (const f of ko.filter((x) => x !== 'index.md')) {
-    assert.ok(readmeKo.includes(`(docs/${f})`), `README.ko.md가 docs/${f}를 가리켜야 한다`);
-    assert.ok(readmeEn.includes(`(docs/en/${f})`), `README.md가 docs/en/${f}를 가리켜야 한다`);
+  const menu = fs.readFileSync(path.join(REPO, 'docs/.vitepress/config.mjs'), 'utf8');
+  for (const f of pages.filter(x=>!x.endsWith('index.md'))) {
+    assert.ok(menu.includes("'/"+f.slice(0,-3)+"'"), f);
+  }
+  for (const [prefix,readme] of [['',readmeKo],['en/',readmeEn]]) {
+    const site='https://q07k.github.io/siloroot/';
+    assert.ok(readme.includes('('+site+prefix+'guide/getting-started)'));
+    for(const [,slug] of readme.matchAll(/\]\(https:\/\/q07k\.github\.io\/siloroot\/([^#)]+)/g))
+      assert.ok(slug.startsWith(prefix) && pages.includes(slug+'.md'),slug);
   }
   // 링크는 상대 경로로 쓰고, 가리키는 파일이 있다. '/'로 시작하면 docs/public/의 파일이다
   for (const f of [...pages.map((x) => 'docs/' + x), 'README.md', 'README.ko.md']) {

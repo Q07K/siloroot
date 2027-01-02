@@ -47,6 +47,7 @@ for (const host of ['codex-hooks.json','hooks.json']) {
       const groups = hooks[input.hook_event_name].filter(g=>!g.matcher||new RegExp(g.matcher).test(input.tool_name));
       const hook = groups.flatMap(g=>g.hooks).find(h=>JSON.stringify(h).includes('guard.mjs'));
       assert(hook && !hook.async);
+      assert.equal(hook.timeout,60);
       const args = hook.args?.map(a=>a.replace('$'+'{CLAUDE_PLUGIN_ROOT}',repo));
       const r = spawnSync(hook.command,args||[],{shell:!args,cwd:root,input:JSON.stringify(input),
         env:{...process.env,PLUGIN_ROOT:repo,CLAUDE_PROJECT_DIR:root},encoding:'utf8',timeout:6000,windowsHide:true});

@@ -4,5 +4,11 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "scripts": { "test": "node --test --test-concurrency=1 \"test/**/*.test.mjs\"" }
+  "scripts": {
+    "build:engine": "node scripts/build-engine.mjs",
+    "preview": "node scripts/build-engine.mjs && node scripts/preview-check.mjs --archive",
+    "package:engine": "node scripts/build-engine.mjs && node scripts/package-engine.mjs",
+    "test:engine": "node scripts/build-engine.mjs && node --test test/engine.test.mjs test/work-brief.test.mjs test/decision-guard.test.mjs",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.mjs\""
+  }
 }

@@ -1,7 +1,8 @@
-// node test/graph-scale.mjs <설치본> <새 시험 폴더> [문서 수] [문서당 연결 수]
+// node test/graph-scale.mjs <설치본> <새 시험 폴더> [문서 수] [문서당 연결 수] [조작 중 CPU 감속 배수]
 // Chrome 경로는 CHROME_PATH, 선택적 playwright-core의 index.mjs는 PLAYWRIGHT_CORE로 지정한다.
 // 생성물은 결과와 함께 남긴다. 같은 폴더를 두 번 쓰지 않는다.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
@@ -10,8 +11,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { findFreePort } from '../lib/config.mjs';
 
-const [plugin, dest, count = '650', degree = '5'] = process.argv.slice(2);
-const n = Number(count), k = Number(degree);
+const [plugin, dest, count = '650', degree = '5', throttle = '1'] = process.argv.slice(2);
+const n = Number(count), k = Number(degree), cpu = Number(throttle);
+assert(Number.isFinite(cpu) && cpu >= 1, '감속 배수는 1 이상이어야 함');
 if (!plugin || !dest || !Number.isSafeInteger(n) || n < 650 || n > 100000 ||
     !Number.isSafeInteger(k) || k < 1 || k > 10) throw Error('설치본, 새 폴더, 문서 수 650~100000, 연결 수 1~10을 지정하세요.');
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE ?
@@ -63,7 +65,20 @@ async function memory() {
   return { renderer, ...JSON.parse(stdout) };
 }
 
-async function drag(p) {
+function cpuTimes() {
+  let total = 0, idle = 0;
+  for (const { times } of os.cpus()) {
+    idle += times.idle;
+    total += Object.values(times).reduce((a, b) => a + b);
+  }
+  return { total, idle };
+}
+function cpuUsage(before) {
+  const now = cpuTimes();
+  return now.total > before.total ? +(100 * (1 - (now.idle - before.idle) / (now.total - before.total))).toFixed(2) : null;
+}
+
+async function drag(p, retry = 0) {
   const start = await p.evaluate(async () => {
     const svg = document.querySelector('#gsvg');
     if (svg.dataset.renderer === 'webgl2') {
@@ -85,32 +100,64 @@ async function drag(p) {
   });
   assert(start, '끌 수 있는 점이 없음');
   await p.mouse.move(start.x, start.y);
+  // 이전 점이 아직 움직일 수 있으므로 실제로 잡은 점의 좌표를 추적한다.
+  await p.evaluate(() => {
+    window.grabbed = null;
+    document.addEventListener('pointerdown', e => {
+      if (document.querySelector('#gsvg').dataset.renderer === 'webgl2') { window.grabbed = 'gpu'; return; }
+      window.grabbed = e.target.closest('.nd')?.dataset.k;
+      if (window.grabbed == null) e.stopImmediatePropagation();
+    }, { capture: true, once: true });
+  });
   await p.mouse.down();
+  const hit = await p.evaluate(() => window.grabbed);
+  if (hit == null) {
+    await p.mouse.up();
+    assert(retry < 4, '움직이는 점을 잡지 못함');
+    return drag(p, retry + 1);
+  }
+  if (hit !== 'gpu') start.key = hit;
+  const before = cpuTimes();
+  let sample;
   try {
-    return await p.evaluate(({ x, y, key }) => new Promise(resolve => {
-      const svg = document.querySelector('#gsvg'), el = document.querySelector('.nd[data-k="' + key + '"]');
+    sample = await p.evaluate(({ x, y, key }) => new Promise(resolve => {
+      const svg = document.querySelector('#gsvg'), selector = '.nd[data-k="' + key + '"]';
       const frames = [], moves = new Set();
       let first, prev;
-      function step(t) {
+      function step() {
+        const t = performance.now();
         if (first === undefined) first = t;
         else frames.push(t - prev);
         prev = t;
         if (t - first >= 1800) {
           frames.sort((a, b) => a - b);
           return resolve({ rate: +(frames.length * 1000 / (t - first)).toFixed(1),
-            p95: +frames[Math.floor(frames.length * .95)].toFixed(1), moves: moves.size });
+            p95: +frames[Math.floor(frames.length * .95)].toFixed(1), moves: moves.size,
+            worst: +frames.at(-1).toFixed(1), gaps: frames.filter(ms => ms >= 50).length });
         }
         svg.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, buttons: 1, bubbles: true,
           clientX: x + 75 * Math.sin((t - first) / 250), clientY: y + 50 * Math.sin((t - first) / 150) }));
-        moves.add(svg.dataset.renderer === 'webgl2' ? window.calls.moves : el.getAttribute('transform'));
+        moves.add(svg.querySelector(selector)?.getAttribute('transform'));
         requestAnimationFrame(step);
       }
       requestAnimationFrame(step);
     }), start);
   } finally {
     await p.mouse.up();
-    await sleep(450);
   }
+  sample.release = await p.evaluate(() => new Promise(resolve => {
+    const first = performance.now();
+    let last = first, worst = 0;
+    function frame() {
+      const now = performance.now();
+      worst = Math.max(worst, now - last);
+      last = now;
+      if (now - first >= 600) resolve(Math.round(worst));
+      else requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }));
+  return { ...sample, retry, cpu: cpuUsage(before) };
 }
 
 async function checkChanges(p) {
@@ -237,34 +284,43 @@ try {
     await sleep(220);
   }
   result.back = median(result.returns);
+  result.cpu = cpu;
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
   for (let i = 0; i < 3; i++) {
     result.fps.push(await p.evaluate(() => new Promise(resolve => {
       const svg = document.querySelector('#gsvg'), rect = svg.getBoundingClientRect();
       const vp = document.querySelector('#vp'), frames = [], moves = new Set();
-      let start, prev;
+      let start, prev, amount = 0;
+      const full = window.calls?.full || 0;
       function step(t) {
         if (start === undefined) start = t;
         else frames.push(t - prev);
         prev = t;
-        if (t - start >= 1800) {
+        // 프레임 수와 무관하게 1~5배 확대와 축소를 두 번 반복한다.
+        const elapsed = Math.min(2400, t - start);
+        const next = Math.log(5) * (.5 - .5 * Math.cos(elapsed * Math.PI / 600));
+        svg.dispatchEvent(new WheelEvent('wheel', { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
+          deltaY: (amount - next) / .0016, cancelable: true, bubbles: true }));
+        amount = next;
+        moves.add(svg.style.transform || vp.getAttribute('transform'));
+        if (elapsed >= 2400) {
           frames.sort((a, b) => a - b);
           return resolve({ rate: +(frames.length * 1000 / (t - start)).toFixed(1),
-            p95: +frames[Math.floor(frames.length * .95)].toFixed(1), moves: moves.size });
+            p95: +frames[Math.floor(frames.length * .95)].toFixed(1), moves: moves.size,
+            full: (window.calls?.full || 0) - full });
         }
-        svg.dispatchEvent(new WheelEvent('wheel', { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
-          deltaY: Math.floor((t - start) / 300) % 2 ? 25 : -25, cancelable: true, bubbles: true }));
-        moves.add(vp.getAttribute('transform'));
         requestAnimationFrame(step);
       }
       requestAnimationFrame(step);
     })));
-    await sleep(200);
+    await sleep(650);
   }
   assert(result.fps.every(f => f.moves > 1));
   result.rate = median(result.fps.map(f => f.rate));
   result.heap2 = await heap();
   result.drag = [];
   for (let i = 0; i < 3; i++) result.drag.push(await drag(p));
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   assert(result.drag.every(f => f.moves > 1));
   result.dragFPS = median(result.drag.map(f => f.rate));
   await sleep(800);
@@ -273,7 +329,9 @@ try {
     assert.equal(result.draws.nodes, n);
     assert.equal(result.draws.bad, 0);
     assert.equal(result.draws.error, 0);
-    assert(result.draws.full > 0 && result.draws.frames > 6 && result.draws.moves > 3);
+    assert(result.draws.full > 0 && result.draws.frames > 6);
+    result.uploads = result.draws.moves;
+    assert(result.uploads >= result.drag.length);
     assert.equal(result.links, n * k);
   }
   result.memory = await memory();
@@ -282,7 +340,7 @@ try {
   await sleep(500);
   child = serve();
   await ready();
-  const warm = Date.now();
+  const warm = Date.now(), before = cpuTimes();
   const reload = await p.goto(url + '/#graph', { waitUntil: 'domcontentloaded', timeout: 240000 });
   assert(reload.ok());
   await p.waitForFunction(() => !!document.querySelector('#gsvg'));
@@ -290,8 +348,35 @@ try {
   result.warm = Date.now() - warm;
   result.cache = reload.headers()['x-siloroot-graph'];
   if (result.cache) {
+    await p.waitForFunction(() => performance.getEntriesByType('resource').some(e => e.name.endsWith('/api/graph-sync')), null, { timeout: 120000 });
     await p.waitForFunction(() => !document.querySelector('#meta').textContent.includes('확인 중'), null, { timeout: 120000 });
+    result.checked = Date.now() - warm;
+    result.checkCPU = cpuUsage(before);
+    result.syncWall = await p.evaluate(() => Math.round(performance.getEntriesByType('resource').find(e => e.name.endsWith('/api/graph-sync')).duration));
     assert.equal(await p.locator('#gall,#gfolders,#gscope').count(), 0);
+    if (result.canvas === 'canvas' && n <= 2000) {
+      // 중앙이 아닌 지점에서 확대해도 배경·문서·포인터가 같은 자리를 가리켜야 한다.
+      await sleep(500);
+      result.zoomCheck = await p.evaluate(async () => {
+        const svg = document.querySelector('#gsvg'), cv = document.querySelector('#glc');
+        const point = svg.querySelector('.nd .dot'), pos = () => {
+          const m = point.getScreenCTM();
+          return [m.e, m.f];
+        };
+        const r = svg.getBoundingClientRect(), x = Math.round(r.left + r.width * .4), y = Math.round(r.top + r.height * .6);
+        const wheel = deltaY => svg.dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY, cancelable: true }));
+        const pause = () => new Promise(resolve => setTimeout(resolve, 500));
+        const start = pos(), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        wheel(-300);
+        const during = pos(), both = !!svg.style.transform && cv.style.transform === svg.style.transform;
+        await pause();
+        const drift = dist(during, pos());
+        wheel(300);
+        await pause();
+        return { both, drift, restored: dist(start, pos()), settled: !svg.style.transform };
+      });
+      assert(result.zoomCheck.drift < 2 && result.zoomCheck.restored < 2 && result.zoomCheck.settled);
+    }
     if (n > 2000 && result.canvas !== 'webgl2') {
       const wheel = deltaY => p.evaluate(deltaY => {
         const svg = document.querySelector('#gsvg'), r = svg.getBoundingClientRect();

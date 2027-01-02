@@ -1,0 +1,20 @@
+[package]
+name = "siloroot"
+version = "0.8.26"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "siloroot"
+path = "rust/engine/main.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+ring = "0.17"
+chrono = { version = "0.4", default-features = false, features = ["std", "now", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value", "preserve_order"] }
+sha2 = "0.10"
+tempfile = "3"
