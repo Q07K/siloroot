@@ -2,6 +2,39 @@
 use super::*;
 
 #[test]
+fn a_short_question_needs_an_object_and_unit_in_one_live_statement() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    let rule = |id: &str, target: &str, value: &str| {
+        approve(
+            &p,
+            &key,
+            id,
+            json!({"target":target,"claim":id,"value":value,"path":format!("{target}.rs"),"evidence":"sample"}),
+        );
+    };
+    rule("box", "stock", "보관용 필름은 두 장");
+    rule("timer", "clock", "교체용 필름은 10초 대기");
+    rule("spare", "other", "여분 받침은 3장");
+    for host in ["codex", "claude"] {
+        let note = prompt(&p, host, "필름 몇 장?");
+        assert!(
+            note.contains("두 장") && !note.contains("10초") && !note.contains("3장"),
+            "{note}"
+        );
+        assert!(prompt(&p, host, "필름 몇 초?").contains("10초"));
+        assert!(prompt(&p, host, "필름 몇 번?").is_empty());
+        assert!(prompt(&p, host, "몇 장?").is_empty());
+    }
+    rule("transfer", "secondary", "운반용 필름은 4장");
+    assert!(prompt(&p, "claude", "필름 몇 장?").is_empty());
+    let hit = get(&p, &["recall", "--query", "필름 몇 초?"]);
+    assert_eq!(hit["decisions"], json!([]));
+    assert_eq!(hit["related_decisions"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn topic_conjunctions_do_not_let_recency_or_extra_description_break_a_tie() {
     let dir = tempdir().unwrap();
     let p = project(&dir);

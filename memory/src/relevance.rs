@@ -245,6 +245,54 @@ pub fn from_observation(discovery: &crate::concepts::Discovery, observation: &st
                 == 2)
 }
 
+// Very short questions may name a measure rather than another keyword.
+// Keep one-syllable counters only in this grammatical position. Do not
+// make every one-character overlap evidence for retrieval.
+fn asked_unit(prompt: &str) -> Option<&str> {
+    let mut words = prompt
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty());
+    let mut found = None;
+    while let Some(word) = words.next() {
+        let Some(suffix) = word.strip_prefix('몇') else {
+            continue;
+        };
+        let unit = if suffix.is_empty() {
+            words.next()?
+        } else {
+            suffix
+        };
+        if found.is_some() || unit.starts_with('몇') {
+            return None;
+        }
+        found = Some(stem(unit));
+    }
+    found
+}
+
+fn describes_measure(e: &Event, unit: &str) -> bool {
+    if e.unit == unit {
+        return true;
+    }
+    let mut numeral = false;
+    for word in e
+        .value
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        let suffix = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        if (numeral || suffix != word) && stem(suffix) == unit {
+            return true;
+        }
+        numeral = suffix.is_empty()
+            || matches!(
+                word,
+                "한" | "두" | "세" | "네" | "다섯" | "여섯" | "일곱" | "여덟" | "아홉" | "열"
+            );
+    }
+    false
+}
+
 // Include the signed rules for the matched task and file, plus both sides
 // of explicit exception links. Don't expand a match to unrelated paths.
 pub fn related<'a>(
@@ -277,6 +325,7 @@ pub fn related<'a>(
         .map(stem)
         .filter(|s| tokens.contains(s))
         .collect();
+    let measure = asked_unit(&q);
     let mut weak = BTreeSet::new();
     let mut anchored = false;
     for f in &live {
@@ -333,6 +382,15 @@ pub fn related<'a>(
             equivalents.insert((&e.target, &e.path));
         }
         if files.is_empty() && ordered.first().is_some_and(|s| terms.contains(s)) {
+            if let Some(unit) = measure {
+                // Both cues must occur in one signed statement. Keep the
+                // whole family only if this pair identifies one scope.
+                if ordered.first().is_some_and(|term| *term != unit) && describes_measure(e, unit) {
+                    anchored = true;
+                    weak.insert((&e.target, &e.path));
+                }
+                continue;
+            }
             // A lone interior word often describes a symptom shared by unrelated tasks.
             // Count all matching scopes for ambiguity, but require a topic boundary.
             let value = e.value.to_lowercase();
