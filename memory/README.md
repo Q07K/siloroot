@@ -20,6 +20,16 @@ The Rust core reads the current project snapshot locally. Neither a model server
 
 The second lookup is explicit and shared only. It never runs on every prompt. A sample cannot establish that a rule applies, a colleague agrees, a change shipped or a person learned it. The host must still inspect current evidence. Without shared terms or overlapping evidence, an indirect question can remain unanswered.
 
+### Interpreting unfamiliar wording
+
+The existing host can compare the user's description with the short samples from `recall --action topics`. If two independent phrases point to one source, pass the catalog revision, a short non-sensitive excerpt and the phrase pairs to `recall --action interpret` on standard input. Include competing interpretations in `matches`. For example, given a sample of “Surface finish must be matte” the host might propose this mapping.
+
+```json
+{"catalog":"<current catalog>","query":"Avoid glare on the outer layer","matches":[{"source":"<sample source>","pairs":[["outer layer","Surface"],["glare","matte"]]}]}
+```
+
+Rust checks literal spans in the supplied excerpt and samples. It cannot certify the excerpt's origin or semantic equivalence. It rejects stale catalogs, unsupported or excluded clues and competing file scopes. A single candidate uses the same file and topic checks as `brief`, including current exceptions, conflicts and evidence. A `review` or `clarify` response requires inspection. If the catalog is stale, inspect the change before forming a new hypothesis. Never interpret missing or partial output as approval. Use the actual file before editing. The interpretation is ephemeral. It grants no authorization, creates no synonyms and cannot select a checkpoint.
+
 For handoffs, the original signed observation can identify a plausible task even when the current title changed. This requires at least two clues in one observation. Competing matches need clarification. An unmatched resume can carry a team hint alongside the clarification, without a selected checkpoint. Check `work_via_observation`, `work_hint` and `work_ambiguous` before acting.
 
 A team may put a `related` link to an exact adopted rule ID in an open task or handoff. When a request matches that rule's content, `work_via_relation` records which active version led to the task. This lookup stops at one hop. It cannot select a task, change which file a rule governs or carry a reference over to the next version. If ordinary wording fits both the rule and the linked task, confirm the scope before continuing.

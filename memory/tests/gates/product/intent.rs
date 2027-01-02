@@ -131,7 +131,7 @@ fn a_repeat_requires_uncertainty_and_a_related_action_in_the_same_request() {
     }
 }
 
-fn withdraw(p: &Path, k: &str, id: &str) {
+pub(super) fn withdraw(p: &Path, k: &str, id: &str) {
     call(
         p,
         &["approve", "--key", k],

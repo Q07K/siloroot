@@ -807,6 +807,9 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     Ok(out)
 }
 pub fn command(a: &Args) -> Result<Value> {
+    if a.cmd == "recall" && a.get("action") == "interpret" {
+        return crate::grounding::interpret(a);
+    }
     if a.cmd == "recall" && a.get("action") == "topics" {
         ensure!(!a.has("private"), "shared discovery only");
         return crate::concepts::topics(&open(a, false)?, a);
