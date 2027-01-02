@@ -556,12 +556,35 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         let mut keys = BTreeSet::new();
         let mut conflicts = BTreeSet::new();
         let mut observations = BTreeMap::new();
+        let mut connections = BTreeMap::new();
         let look_at_reasons = target.is_empty()
             && path.is_empty()
             && hints.is_empty()
             && !overview
             && matches_prompt.is_empty()
             && !prompt.trim().is_empty();
+        // One hop from a rule named by its own content to an explicitly
+        // related work item. Never follow an exception sibling, superseded
+        // version, or topic label just because it's in the same rule group.
+        let anchors = if look_at_reasons {
+            related
+                .iter()
+                .copied()
+                .chain(
+                    facts
+                        .iter()
+                        .filter(|f| required.contains(f.event.id.as_str())),
+                )
+                .filter(|f| {
+                    f.actor.starts_with("owner:")
+                        && (crate::relevance::from_observation(&discovery, &f.event.value)
+                            || discovery.aligned(&f.event))
+                })
+                .map(|f| f.event.id.as_str())
+                .collect::<BTreeSet<_>>()
+        } else {
+            BTreeSet::new()
+        };
         for f in &tasks {
             let e = &f.event;
             if e.kind != "adopt" || retired.contains(&e.id) {
@@ -575,9 +598,25 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                 matches(e) || matches_prompt.iter().any(|t| t.event.id == e.id)
             };
             if !here && look_at_reasons {
+                if !request.permits(
+                    &format!("{} {} {} {}", e.target, e.claim, e.value, e.next).to_lowercase(),
+                ) {
+                    continue;
+                }
                 let evidence = proposal_evidence(c, &e.id)?;
                 if crate::relevance::from_observation(&discovery, &evidence) {
                     observations.insert(e.id.as_str(), evidence);
+                }
+                if f.actor.starts_with("owner:") && e.work_state != "resolved" {
+                    let via = e
+                        .links
+                        .iter()
+                        .filter(|l| l.relation == "related" && anchors.contains(l.to.as_str()))
+                        .map(|l| l.to.as_str())
+                        .collect::<BTreeSet<_>>();
+                    if !via.is_empty() {
+                        connections.insert(e.id.as_str(), via);
+                    }
                 }
             }
             if !here {
@@ -588,11 +627,14 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             }
             pending.push(e);
         }
-        if pending.is_empty() && !observations.is_empty() {
+        if pending.is_empty() && (!observations.is_empty() || !connections.is_empty()) {
             let candidates = tasks
                 .iter()
                 .map(|f| &f.event)
-                .filter(|e| observations.contains_key(e.id.as_str()))
+                .filter(|e| {
+                    observations.contains_key(e.id.as_str())
+                        || connections.contains_key(e.id.as_str())
+                })
                 .collect::<Vec<_>>();
             // Don't silently resolve competing explanations or hide
             // conflicting versions by showing only the matching revision.
@@ -611,7 +653,12 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                         pending.push(e);
                     }
                 }
-                out["work_via_observation"] = json!(&candidate.id);
+                if !connections.is_empty() {
+                    out["work_via_relation"] = json!(connections);
+                }
+                if !observations.is_empty() {
+                    out["work_via_observation"] = json!(&candidate.id);
+                }
             } else {
                 out["work_ambiguous"] = json!(true);
             }

@@ -56,9 +56,8 @@ impl Args {
                 "--private" | "--json" => "true".into(),
                 "--root" | "--target" | "--query" | "--as-of" | "--known-at" | "--revision"
                 | "--owner" | "--source" | "--key" | "--action" | "--audience" | "--port"
-                | "--out" | "--host" | "--team" | "--schema" | "--path" | "--limit" | "--scope" => {
-                    it.next().ok_or_else(|| anyhow::anyhow!("missing option"))?
-                }
+                | "--out" | "--host" | "--team" | "--schema" | "--path" | "--limit" | "--scope"
+                | "--cursor" => it.next().ok_or_else(|| anyhow::anyhow!("missing option"))?,
                 _ => bail!("unsupported option"),
             };
             ensure!(
@@ -69,6 +68,10 @@ impl Args {
         ensure!(
             !a.has("schema") || a.get("schema") == "1",
             "unsupported schema"
+        );
+        ensure!(
+            !a.has("cursor") || (a.cmd == "recall" && a.get("action") == "topics"),
+            "cursor requires recall --action topics"
         );
         a.root = if a.has("root") {
             PathBuf::from(a.get("root")).canonicalize()?

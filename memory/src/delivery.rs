@@ -222,6 +222,14 @@ pub fn assignments(v: &Value) -> Vec<String> {
         lines.push(
             "같은 근거에 해당하는 팀 업무가 여러 건입니다. 업무 범위를 먼저 확인하세요.".into(),
         );
+    } else if let Some(links) = v["work_via_relation"].as_object() {
+        let source = links
+            .values()
+            .flat_map(|ids| ids.as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .next()
+            .unwrap_or_default();
+        lines.push(format!("관련 팀 업무 후보 · 기준 {source}에 연결된 기록입니다. 대상을 확인하기 전에 재개하거나 승인하지 마세요."));
     } else if v["work_via_observation"].is_string() || v["work_hint"] == true {
         lines.push("관련 팀 업무 후보 · 적용 대상과 담당자 확인 필요. 이 후보로 작업을 재개하거나 승인하지 마세요.".into());
     }

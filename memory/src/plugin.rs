@@ -127,6 +127,8 @@ fn handoff(r: &Value) -> Vec<String> {
             "인계 후 다른 파일을 편집했지만 작업 이유가 기록되지 않았습니다."
         } else if r["reason"] == "ambiguous" {
             "여러 작업이 같은 정도로 일치합니다."
+        } else if r["reason"] == "related-work" {
+            "조건이 일치하는 기준에 별도 팀 업무가 연결돼 있습니다."
         } else {
             "요청한 작업을 찾지 못했습니다."
         };
@@ -134,6 +136,10 @@ fn handoff(r: &Value) -> Vec<String> {
             "SiloRoot Rust {BUILD} · 작업 선택 보류. {why} 대상을 확인하기 전에는 작업을 진행하지 마세요. 작업명이나 파일 경로를 요청하세요."
         )];
         lines.extend(crate::delivery::assignments(r));
+        if r["reason"] == "related-work" {
+            lines.extend(crate::delivery::rules(r));
+            lines.extend(crate::delivery::reviews(r));
+        }
         return lines;
     }
     if r["state"] == "empty" {

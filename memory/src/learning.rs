@@ -218,6 +218,7 @@ fn check_next(source: &Event, matched: &Signals) -> String {
 struct Anchor<'a> {
     event: Option<&'a Event>,
     keys: Signals,
+    terms: crate::concepts::Matches,
     // Only follow an exact, active signed reference one step beyond the
     // selected statement. Never pool independent weak hits across tasks.
     via: Vec<String>,
@@ -228,17 +229,18 @@ fn anchors<'a>(
     q: &str,
     active: &BTreeMap<&str, &'a Fact>,
     view: &Value,
-    glossary: &BTreeMap<String, BTreeSet<String>>,
+    discovery: &crate::concepts::Discovery,
     task_evidence: &BTreeMap<&str, &str>,
 ) -> Vec<Anchor<'a>> {
     let mut rows = Vec::new();
     if !q.is_empty() {
         let mut keys = cues(q);
-        keys.extend(glossary.keys().cloned());
+        keys.extend(discovery.query.keys().cloned());
         if keys.len() >= 2 {
             rows.push(Anchor {
                 event: None,
                 keys,
+                terms: discovery.query.clone(),
                 via: vec![],
             });
         }
@@ -280,8 +282,26 @@ fn anchors<'a>(
             rows.push(Anchor {
                 event: Some(e),
                 keys: base.clone(),
+                terms: Default::default(),
                 via: vec![],
             });
+        }
+        // Looking up a named task may supply no text beyond its ID. The
+        // observation can still carry the team's approved vocabulary. Treat
+        // each field as a separate witness and retain the specific aliases.
+        if signed(f) {
+            for field in std::iter::once(e.value.as_str()).chain(task_evidence.get(id).copied()) {
+                let terms = discovery.book.find(field);
+                if terms.len() < 2 {
+                    continue;
+                }
+                rows.push(Anchor {
+                    event: Some(e),
+                    keys: terms.keys().cloned().collect(),
+                    terms,
+                    via: vec![],
+                });
+            }
         }
         for edge in &e.links {
             if !matches!(
@@ -299,6 +319,7 @@ fn anchors<'a>(
                 rows.push(Anchor {
                     event: Some(e),
                     keys,
+                    terms: Default::default(),
                     via: vec![edge.to.clone()],
                 });
             }
@@ -346,7 +367,7 @@ pub fn suggest(
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|w| w["work_state"] != "resolved")
+        .filter(|w| w["work_state"] != "resolved" && view.get("work_via_relation").is_none())
         .filter_map(|w| Some((w["id"].as_str()?, w["proposal_evidence"].as_str()?)))
         .collect();
     let triggers = anchors(
@@ -354,7 +375,7 @@ pub fn suggest(
         &request.positive,
         &active,
         view,
-        glossary,
+        discovery,
         &task_evidence,
     );
     if triggers.is_empty() {
@@ -524,8 +545,7 @@ pub fn suggest(
         let anchor_id = anchor.event.map(|e| e.id.as_str());
         let terms = matched
             .iter()
-            .filter(|_| anchor_id.is_none())
-            .filter_map(|k| glossary.get(k))
+            .filter_map(|k| anchor.terms.get(k))
             .flatten()
             .chain(matched.iter().filter_map(|k| from_source.get(k)).flatten())
             .collect::<BTreeSet<_>>();

@@ -463,3 +463,179 @@ fn signed_observation_can_suggest_a_handoff_but_not_select_or_enforce_it() {
     withdraw(&p, &k, "sample");
     assert!(prompt(&p, "codex", q).is_empty());
 }
+
+#[test]
+fn a_peer_can_reuse_the_vocabulary_inside_a_handoff_without_retyping_it() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let peer = d.path().join("other");
+    std::fs::create_dir(&peer).unwrap();
+    let signer = get(&p, &["init"]);
+    get(
+        &peer,
+        &[
+            "init",
+            "--team",
+            "shop",
+            "--owner",
+            signer["owner"].as_str().unwrap(),
+        ],
+    );
+    let sync = || {
+        call(
+            &peer,
+            &["team", "--action", "receive"],
+            get(&p, &["team", "--action", "publish", "--key", &k]),
+            true,
+        );
+    };
+    for (id, word, key) in [("w1", "무지갯빛", "optics"), ("w2", "탁해진", "clarity")] {
+        approve(
+            &p,
+            &k,
+            id,
+            json!({"target":"surface","category":"knowledge","claim":"signal.alias","value":word,
+            "links":[{"relation":"signal","to":key}],"evidence":"검사팀이 확인한 표현"}),
+        );
+    }
+    approve(
+        &p,
+        &k,
+        "lens",
+        json!({"target":"window","category":"experience","claim":"report",
+        "value":"도포 순서에 따라 반사율 편차 발생","evidence":"검사 기록","next":"도포 공정부터 확인",
+        "links":[{"relation":"signal","to":"optics"},{"relation":"signal","to":"clarity"}]}),
+    );
+    let task = |target: &str, claim: &str, evidence: &str| {
+        json!({"target":target,"category":"task",
+        "work_state":"open","owner":"시편 담당","claim":claim,"value":"잔류물 조사","evidence":evidence,"next":"시료 확보"})
+    };
+    approve(
+        &p,
+        &k,
+        "tray",
+        task("ceramic", "inspection", "탁해진 표면에 무지갯빛 띠 확인"),
+    );
+    approve(&p, &k, "half1", task("split", "abc", "탁해진 표면"));
+    approve(&p, &k, "half2", task("split", "def", "무지갯빛 띠 확인"));
+    sync();
+    let recall = || get(&peer, &["recall", "--target", "ceramic"]);
+    let r = recall();
+    assert_eq!(r["lessons"][0]["source"], "lens");
+    assert_eq!(r["lessons"][0]["anchor"], "tray");
+    assert_eq!(r["lessons"][0]["terms"], json!(["w1", "w2"]));
+    assert_eq!(r["decisions"], json!([]));
+    assert_eq!(
+        get(&peer, &["recall", "--target", "split"])["lessons"],
+        json!([])
+    );
+    for host in ["claude", "codex"] {
+        assert!(prompt(&peer, host, "ceramic").contains("도포 공정부터 확인"));
+    }
+    withdraw(&p, &k, "w1");
+    sync();
+    assert_eq!(recall()["lessons"], json!([]));
+    call(
+        &peer,
+        &["reflect", "--target", "ceramic"],
+        json!({"id":r["lessons"][0]["id"],"status":"useful","reason":"stale"}),
+        false,
+    );
+}
+
+#[test]
+fn a_signed_relation_to_a_rule_can_locate_a_question_but_never_select_work() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    approve(
+        &p,
+        &k,
+        "rig",
+        json!({"target":"studio","path":"rig.rs","claim":"test","value":"커튼 장력 확인 후 촬영","evidence":"운영 지침"}),
+    );
+    let policy = || get(&p, &["brief", "--path", "rig.rs"]);
+    let before = policy();
+    let linked = |to: &str| {
+        json!({"target":"fixture","category":"task","work_state":"open","owner":"설치팀",
+        "claim":"visit","next":"입장 일정 확인","value":"지지대 수리","evidence":"나사 손상","links":[{"relation":"related","to":to}]})
+    };
+    approve(&p, &k, "repair", linked("rig"));
+    let q = "커튼 장력 점검해줘";
+    let recall = || get(&p, &["recall", "--query", q]);
+    let v = recall();
+    assert_eq!(v["team_work"][0]["id"], "repair");
+    assert_eq!(v["work_via_relation"], json!({"repair":["rig"]}));
+    assert_eq!(v["decisions"], json!([]));
+    assert_eq!(v["blockers"], json!([]));
+    assert_eq!(policy()["policy_id"], before["policy_id"]);
+    assert_eq!(policy()["team_work"], json!([]));
+    for h in ["codex", "claude"] {
+        let msg = prompt(&p, h, q);
+        assert!(
+            msg.contains("설치팀") && msg.contains("후보") && msg.contains("rig"),
+            "{msg}"
+        );
+        assert!(!prompt(&p, h, "커튼 장력 점검해줘. 지지대 수리는 제외해줘.").contains("설치팀"));
+    }
+    let r = get(&p, &["resume", "--query", q]);
+    assert_eq!(r["state"], "clarify");
+    assert_eq!(r["reason"], "related-work");
+    assert_eq!(r["team_work"][0]["id"], "repair");
+    assert!(r.get("checkpoint").is_none());
+    assert_eq!(
+        get(&p, &["resume", "--target", "studio"])["checkpoint"]["event"]["id"],
+        "rig"
+    );
+    assert_eq!(
+        get(&p, &["resume", "--query", "studio 이어서 하자"])["checkpoint"]["event"]["id"],
+        "rig"
+    );
+    for h in ["codex", "claude"] {
+        let m = prompt(&p, h, "커튼 장력 이어서 하자");
+        assert!(
+            m.contains("선택 보류") && m.contains("설치팀") && m.contains("커튼 장력 확인 후 촬영"),
+            "{m}"
+        );
+    }
+    withdraw(&p, &k, "rig");
+    assert_eq!(recall()["team_work"], json!([]));
+    approve(
+        &p,
+        &k,
+        "another",
+        json!({"target":"studio","path":"rig.rs","claim":"test","value":"커튼 장력 재검사","evidence":"개정"}),
+    );
+    assert_eq!(recall()["team_work"], json!([]));
+}
+
+#[test]
+fn reviewed_topic_pages_stop_when_the_catalog_changes() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    for key in ["amber", "gold", "violet"] {
+        approve(
+            &p,
+            &k,
+            key,
+            json!({"target":key,"path":format!("{key}.rs"),"claim":"ink","value":"approved pigment","evidence":"record"}),
+        );
+    }
+    let args = ["recall", "--action", "topics", "--limit", "2"];
+    let first = get(&p, &args);
+    let cursor = first["next_cursor"].as_str().expect("more topics");
+    let mut next = args.to_vec();
+    next.extend(["--cursor", cursor]);
+    let second = get(&p, &next);
+    assert_eq!(second["partial"], false);
+    assert!(second["next_cursor"].is_null());
+    assert_eq!(second["topics"][0]["target"], "violet");
+    let mut different = next.clone();
+    different.extend(["--query", "pigment"]);
+    call(&p, &different, Value::Null, false);
+    withdraw(&p, &k, "gold");
+    call(&p, &next, Value::Null, false);
+    assert_eq!(get(&p, &args)["partial"], false);
+}

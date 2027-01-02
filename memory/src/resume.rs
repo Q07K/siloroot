@@ -454,7 +454,53 @@ pub fn read(a: &Args) -> Result<Value> {
     );
     let c = open(a, false)?;
     let tx = c.unchecked_transaction()?;
-    let (selected, reason) = latest(&tx, a.get("target"), a.get("path"), a.get("query"))?;
+    let (mut selected, mut reason) = latest(&tx, a.get("target"), a.get("path"), a.get("query"))?;
+    // A rule whose text happens to match is a weaker continuation than
+    // a named checkpoint. If it points to an outstanding task through an
+    // explicit reviewed relationship, show both and let the user choose.
+    let q = a.get("query");
+    let text_only = selected.as_ref().is_some_and(|f| {
+        f.event.kind == "adopt"
+            && f.event.work_state.is_empty()
+            && !q.is_empty()
+            && !topic(&crate::intent::Request::parse(q).positive.to_lowercase())
+                .0
+                .contains(token(&f.event.target.to_lowercase()))
+    });
+    let mut context = None;
+    if (reason == "unmatched" || text_only)
+        && !a.has("private")
+        && !reviewing(q)
+        && pr_numbers(q).is_empty()
+        && a.get("path").is_empty()
+        && a.get("target").is_empty()
+        && crate::relevance::file_hints(q).is_empty()
+    {
+        let mut hint = Args {
+            root: a.root.clone(),
+            cmd: "resume".into(),
+            ..Default::default()
+        };
+        hint.opts.insert("query".into(), q.into());
+        let v = query::view(&tx, &hint)?;
+        if let Some(f) = &selected
+            && (v["work_ambiguous"] == true
+                || v["work_via_relation"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|links| links.values())
+                    .flat_map(|ids| ids.as_array().into_iter().flatten())
+                    .any(|id| id == &f.event.id))
+        {
+            reason = if v["work_ambiguous"] == true {
+                "ambiguous"
+            } else {
+                "related-work"
+            };
+            selected = None;
+        }
+        context = Some(v);
+    }
     let Some(f) = selected else {
         let state = if reason.is_empty() {
             "empty"
@@ -466,28 +512,27 @@ pub fn read(a: &Args) -> Result<Value> {
         let mut result = json!({"build":BUILD,"state":state,"reason":reason,"scope":scope(a),"decisions":[],"blockers":[]});
         // A reviewed handoff can supply a clarification hint. Never let
         // discovery choose a checkpoint or authorize an edit.
-        if reason == "unmatched"
-            && !a.has("private")
-            && !reviewing(a.get("query"))
-            && pr_numbers(a.get("query")).is_empty()
-            && a.get("path").is_empty()
-            && a.get("target").is_empty()
-            && crate::relevance::file_hints(a.get("query")).is_empty()
-        {
-            let mut hint = Args {
-                root: a.root.clone(),
-                cmd: "resume".into(),
-                ..Default::default()
-            };
-            hint.opts.insert("query".into(), a.get("query").into());
-            let v = query::view(&tx, &hint)?;
+        if let Some(v) = context {
+            if reason == "related-work" {
+                result["related_decisions"] = v["related_decisions"].clone();
+                result["unresolved_exceptions"] = v["unresolved_exceptions"].clone();
+            }
+            if v["work_ambiguous"] == true {
+                result["work_ambiguous"] = json!(true);
+            }
             if v["team_work"].as_array().is_some_and(|a| a.len() == 1)
                 && v["work_conflicts"] == json!([])
             {
                 result["work_hint"] = json!(true);
                 result["team_work"] = v["team_work"].clone();
-                if let Some(info) = v.get("vocabulary_matches") {
-                    result["vocabulary_matches"] = info.clone()
+                for key in [
+                    "vocabulary_matches",
+                    "work_via_observation",
+                    "work_via_relation",
+                ] {
+                    if let Some(info) = v.get(key) {
+                        result[key] = info.clone()
+                    }
                 }
             }
         }
