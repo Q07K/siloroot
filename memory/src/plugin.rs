@@ -408,7 +408,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         "unknown"
     };
     if event == "SessionStart" {
-        notes.push(format!("SiloRoot Rust {BUILD} · {mode} · {}. 작업 전 brief --path <file> 또는 recall --query <terms> 사용. 후보는 참고 근거임. 작업 재개 시 resume 사용. 셸로 변경한 파일은 audit로 별도 확인. 편집 후에는 파일 지문과 검사 수치만 자동 기록됨. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {{target,summary,evidence,next,path,notes:[{{kind,claim,value,reason}}]}}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 기존 미결은 자동 유지됨. 새 질문만 추가. questions --target <업무>로 조회. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.",env::current_exe()?.display()));
+        notes.push(format!("SiloRoot Rust {BUILD} · {mode} · {}. 작업 전 brief --path <file> 또는 recall --query <terms> 사용. 후보는 참고 근거임. 표현이 달라 업무를 못 찾으면 recall --action topics로 공유 주제만 찾아 범위·예외 재조회. 여러 대상이면 먼저 확인. 작업 재개 시 resume 사용. 셸로 변경한 파일은 audit로 별도 확인. 편집 후에는 파일 지문과 검사 수치만 자동 기록됨. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {{target,summary,evidence,next,path,notes:[{{kind,claim,value,reason}}]}}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 기존 미결은 자동 유지됨. 새 질문만 추가. questions --target <업무>로 조회. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.",env::current_exe()?.display()));
         if let Some(text) = response_conventions(&a)? {
             notes.push(text);
         }

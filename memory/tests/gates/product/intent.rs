@@ -127,3 +127,231 @@ fn a_repeat_requires_uncertainty_and_a_related_action_in_the_same_request() {
         );
     }
 }
+
+fn withdraw(p: &Path, k: &str, id: &str) {
+    call(
+        p,
+        &["approve", "--key", k],
+        json!({"kind":"withdraw","id":format!("off-{id}"),"replaces":id,"subject":format!("prop-{id}"),"evidence":"terminology changed"}),
+        true,
+    );
+}
+
+#[test]
+fn vocabulary_proof_bridges_one_reviewed_statement_at_a_time_across_replicas() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let b = d.path().join("peer");
+    std::fs::create_dir(&b).unwrap();
+    let signer = get(&p, &["init"]);
+    get(
+        &b,
+        &[
+            "init",
+            "--team",
+            "shop",
+            "--owner",
+            signer["owner"].as_str().unwrap(),
+        ],
+    );
+    let sync = || {
+        call(
+            &b,
+            &["team", "--action", "receive"],
+            get(&p, &["team", "--action", "publish", "--key", &k]),
+            true,
+        );
+    };
+    let word = |term: &str, key: &str| {
+        json!({"category":"knowledge","claim":"signal.alias","target":"factory","value":term,
+        "links":[{"relation":"signal","to":key}],"evidence":"검토한 공정 용어"})
+    };
+    let q = "막대가 떨리면서 물방울이 생긴 문제를 살펴봐";
+    for (id, label, meaning) in [
+        ("a1", "막대가 떨리면서", "motion"),
+        ("a2", "물방울", "moisture"),
+        ("a3", "결로", "moisture"),
+        ("a4", "진동", "motion"),
+    ] {
+        approve(&p, &k, id, word(label, meaning));
+    }
+    approve(
+        &p,
+        &k,
+        "standard",
+        json!({"target":"oven","path":"oven.rs","category":"policy","claim":"process",
+        "value":"진동과 결로 동시 발생 시 가동 중지","evidence":"안전규정"}),
+    );
+    approve(
+        &p,
+        &k,
+        "handover",
+        json!({"target":"process","category":"task","work_state":"open","owner":"제어반",
+        "claim":"investigation","value":"센서 교체 보류","evidence":"계측지 검토","next":"부품 상태 확인",
+        "links":[{"relation":"signal","to":"moisture"},{"relation":"signal","to":"motion"}]}),
+    );
+    for (id, feature) in [("isolated1", "moisture"), ("isolated2", "motion")] {
+        approve(
+            &p,
+            &k,
+            id,
+            json!({"target":"unlinked","category":"task","work_state":"open","owner":"단서부족",
+            "claim":id,"value":"단독 확인","evidence":"일지","next":"보류","links":[{"relation":"signal","to":feature}]}),
+        );
+    }
+    call(
+        &b,
+        &["record"],
+        json!({"id":"observation","kind":"experience","target":"crane","claim":"report",
+        "value":"진동과 결로가 있었다","evidence":"과거 단자 파손","next":"배선 확인"}),
+        true,
+    );
+    sync();
+    let r = get(&b, &["recall", "--query", q]);
+    assert_eq!(r["decisions"], json!([]));
+    assert_eq!(r["blockers"], json!([]));
+    assert_eq!(r["related_decisions"][0]["event"]["id"], "standard");
+    assert_eq!(
+        r["vocabulary_matches"]["standard"]["motion"],
+        json!(["a1", "a4"])
+    );
+    assert_eq!(r["lessons"][0]["terms"], json!(["a1", "a2", "a3", "a4"]));
+    for host in ["codex", "claude"] {
+        let msg = prompt(&b, host, q);
+        assert!(
+            msg.contains("가동 중지")
+                && msg.contains("제어반")
+                && msg.contains("배선 확인")
+                && !msg.contains("단서부족"),
+            "{msg}"
+        );
+    }
+    assert_eq!(
+        get(&b, &["brief", "--path", "notes.rs", "--query", q])["decisions"],
+        json!([])
+    );
+    approve(&p, &k, "collision", word("물방울", "drop"));
+    sync();
+    for action in ["ambiguity", "withdrawal"] {
+        if action == "withdrawal" {
+            withdraw(&p, &k, "collision");
+            withdraw(&p, &k, "a2");
+            sync();
+        }
+        let after = get(&b, &["recall", "--query", q]);
+        for key in ["team_work", "related_decisions", "lessons"] {
+            assert_eq!(after[key], json!([]), "{action} {key}");
+        }
+    }
+    assert_eq!(
+        get(&b, &["brief", "--path", "oven.rs"])["decisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn discovery_is_explicit_and_never_certifies_the_sample() {
+    let dir = tempdir().unwrap();
+    let p = project(&dir);
+    let k = owner(&p);
+    get(&p, &["init", "--private"]);
+    for id in ["first", "second", "inactive"] {
+        approve(
+            &p,
+            &k,
+            id,
+            json!({"target":id,"claim":"height","path":format!("{id}.rs"),"value":format!("shelf {id} height"),"evidence":"internal proof"}),
+        );
+    }
+    withdraw(&p, &k, "inactive");
+    for args in [&["record"][..], &["record", "--private"][..]] {
+        call(
+            &p,
+            args,
+            json!({"id":"sensitive","kind":"question","target":"shelf","claim":"note","value":"unreviewed","evidence":"hidden material"}),
+            true,
+        );
+    }
+    let args = ["recall", "--action", "topics"];
+    let r = get(&p, &args);
+    assert_eq!(r["authority"], "discovery-only");
+    assert_eq!(r["topics"].as_array().unwrap().len(), 2);
+    for omit in [
+        "inactive",
+        "unreviewed",
+        "hidden material",
+        "internal proof",
+    ] {
+        assert!(!r.to_string().contains(omit));
+    }
+    assert_eq!(
+        get(&p, &["recall", "--action", "topics", "--limit", "1"])["partial"],
+        true
+    );
+    assert_eq!(
+        get(&p, &["recall", "--action", "topics", "--query", "second"])["topics"][0]["target"],
+        "second"
+    );
+    for bad in ["--private", "--audience", "--as-of"] {
+        let mut a = args.to_vec();
+        a.push(bad);
+        if bad != "--private" {
+            a.push("customer")
+        }
+        call(&p, &a, Value::Null, false);
+    }
+    assert!(prompt(&p, "claude", "산들바람").is_empty());
+}
+
+#[test]
+fn transfers_an_action_only_with_its_object_and_a_unique_scope() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let revision = |name: &str, value: &str| {
+        approve(
+            &p,
+            &k,
+            name,
+            json!({"target":name,"claim":"routine","path":format!("{name}.rs"),"value":value,"evidence":"policy"}),
+        )
+    };
+    revision("hub", "교대 시 제어기 중지 절차");
+    revision("line", "매주 냉각기 중지 절차");
+    let text = "야간에는 제어기를 비활성화해 줘";
+    let r = get(&p, &["recall", "--query", text]);
+    assert_eq!(r["related_decisions"][0]["event"]["id"], "hub");
+    assert_eq!(r["decisions"], json!([]));
+    assert!(prompt(&p, "codex", "야간에는 차단기를 비활성화해 줘").is_empty());
+    revision("alt", "출하 시 제어기 일시정지 절차");
+    assert!(prompt(&p, "codex", text).is_empty());
+}
+
+#[test]
+fn a_custom_time_span_can_teach_without_becoming_a_new_policy() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    for (claim, n) in [("required", "90"), ("available", "45")] {
+        approve(
+            &p,
+            &k,
+            claim,
+            json!({"target":"generator","claim":format!("span.fuel.{claim}"),"value":n,"unit":"minutes","evidence":"site log"}),
+        );
+    }
+    let q = "검품이 가능한 날은 두 달이지만 검체는 3주 뒤 폐기해. 어떻게 될까?";
+    let r = get(&p, &["recall", "--query", q]);
+    assert_eq!(r["lessons"][0]["differences"], json!(["fuel"]));
+    assert_eq!(r["lessons"][0]["authority"], "review-only");
+    assert_eq!(r["decisions"], json!([]));
+    assert_eq!(r["reviews"], json!([]));
+    let e = r["lessons"][0]["evidence"].as_str().unwrap();
+    assert!(e.contains("가용 기간") && !e.contains("중복 방지"));
+    withdraw(&p, &k, "available");
+    assert_eq!(get(&p, &["recall", "--query", q])["lessons"], json!([]));
+}

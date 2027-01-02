@@ -82,14 +82,154 @@ fn words(s: &str) -> BTreeSet<&str> {
         .collect()
 }
 
+// Generic transformations, deliberately independent of the project objects.
+// A predicate alone can never select a rule. It has to agree with a distinct,
+// literal entity in the same live statement, and identify a unique scope.
+fn change(term: &str) -> Option<&'static str> {
+    let families: &[(&str, &[&str])] = &[
+        (
+            "disable",
+            &[
+                "비활성",
+                "중지",
+                "중단",
+                "휴면",
+                "일시정지",
+                "비가동",
+                "deactivat",
+                "suspend",
+                "inactive",
+                "dormant",
+                "disable",
+                "pause",
+            ],
+        ),
+        (
+            "enable",
+            &[
+                "활성화",
+                "재개",
+                "재가동",
+                "활성",
+                "enable",
+                "reactivat",
+                "resume",
+                "unpause",
+            ],
+        ),
+        (
+            "recover",
+            &[
+                "복원", "복구", "되돌", "되살", "복귀", "rollback", "revert", "restore", "recover",
+            ],
+        ),
+        (
+            "discard",
+            &[
+                "삭제", "제거", "파기", "지우", "지워", "폐기", "말소", "delete", "purge",
+                "remove", "erase",
+            ],
+        ),
+        (
+            "create",
+            &[
+                "신규",
+                "생성",
+                "만들",
+                "개설",
+                "신설",
+                "create",
+                "provision",
+            ],
+        ),
+        (
+            "prolong",
+            &[
+                "연장", "늘리", "늘려", "늦추", "늦춰", "미루", "미뤄", "extend", "prolong",
+                "postpone",
+            ],
+        ),
+        (
+            "reduce",
+            &[
+                "단축", "축소", "앞당", "줄이", "줄여", "shorten", "decreas", "shrink", "reduce",
+            ],
+        ),
+        (
+            "delay",
+            &[
+                "지연",
+                "느려",
+                "느리",
+                "느린",
+                "오래걸",
+                "latency",
+                "slow",
+                "delay",
+            ],
+        ),
+        (
+            "retain",
+            &[
+                "보관", "보존", "저장", "남겨", "남기", "retain", "store", "persist", "preserve",
+            ],
+        ),
+        (
+            "deny",
+            &[
+                "금지", "차단", "불허", "막아", "거부", "deny", "block", "reject", "prohibit",
+            ],
+        ),
+        (
+            "grant",
+            &["허용", "승인", "permit", "grant", "approve", "allow"],
+        ),
+        ("rename", &["개명", "rename", "명칭변경"]),
+        (
+            "locate",
+            &[
+                "탐색", "검색", "찾아", "찾을", "조회", "찾는", "locate", "search", "find",
+                "lookup",
+            ],
+        ),
+        (
+            "move",
+            &[
+                "이동", "이전", "옮기", "옮겨", "이관", "relocate", "move", "migrate",
+            ],
+        ),
+        (
+            "reissue",
+            &[
+                "재생성",
+                "재발",
+                "재출력",
+                "재인쇄",
+                "reissue",
+                "regenerate",
+                "reprint",
+            ],
+        ),
+    ];
+    families
+        .iter()
+        .find(|(_, verbs)| verbs.iter().any(|v| term.starts_with(v)))
+        .map(|(id, _)| *id)
+}
+
+fn transitions(words: &BTreeSet<&str>) -> BTreeSet<&'static str> {
+    words.iter().filter_map(|word| change(word)).collect()
+}
+
 // Include the signed rules for the matched task and file, plus both sides
 // of explicit exception links. Don't expand a match to unrelated paths.
 pub fn related<'a>(
-    request: &crate::intent::Request,
+    discovery: &crate::concepts::Discovery,
     facts: &'a [Fact],
     retired: &BTreeSet<&String>,
     required: &BTreeSet<&str>,
 ) -> Vec<&'a Fact> {
+    let request = &discovery.request;
     let prompt = &request.positive;
     if prompt.is_empty() {
         return vec![];
@@ -101,6 +241,8 @@ pub fn related<'a>(
     let q = prompt.to_lowercase();
     let files = file_hints(prompt);
     let tokens = words(&q);
+    let requested = transitions(&tokens);
+    let mut equivalents = BTreeSet::new();
     let mut ids = required.clone();
     let mut topics = BTreeSet::new();
     // One trailing word shared with an unrelated rule is a weak signal.
@@ -115,7 +257,14 @@ pub fn related<'a>(
     let mut anchored = false;
     for f in &live {
         let e = &f.event;
-        let body = format!("{} {} {}", e.target, e.claim, e.value).to_lowercase();
+        let body = format!(
+            "{} {} {} {}",
+            e.target,
+            e.claim,
+            e.value,
+            if e.work_state.is_empty() { "" } else { &e.next }
+        )
+        .to_lowercase();
         if files.is_empty() && !request.permits(&body) {
             continue;
         }
@@ -124,6 +273,7 @@ pub fn related<'a>(
             q.split(|c: char| !c.is_alphanumeric() && !"-_".contains(c))
                 .any(|word| word == e.target.to_lowercase())
                 || tokens.intersection(&terms).take(2).count() >= 2
+                || discovery.aligned(e)
                 || e.links.iter().filter(|l| l.relation == "alias").any(|l| {
                     let phrase = l.to.to_lowercase();
                     let parts = phrase
@@ -147,7 +297,18 @@ pub fn related<'a>(
         };
         if hit {
             topics.insert((&e.target, &e.path));
-        } else if files.is_empty() && ordered.first().is_some_and(|s| terms.contains(s)) {
+            continue;
+        }
+        if files.is_empty()
+            && !requested.is_empty()
+            && tokens
+                .intersection(&terms)
+                .any(|token| change(token).is_none() && !token.chars().all(char::is_numeric))
+            && !requested.is_disjoint(&transitions(&terms))
+        {
+            equivalents.insert((&e.target, &e.path));
+        }
+        if files.is_empty() && ordered.first().is_some_and(|s| terms.contains(s)) {
             // A lone interior word often describes a symptom shared by unrelated tasks.
             // Count all matching scopes for ambiguity, but require a topic boundary.
             let value = e.value.to_lowercase();
@@ -160,8 +321,12 @@ pub fn related<'a>(
             weak.insert((&e.target, &e.path));
         }
     }
-    if topics.is_empty() && weak.len() == 1 && anchored {
-        topics = weak;
+    if topics.is_empty() {
+        if equivalents.len() == 1 {
+            topics = equivalents
+        } else if equivalents.is_empty() && weak.len() == 1 && anchored {
+            topics = weak;
+        }
     }
     for f in &live {
         if topics.contains(&(&f.event.target, &f.event.path)) {

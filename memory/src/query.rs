@@ -129,8 +129,8 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     let at = now();
     let known = clock(a.get("known-at"), &at)?;
     let asof = clock(a.get("as-of"), &at)?;
-    let request = crate::intent::Request::parse(a.get("query"));
-    let prompt = request.positive.replace(',', "");
+    let parsed = crate::intent::Request::parse(a.get("query"));
+    let prompt = parsed.positive.replace(',', "");
     let mut terms = prompt
         .split(|x: char| !x.is_alphanumeric())
         .filter(|s| {
@@ -200,6 +200,14 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     };
     // Do not route a signed lesson through policy, implementation or scope inference.
     let (library, facts): (Vec<_>, Vec<_>) = facts.into_iter().partition(|f| f.event.advisory());
+    let retired_library = retired_ids(&library);
+    let discoverable = if a.get("audience") == "customer" {
+        &[][..]
+    } else {
+        &library[..]
+    };
+    let discovery = crate::concepts::Discovery::new(parsed, discoverable, &retired_library);
+    let request = &discovery.request;
     let hints = crate::relevance::file_hints(&prompt);
     let matches = |e: &Event| {
         !target.is_empty() && target == e.target
@@ -273,7 +281,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     // An exception signs a specific predecessor. Follow supersession solely
     // to surface an unresolved link, never to give it authority over a new rule.
     let related = if target.is_empty() && path.is_empty() && !overview {
-        crate::relevance::related(&request, &facts, &retired, &required)
+        crate::relevance::related(&discovery, &facts, &retired, &required)
     } else {
         vec![]
     };
@@ -533,14 +541,14 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     out["reconsider"] = json!(crate::experience::suggestions(c, a, &facts)?);
     out["reviews"] = json!(crate::experience::reviews(&facts, &retired, &out, &at)?);
     if a.get("audience") != "customer" {
-        let retired = retired_ids(&library);
+        let retired = retired_library;
         let tasks: Vec<_> = library
             .iter()
             .filter(|f| !f.event.work_state.is_empty())
             .cloned()
             .collect();
         let matches_prompt = if target.is_empty() && path.is_empty() {
-            crate::relevance::related(&request, &tasks, &retired, &BTreeSet::new())
+            crate::relevance::related(&discovery, &tasks, &retired, &BTreeSet::new())
         } else {
             vec![]
         };
@@ -571,6 +579,18 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         out["team_work"] = json!(pending);
         for item in out["team_work"].as_array_mut().unwrap() {
             item["proposal_evidence"] = json!(proposal_evidence(c, item["id"].as_str().unwrap())?);
+        }
+        if target.is_empty() && path.is_empty() && discovery.query.len() >= 2 {
+            let mut proof = BTreeMap::new();
+            for f in related.iter().chain(matches_prompt.iter()) {
+                let terms = discovery.proof(&f.event);
+                if terms.len() >= 2 {
+                    proof.insert(f.event.id.as_str(), terms);
+                }
+            }
+            if !proof.is_empty() {
+                out["vocabulary_matches"] = json!(proof)
+            }
         }
         out["work_conflicts"] = json!(conflicts);
         let mut references = library
@@ -603,7 +623,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         }
     }
     if !overview && a.get("audience") != "customer" {
-        crate::learning::suggest(c, a, &facts, &library, &mut out)?;
+        crate::learning::suggest(c, a, &facts, &library, &discovery, &mut out)?;
     }
     // Scope and signed rules are comparable across replicas. Local receive
     // times, observations, notes and file contents must not enter this ID.
@@ -699,6 +719,10 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     Ok(out)
 }
 pub fn command(a: &Args) -> Result<Value> {
+    if a.cmd == "recall" && a.get("action") == "topics" {
+        ensure!(!a.has("private"), "shared discovery only");
+        return crate::concepts::topics(&open(a, false)?, a);
+    }
     let verify = if a.has("action") {
         ensure!(
             a.get("action") == "verify"

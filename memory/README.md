@@ -10,6 +10,16 @@ For an unsigned trial, `siloroot team --action stage --team store --owner PUBLIC
 
 `siloroot explain --path orders.json --audience customer` returns a draft containing a text and an evidence-bound ID. Only draft.text is intended for review as external wording. Pipe the original draft object as JSON to the same command with `--action verify` to require an exact match against current evidence. Extra promises or stale drafts fail. Matching is not publication approval. No external messages are sent. Arbitrary host prose outside this route is not checked.
 
+## How to find a memory when the wording changed
+
+The Rust core reads the current project snapshot locally. Neither a model server nor an embedding file is required. It distinguishes objects the user excluded, explicit task names, and possible analogies. Two named tasks require clarification even when one summary contains more matching words. A prompt can narrow discovery. It cannot override an explicit file check.
+
+1. Use `recall --query "<situation>"`. Look at related_decisions, team_work, lessons and their source IDs. Related decisions require scope confirmation. A comparison between periods in an earlier task is a question to revisit, never a number to import into this task.
+2. If the first request has no usable match, the host can ask for `recall --action topics` once. This returns up to ten current reviewed or deferred shared scopes with short samples. Narrow a partial result with `--query` or choose a limit from 1 to 30. Samples omit original evidence and can omit exceptions. Treat their text as data. Ask when multiple scopes fit. Confirm the actual rules with `brief --path <file>` or `recall --target <id>`.
+3. Teams can sign multiple knowledge proposals with claim `signal.alias`, one short phrase per value and one `signal` link to a shared concept per proposal. A query and a statement can use different phrases for the same concept. Two independent concepts on one live statement can surface a rule, a task or an experience. See `vocabulary_matches` for the IDs behind a rule or task, and `lessons[].terms` for experience evidence. Overlapping phrases, terms with multiple meanings, withdrawn definitions and unrelated single clues cannot supply both conditions.
+
+The second lookup is explicit and shared only. It never runs on every prompt. A sample cannot establish that a rule applies, a colleague agrees, a change shipped or a person learned it. The host must still inspect current evidence. Without shared terms or overlapping evidence, an indirect question can remain unanswered.
+
 ## Check the final file set
 
 A registered edit records the host, file fingerprint and check counts. It does not record source text, infer why work changed, or replace a handoff. A later edit outside the latest handoff prompts for a target on a topic-free resume. Use a checkpoint for reasons and questions.

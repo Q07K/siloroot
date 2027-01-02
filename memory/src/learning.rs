@@ -223,76 +223,6 @@ struct Anchor<'a> {
     via: Vec<String>,
 }
 
-// Teams can teach the engine language for new domains by signing a
-// knowledge proposal with claim signal.alias. A term with two live
-// meanings never supplies both halves of an analogy.
-fn vocabulary(q: &str, active: &BTreeMap<&str, &Fact>) -> BTreeMap<String, BTreeSet<String>> {
-    let tokenize = |s: &str| {
-        s.to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    let words = tokenize(q);
-    let mut found = BTreeMap::<Vec<String>, BTreeMap<String, BTreeSet<String>>>::new();
-    for f in active
-        .values()
-        .filter(|f| signed(f) && f.event.advisory() && f.event.claim == "signal.alias")
-    {
-        let e = &f.event;
-        if e.category != "knowledge"
-            || !e.path.is_empty()
-            || !e.conditions.is_empty()
-            || e.links.len() != 1
-            || e.value.chars().count() > 80
-        {
-            continue;
-        }
-        let phrase = tokenize(&e.value);
-        if phrase.is_empty() || phrase.iter().map(|w| w.chars().count()).sum::<usize>() < 2 {
-            continue;
-        }
-        let matches = words.windows(phrase.len()).any(|slice| {
-            let last = slice.len() - 1;
-            slice[..last] == phrase[..last]
-                && slice[last].strip_prefix(&phrase[last]).is_some_and(|s| {
-                    matches!(
-                        s,
-                        "" | "이"
-                            | "가"
-                            | "를"
-                            | "을"
-                            | "은"
-                            | "는"
-                            | "와"
-                            | "과"
-                            | "에서"
-                            | "에"
-                            | "으로"
-                            | "도"
-                            | "때문에"
-                    )
-                })
-        });
-        if matches {
-            found
-                .entry(phrase)
-                .or_default()
-                .entry(e.links[0].to.clone())
-                .or_default()
-                .insert(e.id.clone());
-        }
-    }
-    let mut glossary = BTreeMap::<String, BTreeSet<String>>::new();
-    for senses in found.into_values().filter(|m| m.len() == 1) {
-        for (name, ids) in senses {
-            glossary.entry(name).or_default().extend(ids);
-        }
-    }
-    glossary
-}
-
 fn anchors<'a>(
     a: &Args,
     q: &str,
@@ -382,12 +312,20 @@ pub fn suggest(
     a: &Args,
     facts: &[Fact],
     library: &[Fact],
+    discovery: &crate::concepts::Discovery,
     view: &mut Value,
 ) -> Result<()> {
     view["lessons"] = json!([]);
     view["lessons_partial"] = json!(false);
-    let request = crate::intent::Request::parse(a.get("query"));
-    let text = cues(&request.positive);
+    let request = &discovery.request;
+    if facts.iter().all(|f| {
+        f.event.kind != "experience" && crate::experience::window(&f.event, true).is_none()
+    }) && library.is_empty()
+    {
+        return Ok(());
+    }
+    let mut text = cues(&request.positive);
+    text.extend(discovery.query.keys().cloned());
     let compare_periods = text.contains("deadline.promise") && text.contains("record.retention");
     if !compare_periods && !facts.iter().any(|f| f.event.kind == "experience") && library.is_empty()
     {
@@ -401,7 +339,7 @@ pub fn suggest(
         .filter(|f| !retired.contains(&f.event.id) && !obsolete.contains(&f.event.id))
         .map(|f| (f.event.id.as_str(), f))
         .collect();
-    let glossary = vocabulary(&request.positive, &active);
+    let glossary = &discovery.query;
     // A reviewer may only have written "approved". Scope the original
     // observation to this task so unrelated work cannot supply extra cues.
     let task_evidence: BTreeMap<_, _> = view["team_work"]
@@ -416,7 +354,7 @@ pub fn suggest(
         &request.positive,
         &active,
         view,
-        &glossary,
+        glossary,
         &task_evidence,
     );
     if triggers.is_empty() {
@@ -443,7 +381,6 @@ pub fn suggest(
         let (invalid, _) = crate::premise::assess(facts, &retired, &BTreeSet::new(), &now)?;
         for prior in crate::experience::windows(facts, &retired, &invalid, None, &now)? {
             if prior["state"] != "gap"
-                || prior["family"] != "replay"
                 || view["reviews"]
                     .as_array()
                     .into_iter()
@@ -473,8 +410,14 @@ pub fn suggest(
                 .flatten()
                 .filter(|x| *x != &prior["subject"])
                 .collect::<Vec<_>>();
+            let family = prior["family"].as_str().unwrap_or("unknown");
+            let (need, have) = match family {
+                "replay" => ("재처리", "중복 방지"),
+                "evidence" => ("요청 가능 기간", "근거 보존"),
+                _ => ("필요 기간", "가용 기간"),
+            };
             let evidence = format!(
-                "다른 업무에서 재처리 {}와 중복 방지 {} 사이에 {} 차이. 실제 사고 여부는 미확인",
+                "다른 업무에서 {need} {}와 {have} {} 사이에 {} 차이. 실제 사고 여부는 미확인",
                 crate::delivery::duration(&prior["required_seconds"]),
                 crate::delivery::duration(&prior["available_seconds"]),
                 crate::delivery::duration(&prior["gap_seconds"])
@@ -482,7 +425,7 @@ pub fn suggest(
             let row = json!({"id":id,"source":base.event.id,"from":prior["operation"],"anchor":null,"via":via,"terms":[],
                 "authority":"review-only","state":"analogy","provenance":"derived","recorded":base.recorded,"occurred":base.event.occurred,
                 "signals":["deadline.promise","record.retention"],"value":"요청을 받는 기간과 근거를 조회할 수 있는 기간을 따로 확인",
-                "evidence":evidence,"then":null,"possible":[],"unverified":[],"differences":["replay"],"counterevidence":[],
+                "evidence":evidence,"then":null,"possible":[],"unverified":[],"differences":[family],"counterevidence":[],
                 "next":"이번 보존 기간이 이의 신청 기간을 덮는지, 원문이 없어도 쓸 수 있는 다른 근거가 있는지 확인하세요.",
                 "feedback":outcome});
             ranked.push((
@@ -515,6 +458,11 @@ pub fn suggest(
         }
         let mut keys = signals(src);
         let original = evidence(c, f)?;
+        let mut from_source = discovery.book.find(&src.value);
+        for (k, ids) in discovery.book.find(&original) {
+            from_source.entry(k).or_default().extend(ids);
+        }
+        keys.extend(from_source.keys().cloned());
         if signed(f) {
             keys.extend(cues(&original));
         }
@@ -553,6 +501,9 @@ pub fn suggest(
                         possible.len(),
                         matched.len(),
                         std::cmp::Reverse(anchor.via.len()),
+                        // Retain a direct vocabulary proof on a tie. A task
+                        // selected by those terms is not independent evidence.
+                        anchor.event.is_none() && matched.iter().any(|k| glossary.contains_key(k)),
                     ),
                     anchor,
                     matched,
@@ -576,6 +527,7 @@ pub fn suggest(
             .filter(|_| anchor_id.is_none())
             .filter_map(|k| glossary.get(k))
             .flatten()
+            .chain(matched.iter().filter_map(|k| from_source.get(k)).flatten())
             .collect::<BTreeSet<_>>();
         let id = hash(serde_json::to_vec(&(
             "lesson/v1",
