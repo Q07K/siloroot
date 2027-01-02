@@ -49,6 +49,12 @@ Repeat on an independent task with conflicting live decisions. Verify that the a
 
 For latency, time the same synthetic input with the binary alone, through the host shell and across the whole session. For a write contention check, hold a SQLite write reservation in a separate connection while ordinary reads are possible. Check that signed rules still arrive and an invalid edit is still rejected. Release the reservation and verify that trace logging resumes. Keep these checks separate from the fixed benchmark.
 
+## Repeat reads and changed evidence
+
+Use a disposable project with independent signer and reader. Bind six fields to a JSON file, add a 1 MiB padding field and 400 unrelated proposals. For each of eight new requests, time a successful file read, another read in that request, a preflight edit, an actual change followed by the post-edit check and a fresh read. Measure both process time and the scoped query time from a separate traced `brief`. Count delivered characters separately. Keep the original per-call observations. A smaller message alone does not demonstrate fewer agent tool calls or a faster conversation.
+
+Check that the first and changed reads include each source, and the repeat still states discrepancies. Change the file without changing its size. Switch hosts, agents and turns. Check a withdrawal, a conflicting rule, missing fields, rendering overflow and a busy writer. A read must never authorize an edit. Inspect the actual post-edit bytes independently. See [read checks](tests/gates/product/novifex.rs).
+
 ## Evidence and stop conditions
 
 - Keep one local row for each case with build, host, workspace alias, expected behavior, observed behavior, evidence reference, pass or fail and reason. Record which suggestion was surfaced, what the agent actually used and what the person understood separately. A delivered hook is not proof of use.

@@ -22,6 +22,9 @@ pub fn applies(e: &Event, path: &str) -> bool {
     p == k || k.ends_with('/') && p.starts_with(&k)
 }
 fn score(e: &Event, terms: &[String]) -> usize {
+    if terms.is_empty() {
+        return 0;
+    }
     let body = format!(
         "{} {} {} {} {}",
         e.claim, e.target, e.value, e.evidence, e.path
@@ -67,36 +70,74 @@ pub fn json_state(value: Option<&Value>, expected: &str) -> &'static str {
         _ => "mismatch",
     }
 }
-fn implementation(a: &Args, e: &Event) -> Result<Option<Value>> {
-    let Some(pointer) = e.source.strip_prefix("json:") else {
-        return Ok(None);
-    };
-    let p = a.get("path");
-    if p.is_empty()
-        || !p.ends_with(".json")
-        || p != e.path
-        || !pointer.starts_with('/')
-        || p.split('/').any(|s| s.starts_with('.'))
-    {
-        return Ok(None);
+// A single invocation of view checks one concrete path. Every bound field,
+// prospective edit and audit fingerprint must describe those same bytes.
+// Never serialize this value or carry it across hook invocations.
+#[derive(Default)]
+pub(crate) enum FileSnapshot {
+    #[default]
+    Unbound,
+    Missing,
+    Present {
+        raw: Vec<u8>,
+        parsed: Option<Value>,
+        revision: String,
+    },
+}
+impl FileSnapshot {
+    pub(crate) fn revision(&self) -> Option<&str> {
+        match self {
+            Self::Present { revision, .. } => Some(revision),
+            Self::Missing => Some("missing"),
+            Self::Unbound => None,
+        }
     }
-    let file = a.root.join(p);
-    if !file.exists() {
-        return Ok(Some(json!({"state":"unverified","reason":"missing"})));
+
+    fn implementation(&mut self, a: &Args, e: &Event) -> Result<Option<Value>> {
+        let Some(pointer) = e.source.strip_prefix("json:") else {
+            return Ok(None);
+        };
+        let p = a.get("path");
+        if p.is_empty()
+            || !p.ends_with(".json")
+            || p != e.path
+            || !pointer.starts_with('/')
+            || p.split('/').any(|s| s.starts_with('.'))
+        {
+            return Ok(None);
+        }
+        if matches!(self, Self::Unbound) {
+            let file = a.root.join(p);
+            *self = if file.try_exists()? {
+                regular(&file)?;
+                ensure!(
+                    file.canonicalize()? == file && file.metadata()?.len() <= 2097152,
+                    "unsafe check"
+                );
+                let raw = std::fs::read(&file)?;
+                ensure!(raw.len() <= 2097152, "unsafe check");
+                Self::Present {
+                    parsed: serde_json::from_slice(&raw).ok(),
+                    revision: hash(&raw),
+                    raw,
+                }
+            } else {
+                Self::Missing
+            };
+        }
+        let Self::Present {
+            parsed, revision, ..
+        } = self
+        else {
+            return Ok(Some(json!({"state":"unverified","reason":"missing"})));
+        };
+        let value = parsed.as_ref().and_then(|d| d.pointer(pointer));
+        let state = json_state(value, &e.value);
+        let actual = value.filter(|v| v.is_number() || v.is_boolean());
+        Ok(Some(
+            json!({"state":state,"revision":revision,"claim":e.claim,"subject":e.id,"actual":actual}),
+        ))
     }
-    regular(&file)?;
-    ensure!(
-        file.canonicalize()? == file && file.metadata()?.len() <= 2097152,
-        "unsafe check"
-    );
-    let raw = std::fs::read(&file)?;
-    let parsed = serde_json::from_slice::<Value>(&raw).ok();
-    let value = parsed.as_ref().and_then(|d| d.pointer(pointer));
-    let state = json_state(value, &e.value);
-    let actual = value.filter(|v| v.is_number() || v.is_boolean());
-    Ok(Some(
-        json!({"state":state,"revision":hash(raw),"claim":e.claim,"subject":e.id,"actual":actual}),
-    ))
 }
 // Adjacency inferred from headings is context only. Never use it in the
 // authority traversal or import a result from a different snapshot.
@@ -123,6 +164,16 @@ fn neighbors(c: &Connection, refs: &[&Fact]) -> Result<(Vec<Value>, bool)> {
     Ok((rows, false))
 }
 pub fn view(c: &Connection, a: &Args) -> Result<Value> {
+    build_view(c, a, &mut FileSnapshot::default())
+}
+
+pub(crate) fn checked_view(c: &Connection, a: &Args) -> Result<(Value, FileSnapshot)> {
+    let mut file = FileSnapshot::default();
+    let view = build_view(c, a, &mut file)?;
+    Ok((view, file))
+}
+
+fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value> {
     ensure!(
         !a.has("private") || !a.has("audience"),
         "no private audience"
@@ -476,7 +527,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             let check = if a.has("known-at") || a.has("as-of") || a.has("revision") {
                 None
             } else {
-                implementation(a, e)?
+                file.implementation(a, e)?
             };
             let state = check
                 .as_ref()
@@ -811,14 +862,16 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     Ok(out)
 }
 pub fn command(a: &Args) -> Result<Value> {
-    run_query(a, false)
+    run_query(a, false, &mut FileSnapshot::default())
 }
 
-pub fn hook_query(a: &Args) -> Result<Value> {
-    run_query(a, true)
+pub fn hook_query(a: &Args) -> Result<(Value, FileSnapshot)> {
+    let mut file = FileSnapshot::default();
+    let view = run_query(a, true, &mut file)?;
+    Ok((view, file))
 }
 
-fn run_query(a: &Args, from_hook: bool) -> Result<Value> {
+fn run_query(a: &Args, from_hook: bool, file: &mut FileSnapshot) -> Result<Value> {
     if a.cmd == "recall" && a.get("action") == "interpret" {
         return crate::grounding::interpret(a);
     }
@@ -853,7 +906,7 @@ fn run_query(a: &Args, from_hook: bool) -> Result<Value> {
     }
     let t = std::time::Instant::now();
     let snapshot = c.unchecked_transaction()?;
-    let mut out = view(&snapshot, a)?;
+    let mut out = build_view(&snapshot, a, file)?;
     snapshot.commit()?;
     if let Some(draft) = verify {
         ensure!(
@@ -880,4 +933,39 @@ fn run_query(a: &Args, from_hook: bool) -> Result<Value> {
         tx.commit()?;
     }
     Ok(out)
+}
+
+#[test]
+fn fields_in_one_decision_share_a_revision_but_the_next_decision_reopens_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut a = Args {
+        root: tmp.path().canonicalize().unwrap(),
+        ..Default::default()
+    };
+    let name = "policy.json";
+    a.opts.insert("path".into(), name.into());
+    let path = a.root.join(name);
+    let mut file = FileSnapshot::default();
+    let check = |f: &mut FileSnapshot, key: &str| {
+        f.implementation(
+            &a,
+            &Event {
+                path: name.into(),
+                source: format!("json:/{key}"),
+                value: "4".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap()
+    };
+    std::fs::write(&path, r#"{"a":4,"b":4}"#).unwrap();
+    let first = check(&mut file, "a");
+    std::fs::write(&path, r#"{"a":5,"b":5}"#).unwrap();
+    let second = check(&mut file, "b");
+    assert_eq!(first["revision"], second["revision"]);
+    assert_eq!(second["state"], "match");
+    let next = check(&mut FileSnapshot::default(), "b");
+    assert_ne!(next["revision"], first["revision"]);
+    assert_eq!(next["state"], "mismatch");
 }

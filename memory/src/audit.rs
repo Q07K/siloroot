@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub fn inspect(c: &Connection, a: &Args, path: &str) -> Result<Value> {
+pub fn inspect(c: &Connection, a: &Args, path: &str) -> Result<(Value, Option<String>)> {
     ensure!(
         project_path(path) && !path.ends_with('/'),
         "expected project-relative file"
@@ -17,7 +17,7 @@ pub fn inspect(c: &Connection, a: &Args, path: &str) -> Result<Value> {
         ..Default::default()
     };
     file.opts.insert("path".into(), path.into());
-    let v = query::view(c, &file)?;
+    let (v, snapshot) = query::checked_view(c, &file)?;
     let stats = &v["verification"];
     let state = if stats["blocked"] == true {
         "blocked"
@@ -32,9 +32,10 @@ pub fn inspect(c: &Connection, a: &Args, path: &str) -> Result<Value> {
     } else {
         "matched"
     };
-    Ok(
+    Ok((
         json!({"path":path,"state":state,"policy_id":v["policy_id"],"decision_id":v["decision_id"],"blockers":v["blockers"],"verification":stats}),
-    )
+        snapshot.revision().map(str::to_owned),
+    ))
 }
 
 pub fn command(a: &Args) -> Result<Value> {
@@ -60,7 +61,7 @@ pub fn command(a: &Args) -> Result<Value> {
     let c = open(a, false)?;
     let tx = c.unchecked_transaction()?;
     for path in names.into_iter().collect::<BTreeSet<_>>() {
-        let row = inspect(&tx, a, &path)?;
+        let (row, _) = inspect(&tx, a, &path)?;
         let n = &mut counts[row["state"].as_str().unwrap()];
         *n = json!(n.as_u64().unwrap() + 1);
         files.push(row);

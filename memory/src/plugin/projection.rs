@@ -1,8 +1,7 @@
 //! Conservative preflight for proposed changes. Audit still reads the actual file.
-use crate::{Args, db::regular, query};
-use anyhow::{Result, ensure};
+use crate::query::{self, FileSnapshot};
+use anyhow::Result;
 use serde_json::Value;
-use std::fs;
 
 // Simulate only literal file edits whose result is unambiguous. Host tool
 // output, search candidates and evidence text are never executable input.
@@ -52,9 +51,9 @@ pub(super) enum Projection {
     NoRegression,
 }
 
-pub(super) fn guard(a: &Args, msg: &Value, view: &Value) -> Result<Projection> {
+pub(super) fn guard(file: &FileSnapshot, msg: &Value, view: &Value) -> Result<Projection> {
     // A non-null check is produced only by the exact signed JSON binding
-    // in query::implementation. A manual observation cannot create one.
+    // in FileSnapshot::implementation. A manual observation cannot create one.
     let checks = view["decisions"]
         .as_array()
         .into_iter()
@@ -66,25 +65,18 @@ pub(super) fn guard(a: &Args, msg: &Value, view: &Value) -> Result<Projection> {
     if checks.is_empty() {
         return Ok(Projection::NoRegression);
     }
-    let file = a.root.join(a.get("path"));
-    let before = if file.try_exists()? {
-        regular(&file)?;
-        ensure!(
-            file.canonicalize()? == file && file.metadata()?.len() <= FILE_LIMIT as u64,
-            "unsafe check"
-        );
-        fs::read_to_string(file)?
-    } else {
-        String::new()
+    let (before, old) = match file {
+        FileSnapshot::Present { raw, parsed, .. } => (std::str::from_utf8(raw)?, parsed.as_ref()),
+        FileSnapshot::Missing => ("", None),
+        FileSnapshot::Unbound => anyhow::bail!("missing preflight snapshot"),
     };
     let Some(proposal) = projected(
         msg["tool_name"].as_str().unwrap_or(""),
         &msg["tool_input"],
-        &before,
+        before,
     ) else {
         return Ok(Projection::Unavailable);
     };
-    let old = serde_json::from_str::<Value>(&before).ok();
     let Ok(new) = serde_json::from_str::<Value>(&proposal) else {
         return Ok(Projection::Deny(
             "변경 결과가 유효한 JSON이 아니어서 승인 기준을 검증할 수 없습니다.".into(),
@@ -97,7 +89,7 @@ pub(super) fn guard(a: &Args, msg: &Value, view: &Value) -> Result<Projection> {
             .strip_prefix("json:")
             .unwrap();
         let value = new.pointer(pointer);
-        if old.is_some() && value == old.as_ref().and_then(|doc| doc.pointer(pointer)) {
+        if old.is_some() && value == old.and_then(|doc| doc.pointer(pointer)) {
             continue; // Do not force an unrelated edit to repair existing drift.
         }
         if query::json_state(value, event["value"].as_str().unwrap()) != "match" {

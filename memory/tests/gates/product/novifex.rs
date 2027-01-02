@@ -304,3 +304,171 @@ fn novifex_preference_records_keep_attribution_private_and_unapproved() {
             .is_empty()
     );
 }
+
+#[test]
+fn repeated_read_is_local_to_one_agent_and_turn_and_never_replaces_a_check() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    let name = "queue.json";
+    let file = p.join(name);
+    let write =
+        |n| std::fs::write(&file, format!(r#"{{"size":{n},"note":"off-record"}}"#)).unwrap();
+    write(2);
+    approve(
+        &p,
+        &key,
+        "queue-size",
+        json!({"target":"worker","claim":"size","value":"4","evidence":"load graph XY94","source":"json:/size","path":name}),
+    );
+    let original = get(&p, &["history"]);
+    let hook = ["hook", "--host", "claude"];
+    let mut read = json!({"hook_event_name":"PostToolUse","tool_name":"Read","cwd":p,"tool_input":{"file_path":name},"session_id":"local-chat","prompt_id":"p1","agent_id":"agent-one","tool_use_id":"first"});
+    let ask = |r: &Value, marker| {
+        host_call(&p, &hook, r.clone(), true, marker)["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let full = ask(&read, Some("1"));
+    assert!(full.contains("load graph XY94") && full.contains("현재 값 2"));
+    read["tool_use_id"] = json!("next");
+    let repeat = ask(&read, Some("1"));
+    assert!(
+        repeat.contains("동일")
+            && repeat.contains("queue-size")
+            && repeat.contains("mismatch")
+            && repeat.len() < full.len(),
+        "{repeat}"
+    );
+    assert!(!repeat.contains("off-record"));
+    assert_eq!(ask(&read, None), full);
+    for (key, value) in [
+        ("agent_id", "agent-two"),
+        ("prompt_id", "p2"),
+        ("session_id", "another"),
+    ] {
+        let mut next = read.clone();
+        next[key] = json!(value);
+        assert_eq!(ask(&next, Some("1")), full);
+    }
+    let mut anonymous = read.clone();
+    anonymous["prompt_id"] = Value::Null;
+    for _ in 0..2 {
+        assert_eq!(ask(&anonymous, Some("1")), full);
+    }
+    write(3);
+    let changed = ask(&read, Some("1"));
+    assert!(changed.contains("load graph XY94") && changed.contains("현재 값 3"));
+    write(2);
+    assert_eq!(ask(&read, Some("1")), full);
+    assert_eq!(get(&p, &["history"]), original);
+    let mut edit = read.clone();
+    edit["hook_event_name"] = json!("PreToolUse");
+    edit["tool_name"] = json!("Write");
+    edit["tool_input"]["content"] = json!(r#"{"size":8}"#);
+    assert_eq!(
+        host_call(&p, &hook, edit.clone(), true, Some("1"))["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    approve(
+        &p,
+        &key,
+        "other-cap",
+        json!({"target":"worker","claim":"size","value":"9","evidence":"capacity B29","source":"json:/size","path":name}),
+    );
+    for _ in 0..2 {
+        let current = ask(&read, Some("1"));
+        assert!(
+            current.contains("claim-conflict")
+                && current.contains("capacity B29")
+                && current.contains("load graph XY94"),
+            "{current}"
+        );
+    }
+    edit["tool_input"]["content"] = json!(r#"{"size":4}"#);
+    assert_eq!(
+        host_call(&p, &hook, edit, true, Some("1"))["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+}
+
+#[test]
+fn a_read_hint_cannot_hide_withdrawal_expiry_or_missing_information() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    std::fs::write(p.join("w.json"), r#"{"a":5}"#).unwrap();
+    approve(
+        &p,
+        &key,
+        "first",
+        json!({"target":"w","claim":"a","value":"5","path":"w.json","source":"json:/a","evidence":"paper 98"}),
+    );
+    let read = || {
+        let r = call(
+            &p,
+            &["hook", "--host", "claude"],
+            json!({"hook_event_name":"PostToolUse","tool_name":"Read","cwd":p,"tool_input":{"file_path":"w.json"},"session_id":"one","turn_id":"two"}),
+            true,
+        );
+        r["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let c = rusqlite::Connection::open(p.join(".siloroot-memory/shared.sqlite3")).unwrap();
+    c.execute_batch("BEGIN IMMEDIATE").unwrap();
+    for _ in 0..2 {
+        assert!(read().contains("paper 98"));
+    }
+    c.execute_batch("ROLLBACK").unwrap();
+    let original = read();
+    assert!(original.contains("paper 98") && read().contains("동일"));
+    let (slot, digest): (String, String) = c
+        .query_row("SELECT slot,digest FROM read_hints", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    for opaque in [slot, digest] {
+        assert!(opaque.len() == 64 && opaque.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+    c.execute("UPDATE read_hints SET sent=0", []).unwrap();
+    assert_eq!(read(), original);
+    call(
+        &p,
+        &["approve", "--key", &key],
+        json!({"id":"gone","kind":"withdraw","subject":"prop-first","replaces":"first","evidence":"obsolete"}),
+        true,
+    );
+    let stale = read();
+    assert!(
+        stale.contains("그대로 적용하지") && !stale.contains("paper 98"),
+        "{stale}"
+    );
+    approve(
+        &p,
+        &key,
+        "new",
+        json!({"target":"w","claim":"a","value":"7","path":"w.json","source":"json:/a","evidence":"new spec"}),
+    );
+    assert!(read().contains("new spec"));
+    std::fs::write(p.join("w.json"), "{}").unwrap();
+    for _ in 0..2 {
+        let note = read();
+        assert!(
+            note.contains("unverified") && note.contains("new spec"),
+            "{note}"
+        );
+    }
+    std::fs::write(p.join("w.json"), r#"{"a":5}"#).unwrap();
+    approve(
+        &p,
+        &key,
+        "oversize",
+        json!({"target":"w","claim":"detail","value":"7","path":"w.json","source":"json:/a","evidence":"x".repeat(2100)}),
+    );
+    for _ in 0..2 {
+        assert!(read().contains("생략"));
+    }
+}
