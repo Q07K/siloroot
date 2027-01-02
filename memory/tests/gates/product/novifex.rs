@@ -81,6 +81,184 @@ fn novifex_uses_the_claude_protocol_but_reports_its_own_edits() {
 }
 
 #[test]
+fn a_busy_trace_cannot_suppress_policy_or_unblock_edits() {
+    let temp = tempdir().unwrap();
+    let p = project(&temp);
+    let key = owner(&p);
+    approve(
+        &p,
+        &key,
+        "k",
+        json!({"target":"capacity","path":"limit.json","source":"json:/total","claim":"max","value":"9","evidence":"budget"}),
+    );
+    let count = || get(&p, &["trace"])["calls"].as_array().unwrap().len();
+    let initial = count();
+    let db = rusqlite::Connection::open(p.join(".siloroot-memory/shared.sqlite3")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    for h in ["codex", "claude"] {
+        assert!(prompt(&p, h, "capacity").contains("max"));
+    }
+    let change = json!({"hook_event_name":"PreToolUse","tool_name":"Write","cwd":p,"tool_input":{"file_path":"limit.json","content":"{}"}});
+    let r = call(&p, &["hook", "--host", "claude"], change, true);
+    assert_eq!(r["hookSpecificOutput"]["permissionDecision"], "deny");
+    db.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(initial, count());
+    assert!(prompt(&p, "claude", "capacity").contains("max"));
+    assert_eq!(count(), initial + 1);
+}
+
+#[test]
+fn a_real_file_read_brings_evidence_but_never_records_an_edit() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    let file = "config.json";
+    std::fs::write(p.join(file), r#"{"days":2,"other":"private-value"}"#).unwrap();
+    approve(
+        &p,
+        &key,
+        "retention",
+        json!({"target":"retention","claim":"days","value":"8","evidence":"storage budget A77","source":"json:/days","path":file}),
+    );
+    call(
+        &p,
+        &["record"],
+        json!({"kind":"proposal","target":"retention","claim":"other","value":"extra-draft","path":file,"id":"pending","evidence":"unrelated"}),
+        true,
+    );
+    let hook = ["hook", "--host", "claude"];
+    let read = json!({"hook_event_name":"PostToolUse","tool_name":"Read","cwd":p,"tool_input":{"file_path":p.join(file)}});
+    let before = get(&p, &["history"]);
+    for host in [None, Some("1")] {
+        let msg = host_call(&p, &hook, read.clone(), true, host);
+        let note = msg["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        for needle in [
+            "team review",
+            "storage budget A77",
+            "json:/days",
+            "mismatch",
+            "현재 값 2",
+        ] {
+            assert!(note.contains(needle), "{note}");
+        }
+        assert!(!note.contains("private-value") && !note.contains("extra-draft"));
+    }
+    assert_eq!(get(&p, &["history"]), before);
+    approve(
+        &p,
+        &key,
+        "other-cap",
+        json!({"target":"retention","claim":"days","value":"11","evidence":"minimum B28","source":"json:/days","path":file}),
+    );
+    let conflict = host_call(&p, &hook, read.clone(), true, Some("1")).to_string();
+    for fact in [
+        "claim-conflict",
+        "추가 탐색을 멈추",
+        "storage budget A77",
+        "minimum B28",
+    ] {
+        assert!(conflict.contains(fact), "{conflict}");
+    }
+    let after_second_approval = get(&p, &["history"]);
+    let mut bad = read.clone();
+    bad["tool_response"] = json!({"is_error":true});
+    assert!(call(&p, &hook, bad, true).is_null());
+    for path in [
+        "../outside.json",
+        ".siloroot-memory/shared.sqlite3",
+        "absent.json",
+    ] {
+        let mut unrelated = read.clone();
+        unrelated["tool_input"]["file_path"] = json!(path);
+        assert!(call(&p, &hook, unrelated, true).is_null());
+    }
+    assert_eq!(get(&p, &["history"]), after_second_approval);
+    assert!(get(&p, &["resume", "--path", file])["recent_edit"].is_null());
+}
+
+#[test]
+fn check_the_change_against_live_bindings_without_leaking_the_contents() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let key = owner(&p);
+    let file = "config.json";
+    std::fs::write(p.join(file), r#"{"queue":{"cap":3},"x":2}"#).unwrap();
+    let hook = ["hook", "--host", "claude"];
+    let ask = |name: &str, mut input: Value| {
+        input["file_path"] = json!(file);
+        host_call(
+            &p,
+            &hook,
+            json!({"hook_event_name":"PreToolUse","tool_name":name,"tool_input":input,"cwd":p}),
+            true,
+            Some("1"),
+        )["hookSpecificOutput"]
+            .clone()
+    };
+    let wrong = json!({"old_string":"\"cap\":3","new_string":"\"cap\":5"});
+    assert_ne!(ask("Edit", wrong.clone())["permissionDecision"], "deny");
+    approve(
+        &p,
+        &key,
+        "capacity",
+        json!({"target":"queue","claim":"capacity","value":"4","evidence":"measured","path":file,"source":"json:/queue/cap"}),
+    );
+    for (tool, input) in [
+        (
+            "Write",
+            json!({"content":r#"{"queue":{},"token":"do-not-echo"}"#}),
+        ),
+        ("Write", json!({"content":"not valid"})),
+        ("Edit", wrong.clone()),
+        ("MultiEdit", json!({"edits":[wrong]})),
+    ] {
+        let result = ask(tool, input);
+        assert_eq!(result["permissionDecision"], "deny", "{tool} {result}");
+        assert!(!result.to_string().contains("do-not-echo"));
+    }
+    for new in [r#"{"queue":{"cap":4}}"#, r#"{"queue":{"cap":3},"x":9}"#] {
+        assert_ne!(
+            ask("Write", json!({"content":new}))["permissionDecision"],
+            "deny"
+        );
+    }
+    for (next, deny) in [(4, false), (5, true)] {
+        let change = format!(
+            "*** Begin Patch\n*** Update File: config.json\n@@\n-{{\"queue\":{{\"cap\":3}},\"x\":2}}\n+{{\"queue\":{{\"cap\":{next}}},\"x\":2}}\n*** End Patch"
+        );
+        let event = json!({"hook_event_name":"PreToolUse","tool_name":"apply_patch","cwd":p,"tool_input":{"input":change}});
+        let decision = call(&p, &["hook", "--host", "codex"], event, true);
+        assert_eq!(
+            decision["hookSpecificOutput"]["permissionDecision"] == "deny",
+            deny,
+            "{decision}"
+        );
+    }
+    let partial = ask("Edit", json!({"old_string":"absent","new_string":"5"}));
+    assert!(partial.to_string().contains("사전 대조 불가"));
+    std::fs::write(p.join(file), r#"{"queue":{"cap":4},"x":2}"#).unwrap();
+    let result = call(
+        &p,
+        &hook,
+        json!({"hook_event_name":"PostToolUse","tool_name":"Write","cwd":p,"tool_input":{"file_path":file}}),
+        true,
+    );
+    assert!(result.to_string().contains("일치 1건"));
+    call(
+        &p,
+        &["approve", "--key", &key],
+        json!({"id":"drop","kind":"withdraw","subject":"prop-capacity","replaces":"capacity","evidence":"ended"}),
+        true,
+    );
+    assert_ne!(
+        ask("Write", json!({"content":"{}"}))["permissionDecision"],
+        "deny"
+    );
+}
+
+#[test]
 fn novifex_preference_records_keep_attribution_private_and_unapproved() {
     let temp = tempdir().unwrap();
     let p = project(&temp);

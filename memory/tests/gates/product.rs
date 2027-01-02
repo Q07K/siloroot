@@ -475,28 +475,44 @@ fn review_windows_exit() {
     let root = out.join("plugins/siloroot-memory");
     let manifest: Value =
         serde_json::from_slice(&std::fs::read(root.join("hooks/hooks.json")).unwrap()).unwrap();
-    let cmd = manifest["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    let hook = &manifest["hooks"]["PreToolUse"][0]["hooks"][0];
+    let fallback = hook["command"]
         .as_str()
-        .unwrap();
-    let script = cmd
+        .unwrap()
         .split_once("-Command \"")
         .unwrap()
         .1
         .strip_suffix('"')
         .unwrap();
-    let result = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("PLUGIN_ROOT", &root)
-        .current_dir(&p)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_eq!(
-        result.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    let native = hook["commandWindows"].as_str().unwrap();
+    assert!(!native.to_lowercase().contains("powershell.exe"));
+    let relocated = d.path().join("검사 & plugin (1)");
+    std::fs::rename(&root, &relocated).unwrap();
+    get(&p, &["init"]);
+    for script in [fallback, native] {
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("PLUGIN_ROOT", &relocated)
+            .current_dir(&p);
+        let bad = cmd.stdin(Stdio::null()).output().unwrap();
+        assert_eq!(bad.status.code(), Some(2), "{:?}", bad.stderr);
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event = json!({"hook_event_name":"SessionStart","cwd":p});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.to_string().as_bytes())
+            .unwrap();
+        let valid = child.wait_with_output().unwrap();
+        assert!(valid.status.success());
+        let msg: Value = serde_json::from_slice(&valid.stdout).unwrap();
+        assert_eq!(msg["hookSpecificOutput"]["hookEventName"], "SessionStart");
+    }
 }
 
 #[test]

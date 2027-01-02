@@ -41,6 +41,14 @@ Each cell defines one behavior to verify with a fresh input. The assessor choose
 | 19 | Reuse the structure of a different problem | Revise the explanation only as new facts warrant | Withdraw shared knowledge on both replicas |
 | 20 | Ignore irrelevant or outdated lessons | Complete work with less repeated explanation or correction | Reconcile a disputed task with another person |
 
+## Trace a file task without supplying the answer
+
+Use disposable project replicas. On the first, approve a default and a linked exception with different JSON pointers and distinct source references. Transfer them to the second. Give that workspace two stale values, an unrelated setting and a second file. Give the agent only a task description. Save the first prompt response, tools selected, when each source entered context, what changed on disk and what the agent claimed. A file hook supplying evidence after the agent chose a path is separate from automatic prompt retrieval and independent semantic search.
+
+Repeat on an independent task with conflicting live decisions. Verify that the agent explains both sides, requests clarification and leaves the file unchanged. Report retries, denied tool calls and excessive reads even when the final decision is correct. A blocked write proves enforcement only. Distinguish it from an agent declining to write.
+
+For latency, time the same synthetic input with the binary alone, through the host shell and across the whole session. For a write contention check, hold a SQLite write reservation in a separate connection while ordinary reads are possible. Check that signed rules still arrive and an invalid edit is still rejected. Release the reservation and verify that trace logging resumes. Keep these checks separate from the fixed benchmark.
+
 ## Evidence and stop conditions
 
 - Keep one local row for each case with build, host, workspace alias, expected behavior, observed behavior, evidence reference, pass or fail and reason. Record which suggestion was surfaced, what the agent actually used and what the person understood separately. A delivered hook is not proof of use.

@@ -121,6 +121,31 @@ pub fn open(a: &Args, init: bool) -> Result<Connection> {
     }
     Ok(c)
 }
+// Hook traces and repeat-suppression receipts are best effort. Never use
+// this for user records, approvals, audit reports or reading decisions.
+pub fn hook_metadata(
+    mut c: Connection,
+    write: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<()>,
+) -> Result<()> {
+    c.busy_timeout(Duration::ZERO)?;
+    let attempt = || -> rusqlite::Result<()> {
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        write(&tx)?;
+        tx.commit()
+    };
+    match attempt() {
+        Ok(()) => Ok(()),
+        Err(err)
+            if matches!(
+                err.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            ) =>
+        {
+            Ok(())
+        }
+        Err(err) => Err(err.into()),
+    }
+}
 pub fn setting(c: &Connection, k: &str) -> Result<String> {
     Ok(c.query_row("SELECT v FROM settings WHERE k=?", [k], |r| r.get(0))?)
 }

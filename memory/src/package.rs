@@ -66,13 +66,25 @@ pub fn command(a: &Args) -> Result<Value> {
     } else {
         format!("\"\u{24}{{{root}}}/bin/{binary}\" hook --host {host}")
     };
-    let hook = json!([{"type":"command","timeout":12,"command":cmd}]);
+    let mut hook = json!([{"type":"command","timeout":12,"command":cmd}]);
+    if cfg!(windows) && codex {
+        // Codex already runs commandWindows in PowerShell. Keep command for
+        // older clients which only accept a standalone command line.
+        hook[0]["commandWindows"] = json!(
+            "$ErrorActionPreference='Stop'; & ([IO.Path]::Combine($env:PLUGIN_ROOT,'bin','siloroot.exe')) hook --host codex; exit $LASTEXITCODE"
+        );
+    }
     let matcher = if codex {
         "^apply_patch$"
     } else {
         "^(Edit|Write|MultiEdit)$"
     };
-    let config = json!({"hooks":{"SessionStart":[{"hooks":hook}],"UserPromptSubmit":[{"hooks":hook}],"PreToolUse":[{"matcher":matcher,"hooks":hook}],"PostToolUse":[{"matcher":matcher,"hooks":hook}]}});
+    let after = if codex {
+        matcher
+    } else {
+        "^(Read|Edit|Write|MultiEdit)$"
+    };
+    let config = json!({"hooks":{"SessionStart":[{"hooks":hook}],"UserPromptSubmit":[{"hooks":hook}],"PreToolUse":[{"matcher":matcher,"hooks":hook}],"PostToolUse":[{"matcher":after,"hooks":hook}]}});
     write(&plugin.join("hooks/hooks.json"), &config.to_string())?;
     write(
         &plugin.join("skills/memory/SKILL.md"),

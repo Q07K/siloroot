@@ -52,6 +52,21 @@ fn score(e: &Event, terms: &[String]) -> usize {
         })
         .sum()
 }
+// File inspection and pre-edit projection must use the same comparison.
+pub fn json_state(value: Option<&Value>, expected: &str) -> &'static str {
+    match value {
+        None => "unverified",
+        Some(v)
+            if v.as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| v.to_string())
+                == expected =>
+        {
+            "match"
+        }
+        _ => "mismatch",
+    }
+}
 fn implementation(a: &Args, e: &Event) -> Result<Option<Value>> {
     let Some(pointer) = e.source.strip_prefix("json:") else {
         return Ok(None);
@@ -77,18 +92,7 @@ fn implementation(a: &Args, e: &Event) -> Result<Option<Value>> {
     let raw = std::fs::read(&file)?;
     let parsed = serde_json::from_slice::<Value>(&raw).ok();
     let value = parsed.as_ref().and_then(|d| d.pointer(pointer));
-    let state = match value {
-        None => "unverified",
-        Some(v)
-            if v.as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| v.to_string())
-                == e.value =>
-        {
-            "match"
-        }
-        _ => "mismatch",
-    };
+    let state = json_state(value, &e.value);
     let actual = value.filter(|v| v.is_number() || v.is_boolean());
     Ok(Some(
         json!({"state":state,"revision":hash(raw),"claim":e.claim,"subject":e.id,"actual":actual}),
@@ -807,6 +811,14 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     Ok(out)
 }
 pub fn command(a: &Args) -> Result<Value> {
+    run_query(a, false)
+}
+
+pub fn hook_query(a: &Args) -> Result<Value> {
+    run_query(a, true)
+}
+
+fn run_query(a: &Args, from_hook: bool) -> Result<Value> {
     if a.cmd == "recall" && a.get("action") == "interpret" {
         return crate::grounding::interpret(a);
     }
@@ -840,7 +852,9 @@ pub fn command(a: &Args) -> Result<Value> {
         );
     }
     let t = std::time::Instant::now();
-    let mut out = view(&c, a)?;
+    let snapshot = c.unchecked_transaction()?;
+    let mut out = view(&snapshot, a)?;
+    snapshot.commit()?;
     if let Some(draft) = verify {
         ensure!(
             draft == out["draft"],
@@ -849,11 +863,21 @@ pub fn command(a: &Args) -> Result<Value> {
         out["matches_draft"] = json!(true);
     }
     let detail = json!({"build":BUILD,"command":a.cmd,"decision":out["decision_id"],"bytes":serde_json::to_vec(&out)?.len(),"ms":t.elapsed().as_millis(),"refs":out["candidates"].as_array().map(|r|r.iter().map(|x|&x["event"]["id"]).collect::<Vec<_>>())});
-    c.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
-    out["trace_id"] = json!(c.last_insert_rowid());
-    c.execute(
-        "DELETE FROM trace WHERE seq<=?",
-        [c.last_insert_rowid() - 500],
-    )?;
+    let trace = |tx: &rusqlite::Transaction<'_>| -> rusqlite::Result<()> {
+        tx.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
+        tx.execute(
+            "DELETE FROM trace WHERE seq<=?",
+            [tx.last_insert_rowid() - 500],
+        )?;
+        Ok(())
+    };
+    if from_hook {
+        hook_metadata(c, trace)?;
+    } else {
+        let tx = c.unchecked_transaction()?;
+        trace(&tx)?;
+        out["trace_id"] = json!(tx.last_insert_rowid());
+        tx.commit()?;
+    }
     Ok(out)
 }

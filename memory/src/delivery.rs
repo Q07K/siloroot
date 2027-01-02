@@ -4,6 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 const LIMIT: usize = 1800;
 
 pub fn rules(v: &Value) -> Vec<String> {
+    families(v, false)
+}
+
+pub fn file_evidence(v: &Value) -> Vec<String> {
+    families(v, true)
+}
+
+fn families(v: &Value, file: bool) -> Vec<String> {
     let mut lines = BTreeMap::new();
     let mut neighbors: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut order = vec![];
@@ -41,7 +49,15 @@ pub fn rules(v: &Value) -> Vec<String> {
             {
                 line.push_str(&format!(" · 현재 값 {x}"));
             }
-            if v.get("checkpoint").is_some() {
+            if file {
+                if !d["check"].is_null() {
+                    line.push_str(&format!(" · 검사 위치 {}", e["source"]));
+                }
+                line.push_str(&format!(" · 채택 이유 {}", e["evidence"]));
+                if let Some(reason) = d.get("proposal_evidence").filter(|r| **r != e["evidence"]) {
+                    line.push_str(&format!(" · 제안 근거 {reason}"));
+                }
+            } else if v.get("checkpoint").is_some() {
                 line.push_str(&format!(" · 이유 {}", e["evidence"]));
             }
         }
