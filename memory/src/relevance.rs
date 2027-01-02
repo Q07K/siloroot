@@ -34,27 +34,19 @@ fn stem(s: &str) -> &str {
         "하면",
         "할",
         "하는",
-        "에서는",
-        "에서",
-        "으로",
-        "은",
-        "는",
-        "을",
-        "를",
-        "와",
-        "과",
-        "이",
-        "가",
-        "에",
-        "도",
-        "만",
+        "해도",
+        "한다",
+        "했던",
+        "하려고",
+        "한",
+        "해",
     ]
     .into_iter()
     .find_map(|suffix| {
         s.strip_suffix(suffix)
             .filter(|word| word.chars().count() >= 2)
     })
-    .unwrap_or(s)
+    .unwrap_or_else(|| crate::intent::base(s))
 }
 fn words(s: &str) -> BTreeSet<&str> {
     s.split(|c: char| !c.is_alphanumeric())
@@ -93,11 +85,12 @@ fn words(s: &str) -> BTreeSet<&str> {
 // Include the signed rules for the matched task and file, plus both sides
 // of explicit exception links. Don't expand a match to unrelated paths.
 pub fn related<'a>(
-    prompt: &str,
+    request: &crate::intent::Request,
     facts: &'a [Fact],
     retired: &BTreeSet<&String>,
     required: &BTreeSet<&str>,
 ) -> Vec<&'a Fact> {
+    let prompt = &request.positive;
     if prompt.is_empty() {
         return vec![];
     }
@@ -123,6 +116,9 @@ pub fn related<'a>(
     for f in &live {
         let e = &f.event;
         let body = format!("{} {} {}", e.target, e.claim, e.value).to_lowercase();
+        if files.is_empty() && !request.permits(&body) {
+            continue;
+        }
         let terms = words(&body);
         let hit = if files.is_empty() {
             q.split(|c: char| !c.is_alphanumeric() && !"-_".contains(c))

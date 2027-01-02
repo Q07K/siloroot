@@ -1,6 +1,8 @@
 use super::*;
 #[path = "product/acceptance.rs"]
 mod acceptance;
+#[path = "product/intent.rs"]
+mod intent;
 #[path = "product/scenarios.rs"]
 mod scenarios;
 

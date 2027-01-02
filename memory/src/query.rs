@@ -129,7 +129,8 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     let at = now();
     let known = clock(a.get("known-at"), &at)?;
     let asof = clock(a.get("as-of"), &at)?;
-    let prompt = a.get("query").replace(',', "");
+    let request = crate::intent::Request::parse(a.get("query"));
+    let prompt = request.positive.replace(',', "");
     let mut terms = prompt
         .split(|x: char| !x.is_alphanumeric())
         .filter(|s| {
@@ -157,7 +158,10 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             *term = (u64::from(n) * 1000).to_string();
         }
     }
-    let overview = a.cmd == "web/brief" && terms.is_empty() && path.is_empty() && target.is_empty();
+    let overview = a.cmd == "web/brief"
+        && a.get("query").trim().is_empty()
+        && path.is_empty()
+        && target.is_empty();
     let mut filter = terms.clone();
     for term in &terms {
         let n = term.bytes().take_while(|c| c.is_ascii_digit()).count();
@@ -204,6 +208,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             || (target.is_empty()
                 && path.is_empty()
                 && hints.is_empty()
+                && request.permits(&format!("{} {} {}", e.target, e.claim, e.value).to_lowercase())
                 && (prompt.trim().eq_ignore_ascii_case(&e.target)
                     || terms.iter().any(|term| term == &e.target.to_lowercase())))
     };
@@ -268,7 +273,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
     // An exception signs a specific predecessor. Follow supersession solely
     // to surface an unresolved link, never to give it authority over a new rule.
     let related = if target.is_empty() && path.is_empty() && !overview {
-        crate::relevance::related(&prompt, &facts, &retired, &required)
+        crate::relevance::related(&request, &facts, &retired, &required)
     } else {
         vec![]
     };
@@ -535,7 +540,7 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             .cloned()
             .collect();
         let matches_prompt = if target.is_empty() && path.is_empty() {
-            crate::relevance::related(&prompt, &tasks, &retired, &BTreeSet::new())
+            crate::relevance::related(&request, &tasks, &retired, &BTreeSet::new())
         } else {
             vec![]
         };

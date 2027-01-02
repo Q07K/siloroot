@@ -3,6 +3,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 pub fn suggestions(c: &Connection, a: &Args, facts: &[Fact]) -> Result<Vec<Value>> {
+    let request = crate::intent::Request::parse(a.get("query"));
     let retired = crate::db::retired_ids(facts);
     let mut suggestions = Vec::new();
     for f in facts {
@@ -15,7 +16,8 @@ pub fn suggestions(c: &Connection, a: &Args, facts: &[Fact]) -> Result<Vec<Value
         }
         if e.target != a.get("target")
             && !crate::query::applies(e, a.get("path"))
-            && !a.get("query").contains(&e.target)
+            && !(request.positive.contains(&e.target)
+                && request.permits(&format!("{} {}", e.target, e.value).to_lowercase()))
         {
             continue;
         }

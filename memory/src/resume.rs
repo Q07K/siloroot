@@ -159,27 +159,9 @@ pub fn save(a: &Args, data: Value) -> Result<Value> {
 // Only a request without a topic can fall back to recency. Compare whole
 // tokens, and never reward a topic the user explicitly excluded.
 fn token(s: &str) -> &str {
-    [
-        "에서는",
-        "에서",
-        "으로",
-        "하고",
-        "이랑",
-        "이야",
-        "은",
-        "는",
-        "을",
-        "를",
-        "와",
-        "과",
-        "에",
-        "만",
-        "이",
-        "가",
-    ]
-    .into_iter()
-    .find_map(|suffix| s.strip_suffix(suffix).filter(|t| t.chars().count() >= 2))
-    .unwrap_or(s)
+    s.strip_suffix("이야")
+        .filter(|t| t.chars().count() >= 2)
+        .unwrap_or_else(|| crate::intent::base(s))
 }
 fn topic(
     q: &str,
@@ -325,15 +307,19 @@ fn latest(
     )?;
     let mut rows = stmt.query(rusqlite::params![at, target, path])?;
     let scope = setting(c, "scope")?;
-    let q = prompt.to_lowercase();
-    let (terms, excluded, specific) = topic(&q);
-    let review = reviewing(prompt);
+    let request = crate::intent::Request::parse(prompt);
+    let q = request.positive.to_lowercase();
+    let negative = request.excluded.to_lowercase();
+    let (terms, mut excluded, named) = topic(&q);
+    let specific = named || !negative.is_empty();
+    excluded.extend(topic(&negative).0.difference(&terms));
+    let review = reviewing(&q);
     let numbers = pr_numbers(&q);
     let select_pr = review || (!numbers.is_empty() && (terms.contains("pr") || q.contains("pr#")));
     if select_pr && numbers.len() > 1 {
         return Ok((None, "ambiguous"));
     }
-    let files = crate::relevance::file_hints(prompt);
+    let files = crate::relevance::file_hints(&request.positive);
     if files.len() > 1 {
         return Ok((None, "ambiguous"));
     }
@@ -382,11 +368,15 @@ fn latest(
         if !tokens.is_disjoint(&excluded) {
             continue;
         }
-        let score = if files.is_empty() && !select_pr {
-            terms.intersection(&tokens).count()
-        } else {
-            1
-        };
+        let score =
+            if files.is_empty() && !select_pr && terms.contains(token(&e.target.to_lowercase())) {
+                // Naming two work items must not pick the one with a longer summary.
+                usize::MAX
+            } else if files.is_empty() && !select_pr {
+                terms.intersection(&tokens).count()
+            } else {
+                1
+            };
         if specific && score == 0 {
             continue;
         }

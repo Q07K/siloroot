@@ -3,6 +3,7 @@ mod customer;
 mod db;
 mod delivery;
 mod experience;
+mod intent;
 mod learning;
 mod migrate;
 mod model;

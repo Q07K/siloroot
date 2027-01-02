@@ -426,7 +426,8 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             );
         }
         a.opts.insert("query".into(), q.into());
-        if continuation(q) || crate::resume::reviewing(q) {
+        let request = crate::intent::Request::parse(q);
+        if continuation(&request.positive) || crate::resume::reviewing(&request.positive) {
             let r = crate::resume::read(&a)?;
             notes = handoff(&r);
             if crate::customer::requested(q) {

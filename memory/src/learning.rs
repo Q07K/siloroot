@@ -9,6 +9,53 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Signals = BTreeSet<String>;
 
+// Recognise relationships between actions, states and quantities rather than
+// assigning a whole topic from a single noun. These annotate retrieval only.
+// A duration in text is never a measured quantity or an approved deadline.
+fn patterns(text: &str, keys: &mut Signals) {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static UNKNOWN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+        r"(응답|결과|완료|상태|회신|반응|진척|표시|진행|변화|연락|소식).{0,6}(없|모르|모름|불명|미상|확인불가|안[나오뜨보되]|못받|끊|멈|불확실)",
+        r"|(보냈|했|넣었|눌렀|입력|제출|신청|접수|전송|등록|실행|생성|요청|버튼|화면).{0,15}(그대로|멈[추췄춘춤]|무반응|먹통|안바뀌|안바뀌었)",
+        r"|\b(no|missing|without|lost)\s+(a\s+)?(reply|response|confirmation|result|acknowledgement)\b",
+        r"|\b(status|outcome|result)\s+(is\s+)?(unknown|uncertain|unclear)\b"
+    )).unwrap()
+    });
+    static REPEAT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+        r"(다시|재차|반복|또|한번더|거듭|두번).{0,8}(시도|전송|접수|보내|보낼|등록|제출|요청|누르|눌[러렀]|입력|발행|실행|신청|넣|처리|해도|할까|생성|클릭|올리)",
+        r"|\b(send|submit|press|click|apply|run|issue|try|create)\b.{0,24}\b(again|twice|once more)\b"
+    )).unwrap()
+    });
+    static DURATION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"(\d+|한|두|세|석|네|넉|다섯|여섯|일곱|여덟|아홉|열|반|수)\s*(개월|시간|분기|주일|년|달|주|일|분|초|days?|weeks?|months?|years?|hours?|minutes?)|하루|이틀|사흘|나흘|보름").unwrap()
+    });
+    static RIGHT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"(기한|한도|기간|마감|가능|허용|이내|까지|할수|할수있|받는|유효|보장|이의|소명|요청|신청|청구|반품|보증|접수|약속|appeal|window|eligible|entitled|within|deadline|allowed)").unwrap()
+    });
+    static LOSS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"(보존|보관|유지|삭제|지우|지운|지워|폐기|소멸|파기|만료|사라|남아|남는|없어지|없앤|저장|retai[n]|stor(e|age)|delet|expir|discard|purge|keep)").unwrap()
+    });
+    let compact = text.split_whitespace().collect::<String>();
+    if UNKNOWN.is_match(text) || UNKNOWN.is_match(&compact) {
+        keys.insert("outcome.unknown".into());
+    }
+    if REPEAT.is_match(text) || REPEAT.is_match(&compact) {
+        keys.insert("request.repeat".into());
+    }
+    if DURATION.find_iter(text).take(2).count() == 2
+        && RIGHT.is_match(&compact)
+        && LOSS.is_match(&compact)
+    {
+        keys.extend(["deadline.promise".into(), "record.retention".into()]);
+    }
+}
+
 // Independent cues can be named explicitly by any project. These small
 // language rules bootstrap common situations without requiring a project
 // vocabulary. A match never proves either causality or transferability.
@@ -100,8 +147,15 @@ fn cues(text: &str) -> Signals {
             keys.insert(key.to_owned());
         }
     }
+    patterns(&lower, &mut keys);
     if hit(&[
         "재시도하지",
+        "재전송금지",
+        "다시시도하지",
+        "반복하지",
+        "다시누르지",
+        "notresend",
+        "donottryagain",
         "재시도금지",
         "다시보내지",
         "재전송하지",
@@ -241,13 +295,13 @@ fn vocabulary(q: &str, active: &BTreeMap<&str, &Fact>) -> BTreeMap<String, BTree
 
 fn anchors<'a>(
     a: &Args,
+    q: &str,
     active: &BTreeMap<&str, &'a Fact>,
     view: &Value,
     glossary: &BTreeMap<String, BTreeSet<String>>,
     task_evidence: &BTreeMap<&str, &str>,
 ) -> Vec<Anchor<'a>> {
     let mut rows = Vec::new();
-    let q = a.get("query");
     if !q.is_empty() {
         let mut keys = cues(q);
         keys.extend(glossary.keys().cloned());
@@ -332,7 +386,8 @@ pub fn suggest(
 ) -> Result<()> {
     view["lessons"] = json!([]);
     view["lessons_partial"] = json!(false);
-    let text = cues(a.get("query"));
+    let request = crate::intent::Request::parse(a.get("query"));
+    let text = cues(&request.positive);
     let compare_periods = text.contains("deadline.promise") && text.contains("record.retention");
     if !compare_periods && !facts.iter().any(|f| f.event.kind == "experience") && library.is_empty()
     {
@@ -346,7 +401,7 @@ pub fn suggest(
         .filter(|f| !retired.contains(&f.event.id) && !obsolete.contains(&f.event.id))
         .map(|f| (f.event.id.as_str(), f))
         .collect();
-    let glossary = vocabulary(a.get("query"), &active);
+    let glossary = vocabulary(&request.positive, &active);
     // A reviewer may only have written "approved". Scope the original
     // observation to this task so unrelated work cannot supply extra cues.
     let task_evidence: BTreeMap<_, _> = view["team_work"]
@@ -356,7 +411,14 @@ pub fn suggest(
         .filter(|w| w["work_state"] != "resolved")
         .filter_map(|w| Some((w["id"].as_str()?, w["proposal_evidence"].as_str()?)))
         .collect();
-    let triggers = anchors(a, &active, view, &glossary, &task_evidence);
+    let triggers = anchors(
+        a,
+        &request.positive,
+        &active,
+        view,
+        &glossary,
+        &task_evidence,
+    );
     if triggers.is_empty() {
         return Ok(());
     }
