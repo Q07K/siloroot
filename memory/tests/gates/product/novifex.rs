@@ -1,6 +1,48 @@
 use super::*;
 
 #[test]
+fn a_host_can_find_the_read_only_entry_point_without_searching_folders() {
+    let temp = tempdir().unwrap();
+    let p = project(&temp);
+    get(&p, &["init"]);
+    let advice = |host: &str, mode: &str, marker| {
+        let response = host_call(
+            &p,
+            &["hook", "--host", host],
+            json!({"hook_event_name":"SessionStart","cwd":p,"permission_mode":mode}),
+            true,
+            marker,
+        );
+        response["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for (protocol, marker) in [("claude", Some("1")), ("claude", None), ("codex", None)] {
+        let note = advice(protocol, "default", marker);
+        let cmd = note
+            .lines()
+            .find(|s| s.ends_with(" recall --action topics"))
+            .unwrap();
+        assert!(cmd.starts_with('\'') && cmd.ends_with("' recall --action topics"));
+        let file = cmd
+            .strip_suffix("' recall --action topics")
+            .unwrap()
+            .trim_start_matches('\'');
+        assert_eq!(
+            std::fs::canonicalize(file).unwrap(),
+            std::fs::canonicalize(BIN).unwrap()
+        );
+        assert!(!note.contains("sqlite3"));
+    }
+    let look = advice("claude", "plan", Some("1"));
+    assert!(look.contains("--look") && look.contains("조회 불가"));
+    assert!(!look.contains("checkpoint") && !look.contains("--action capture"));
+    assert!(!look.contains("recall --action topics"));
+    assert!(advice("claude", "plan", None).contains("recall --action topics"));
+}
+
+#[test]
 fn novifex_uses_the_claude_protocol_but_reports_its_own_edits() {
     let temp = tempdir().unwrap();
     let p = project(&temp);

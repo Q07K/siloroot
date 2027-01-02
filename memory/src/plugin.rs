@@ -400,6 +400,37 @@ pub(crate) fn reporting_host(protocol: &str) -> &str {
     }
 }
 
+// Use only the installed program's path. Avoid shell-specific expansion of
+// quotes and never interpolate model text or workspace data into a command.
+fn discovery_command(exe: &Path) -> Option<String> {
+    let path = exe.to_str()?;
+    if !exe.is_absolute()
+        || path.chars().any(char::is_control)
+        || path.contains(['\'', '‘', '’', '‚', '‛'])
+        || path.chars().count() > 512
+    {
+        return None;
+    }
+    #[cfg(windows)]
+    let path = if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!("//{rest}")
+    } else {
+        path.strip_prefix(r"\\?\").unwrap_or(path).to_owned()
+    }
+    .replace('\\', "/");
+    Some(format!("'{path}' recall --action topics"))
+}
+
+#[test]
+fn no_executable_hint_from_unsafe_or_ambiguous_paths() {
+    let dir = env::temp_dir();
+    assert!(discovery_command(&dir.join("new plugin").join("runner")).is_some());
+    for part in ["name' and more", "name\nnext", "smart’quote"] {
+        assert!(discovery_command(&dir.join(part)).is_none());
+    }
+    assert!(discovery_command(Path::new("relative")).is_none());
+}
+
 pub fn hook(host: &str, v: Value) -> Result<Value> {
     let event = v["hook_event_name"].as_str().unwrap_or("");
     let Some(dir) = v["cwd"].as_str() else {
@@ -429,11 +460,27 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
         "unknown"
     };
     if event == "SessionStart" {
-        notes.push(format!("SiloRoot Rust {BUILD} · {mode} · {}. 작업 전 brief --path <file> 또는 recall --query <terms> 사용. 후보는 참고 근거임. 프로젝트 요청의 범위가 불명확하면 recall --action topics로 현재 공유 주제를 보고, 표현이 달라도 독립 단서 2개가 맞으면 안내에 따라 recall --action interpret로 가설 검토. 여러 대상이면 먼저 확인. 가설로 편집·재개 금지. 작업 재개 시 resume 사용. 셸로 변경한 파일은 audit로 별도 확인. 편집 후에는 파일 지문과 검사 수치만 자동 기록됨. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {{target,summary,evidence,next,path,notes:[{{kind,claim,value,reason}}]}}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 기존 미결은 자동 유지됨. 새 질문만 추가. questions --target <업무>로 조회. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.",env::current_exe()?.display()));
+        let look = reported == "novifex" && v["permission_mode"] == "plan";
+        let mut start = format!("SiloRoot Rust {BUILD} · {mode}\n");
+        if look {
+            start.push_str("Novifex --look · 셸 명령으로 추가 조회 불가. 훅이 준 근거와 확인한 자료만 사용하고 확인하지 못한 프로젝트 기준을 명시하세요. 상위 폴더나 내부 저장소로 우회하지 마세요.");
+        } else {
+            if let Some(command) = discovery_command(&env::current_exe()?) {
+                start.push_str("프로젝트 기준이 필요한데 적용할 파일과 규칙을 아직 모르면 폴더 탐색 전에 다음 한 줄만 실행해 공유 주제를 확인하세요. PowerShell에서는 맨 앞에 & 를 붙이세요. 관련 없는 질문에는 실행하지 마세요.\n");
+                start.push_str(&command);
+                start.push('\n');
+            } else {
+                start.push_str(
+                    "실행 파일 경로를 안전하게 표시할 수 없습니다. 설치 경로부터 확인하세요.\n",
+                );
+            }
+            start.push_str("설치된 같은 실행 파일로 brief --path <file> 또는 recall --query <terms> 사용. 명령이 거부되면 확인하지 못한 범위를 알리고 상위 폴더 탐색 금지. 주제 표본은 후보임. 업무를 특정할 근거를 포함해 독립 단서 2개가 맞으면 recall --action interpret로 검토. 여러 대상이면 먼저 확인. 가설로 편집·재개 금지. 작업 재개 시 resume 사용. 셸로 변경한 파일은 audit로 별도 확인. 편집 후에는 파일 지문과 검사 수치만 자동 기록됨. 의미 있는 진척·보류·미결 변경이 있으면 답변 전에 checkpoint 명령의 표준 입력에 JSON {target,summary,evidence,next,path,notes:[{kind,claim,value,reason}]}을 전달. target은 일관된 짧은 ID, path는 프로젝트 상대 경로(선택), notes는 question/proposal/inference/experience만. 기존 미결은 자동 유지됨. 새 질문만 추가. questions --target <업무>로 조회. 인계는 공유용 AI 기록. 사용자 발언을 승인으로 추정 금지. 비밀·대화 원문 저장 및 승인 키 접근 금지.");
+        }
+        notes.push(start);
         if let Some(text) = response_conventions(&a)? {
             notes.push(text);
         }
-        if matches!(host, "codex" | "claude") {
+        if !look && matches!(host, "codex" | "claude") {
             notes.push(format!("개인 선호 · 훅의 저장 결과가 없고 사용자가 직접 밝힌 지속적인 업무 방식이 분명하면 별도 요청 없이 personal --private --action capture --host {host} 실행. 표준 입력 JSON {{claim:일관된 짧은 키,value:160자 이내 요지}}. AI 해석으로만 보관. 인용·일회성 요청·추측·민감 정보·저장 거부·원문은 제외. 성공 여부와 중지 상태를 확인하고 개인 조회는 별도 요청 시에만. 팀 기록 금지."));
         }
     } else if event == "UserPromptSubmit" {
