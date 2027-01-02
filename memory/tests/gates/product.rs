@@ -7,6 +7,8 @@ mod grounding;
 mod intent;
 #[path = "product/novifex.rs"]
 mod novifex;
+#[path = "product/retrieval.rs"]
+mod retrieval;
 #[path = "product/scenarios.rs"]
 mod scenarios;
 

@@ -1,4 +1,4 @@
-//! Application-neutral, disposable projects. No benchmark corpus or model.
+//! Disposable examples for the cross-platform product gate. No benchmark corpus or model.
 use super::*;
 
 #[test]
