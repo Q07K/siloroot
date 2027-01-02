@@ -55,6 +55,12 @@ Use a disposable project with independent signer and reader. Bind six fields to 
 
 Check that the first and changed reads include each source, and the repeat still states discrepancies. Change the file without changing its size. Switch hosts, agents and turns. Check a withdrawal, a conflicting rule, missing fields, rendering overflow and a busy writer. A read must never authorize an edit. Inspect the actual post-edit bytes independently. See [read checks](tests/gates/product/novifex.rs).
 
+## Competing work and migration latency
+
+Use two locations with conflicting settings and otherwise identical wording. Ask about a specific location, an unknown location, both locations together and a different job that shares one term. Verify that the prompt hook can ask which location without sending an arbitrary rule, and `brief --path` still returns the whole authority for that file. Repeat with a qualified phrase and an unrelated signed statement containing the missing qualifier. Count the two host protocols separately, never as independent users.
+
+Time migrated data separately. In a fresh directory migrate 160 synthetic documents with a heading and 25 entries each. Replace a single entry with a mixed-language reference. For each short and multi-term query, record six process launches and six corresponding query traces. Check omissions, false matches, selected IDs and the returned text. Retain the original comparison run even if timings vary. Do not count synthetic measurements toward the field gates.
+
 ## Evidence and stop conditions
 
 - Keep one local row for each case with build, host, workspace alias, expected behavior, observed behavior, evidence reference, pass or fail and reason. Record which suggestion was surfaced, what the agent actually used and what the person understood separately. A delivered hook is not proof of use.

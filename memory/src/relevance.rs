@@ -1,6 +1,6 @@
 //! Search hints are derived from live approvals only. They never seed enforcement.
 use crate::model::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn file_hints(prompt: &str) -> BTreeSet<String> {
     prompt
@@ -293,6 +293,34 @@ fn describes_measure(e: &Event, unit: &str) -> bool {
     false
 }
 
+// One common noun in a longer request often modifies a different object.
+// A bare topic, a marked subject, or ordered terms in the same statement
+// gives the single-word fallback a boundary without a list of bad queries.
+fn topic_boundary(q: &str, head: &str, source: &str) -> bool {
+    let mut raw = q
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty());
+    let Some(first) = raw.next() else {
+        return false;
+    };
+    if stem(first) != head {
+        return false;
+    }
+    let Some(next) = raw.next() else {
+        return true;
+    };
+    if crate::intent::base(first) == head && first != head {
+        return true;
+    }
+    let mut words = source
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .map(stem);
+    // A qualifier in the approved wording can be absent from the query.
+    let next = stem(next);
+    next != head && words.any(|w| w == head) && words.any(|w| w == next)
+}
+
 // Include the signed rules for the matched task and file, plus both sides
 // of explicit exception links. Don't expand a match to unrelated paths.
 pub fn related<'a>(
@@ -300,11 +328,11 @@ pub fn related<'a>(
     facts: &'a [Fact],
     retired: &BTreeSet<&String>,
     required: &BTreeSet<&str>,
-) -> Vec<&'a Fact> {
+) -> (Vec<&'a Fact>, bool) {
     let request = &discovery.request;
     let prompt = &request.positive;
     if prompt.is_empty() {
-        return vec![];
+        return (vec![], false);
     }
     let live: Vec<_> = facts
         .iter()
@@ -317,6 +345,12 @@ pub fn related<'a>(
     let mut equivalents = BTreeSet::new();
     let mut ids = required.clone();
     let mut topics = BTreeSet::new();
+    let names = q
+        .split(|c: char| !c.is_alphanumeric() && !"-_".contains(c))
+        .collect::<BTreeSet<_>>();
+    // Evidence stays local to one live statement. Do not join unrelated
+    // fragments across a file to manufacture an extra supporting cue.
+    let mut lexical = BTreeMap::<BTreeSet<&str>, BTreeSet<(&String, &String)>>::new();
     // One trailing word shared with an unrelated rule is a weak signal.
     // Prefer named targets, a declared phrase or multiple matching terms.
     // Only a unique topic may be selected by a single leading keyword.
@@ -342,10 +376,17 @@ pub fn related<'a>(
             continue;
         }
         let terms = words(&body);
+        let scope = (&e.target, &e.path);
         let hit = if files.is_empty() {
-            q.split(|c: char| !c.is_alphanumeric() && !"-_".contains(c))
-                .any(|word| word == e.target.to_lowercase())
-                || tokens.intersection(&terms).take(2).count() >= 2
+            let overlap = tokens
+                .iter()
+                .copied()
+                .filter(|w| terms.contains(w))
+                .collect::<BTreeSet<_>>();
+            if overlap.len() >= 2 {
+                lexical.entry(overlap).or_default().insert(scope);
+            }
+            names.contains(e.target.to_lowercase().as_str())
                 || discovery.aligned(e)
                 || e.links.iter().filter(|l| l.relation == "alias").any(|l| {
                     let phrase = l.to.to_lowercase();
@@ -398,12 +439,31 @@ pub fn related<'a>(
                 .split(|c: char| !c.is_alphanumeric())
                 .filter(|s| !s.is_empty())
                 .map(stem);
-            anchored |= span.next() == ordered.first().copied()
-                || span.next_back() == ordered.first().copied();
+            let head = ordered[0];
+            anchored |= (span.next() == Some(head) || span.next_back() == Some(head))
+                && (tokens.len() == 1 || topic_boundary(&q, head, &value));
             weak.insert((&e.target, &e.path));
         }
     }
-    if topics.is_empty() {
+    // Keep independent comparisons, but discard a weaker match whose
+    // entire evidence is already explained by a more specific one. Equal
+    // support for competing scopes is a question, never a tie-break by ID.
+    let mut tied = Vec::new();
+    for (clues, scopes) in &lexical {
+        if lexical
+            .keys()
+            .any(|other| other.len() > clues.len() && other.is_superset(clues))
+        {
+            continue;
+        }
+        if scopes.len() == 1 {
+            topics.extend(scopes);
+        } else {
+            tied.push(scopes);
+        }
+    }
+    let ambiguous = tied.iter().any(|scopes| scopes.is_disjoint(&topics));
+    if topics.is_empty() && !ambiguous {
         if equivalents.len() == 1 {
             topics = equivalents
         } else if equivalents.is_empty() && weak.len() == 1 && anchored {
@@ -440,7 +500,12 @@ pub fn related<'a>(
             break;
         }
     }
-    live.into_iter()
-        .filter(|f| ids.contains(f.event.id.as_str()) && !required.contains(f.event.id.as_str()))
-        .collect()
+    (
+        live.into_iter()
+            .filter(|f| {
+                ids.contains(f.event.id.as_str()) && !required.contains(f.event.id.as_str())
+            })
+            .collect(),
+        ambiguous,
+    )
 }

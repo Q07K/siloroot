@@ -11,7 +11,7 @@ fn clock(s: &str, default: &str) -> Result<String> {
     }
 }
 pub fn applies(e: &Event, path: &str) -> bool {
-    if e.path.is_empty() {
+    if path.is_empty() || e.path.is_empty() {
         return false;
     }
     let (mut p, mut k) = (path.to_string(), e.path.clone());
@@ -335,10 +335,10 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
     }
     // An exception signs a specific predecessor. Follow supersession solely
     // to surface an unresolved link, never to give it authority over a new rule.
-    let related = if target.is_empty() && path.is_empty() && !overview {
+    let (related, scope_ambiguous) = if target.is_empty() && path.is_empty() && !overview {
         crate::relevance::related(&discovery, &facts, &retired, &required)
     } else {
-        vec![]
+        (vec![], false)
     };
     let related_ids = related
         .iter()
@@ -394,7 +394,10 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
     // Only boost statements already matching the query. A contextual word
     // elsewhere in the document never makes a statement eligible by itself.
     let mut coverage: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for f in facts.iter().filter(|f| f.actor == "import") {
+    for f in facts
+        .iter()
+        .filter(|f| !terms.is_empty() && f.actor == "import")
+    {
         let body = f.event.evidence.to_lowercase().replace(',', "");
         coverage.entry(&f.event.target).or_default().extend(
             terms
@@ -405,8 +408,18 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
     }
     for f in &facts {
         let e = &f.event;
-        let direct = required.contains(e.id.as_str()) || matches(e) || scoped(e);
-        let mut weight = score(e, &terms) * 10;
+        let direct = required.contains(e.id.as_str())
+            || matches(e)
+            || (e.path.is_empty() && authorized_targets.contains(e.target.as_str()));
+        let eligible = matches!(
+            e.kind.as_str(),
+            "proposal" | "candidate" | "experience" | "example" | "inference"
+        )
+        // Automatic delivery of a past experience goes through the
+        // scoped analogy check, including any later rejection.
+        && !(a.cmd.ends_with("/UserPromptSubmit") && e.kind=="experience")
+        && !decided.contains(e.id.as_str());
+        let mut weight = if eligible { score(e, &terms) * 10 } else { 0 };
         if weight > 0 {
             if f.actor == "import" {
                 weight += coverage
@@ -442,15 +455,7 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
                 weight = weight.saturating_sub(5)
             }
         }
-        if matches!(
-            e.kind.as_str(),
-            "proposal" | "candidate" | "experience" | "example" | "inference"
-        ) && (weight > 0 || direct || overview)
-            // Automatic delivery of a past experience goes through the
-            // scoped analogy check, including any later rejection.
-            && !(a.cmd.ends_with("/UserPromptSubmit") && e.kind=="experience")
-            && !decided.contains(e.id.as_str())
-        {
+        if eligible && (weight > 0 || direct || overview) {
             candidates.push((weight, f));
         }
         if !direct || retired.contains(&e.id) {
@@ -584,6 +589,9 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
     }
     if target.is_empty() && path.is_empty() && !overview {
         out["related_decisions"] = json!(related);
+        if scope_ambiguous {
+            out["scope_ambiguous"] = json!(true);
+        }
     }
     out["unresolved_exceptions"] = json!(unresolved);
     let (linked, more) = neighbors(c, &refs)?;
@@ -602,11 +610,14 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
             .filter(|f| !f.event.work_state.is_empty())
             .cloned()
             .collect();
-        let matches_prompt = if target.is_empty() && path.is_empty() {
+        let (matches_prompt, task_tie) = if target.is_empty() && path.is_empty() {
             crate::relevance::related(&discovery, &tasks, &retired, &BTreeSet::new())
         } else {
-            vec![]
+            (vec![], false)
         };
+        if task_tie {
+            out["work_ambiguous"] = json!(true);
+        }
         let mut pending = Vec::new();
         let mut keys = BTreeSet::new();
         let mut conflicts = BTreeSet::new();
@@ -616,6 +627,8 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
             && path.is_empty()
             && hints.is_empty()
             && !overview
+            && !task_tie
+            && !scope_ambiguous
             && matches_prompt.is_empty()
             && !prompt.trim().is_empty();
         // One hop from a rule named by its own content to an explicitly

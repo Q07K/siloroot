@@ -28,6 +28,79 @@ fn regular_metadata(m: fs::Metadata) -> Result<()> {
     }
     Ok(())
 }
+// Only imported candidates are narrowed by text. SQLite holds the compiled
+// literal search for this statement's constant parameter, never for a later
+// request. Matching operates on the same serialized bytes as the prior
+// instr(lower(body), term), including punctuation and comma variants.
+fn register_import_search(c: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    type BuildError = Box<dyn std::error::Error + Send + Sync>;
+    c.create_scalar_function(
+        "sr_import_match",
+        2,
+        FunctionFlags::SQLITE_UTF8
+            | FunctionFlags::SQLITE_DETERMINISTIC
+            | FunctionFlags::SQLITE_DIRECTONLY,
+        |ctx| {
+            let matcher =
+                ctx.get_or_create_aux(0, |raw| -> std::result::Result<_, BuildError> {
+                    let needles: Vec<String> = serde_json::from_str(raw.as_str()?)?;
+                    // SQLite lower() folds ASCII only. An uppercase ASCII needle
+                    // could never match a folded body. Callers normally fold first.
+                    let patterns = needles
+                        .iter()
+                        .filter(|s| !s.bytes().any(|b| b.is_ascii_uppercase()));
+                    Ok(aho_corasick::AhoCorasick::builder()
+                        .ascii_case_insensitive(true)
+                        .build(patterns)?)
+                })?;
+            let body = ctx
+                .get_raw(1)
+                .as_str()
+                .map_err(|e| rusqlite::Error::UserFunctionError(e.into()))?;
+            Ok(matcher.is_match(body.as_bytes()))
+        },
+    )
+}
+
+#[test]
+fn imported_search_agrees_with_literal_sql_and_changes_with_the_query() {
+    let c = Connection::open_in_memory().unwrap();
+    register_import_search(&c).unwrap();
+    let mut s=c.prepare("SELECT sr_import_match(?1,?2), EXISTS(SELECT 1 FROM json_each(?1) AS term WHERE instr(lower(?2),term.value)>0)").unwrap();
+    for terms in [
+        json!([]),
+        json!([""]),
+        json!(["권한", "search", "3,000"]),
+        json!(["+", ".*", "[id]"]),
+        json!(["요청", "Á", "aB"]),
+        json!(["ä", "β", "긴 문장"]),
+        json!(["search", "other"]),
+    ] {
+        for body in [
+            "",
+            "요청과 권한",
+            "SEaRCH",
+            "3,000",
+            "src/[id].json",
+            "a+b",
+            "aB",
+            "Á",
+            "Ä",
+            "Β",
+            "긴 문장",
+            "other",
+        ] {
+            let (new, old): (bool, bool) = s
+                .query_row(params![terms.to_string(), body], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .unwrap();
+            assert_eq!(new, old, "{terms} in {body}");
+        }
+    }
+}
+
 pub fn open(a: &Args, init: bool) -> Result<Connection> {
     let dir = a.root.join(".siloroot-memory");
     let file = dir.join(format!("{}.sqlite3", scope(a)));
@@ -74,6 +147,7 @@ pub fn open(a: &Args, init: bool) -> Result<Connection> {
         }
     }
     let c = Connection::open(file)?;
+    register_import_search(&c)?;
     c.busy_timeout(Duration::from_secs(8))?;
     c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;")?;
     let mut v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -231,10 +305,12 @@ pub fn filtered_batch(
     terms: Option<&[String]>,
     batch: Option<&str>,
 ) -> Result<Vec<Fact>> {
-    let mut s=c.prepare("SELECT body,actor,recorded,effective FROM events WHERE recorded<=? AND effective<=?
+    let mut s = c.prepare(
+        "SELECT body,actor,recorded,effective FROM events WHERE recorded<=? AND effective<=?
         AND (batch='' OR (batch=coalesce(?4,(SELECT id FROM batches WHERE active=1))
-        AND (?3 IS NULL OR EXISTS (SELECT 1 FROM json_each(?3) AS term WHERE instr(lower(events.body), term.value)>0))))
-        ORDER BY effective,recorded,id")?;
+        AND (?3 IS NULL OR (?3!='[]' AND sr_import_match(?3,body)))))
+        ORDER BY effective,recorded,id",
+    )?;
     let scope = setting(c, "scope")?;
     let mut list = Vec::new();
     let mut rows = s.query(params![

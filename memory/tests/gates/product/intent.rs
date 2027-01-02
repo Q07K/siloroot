@@ -672,3 +672,85 @@ fn reviewed_topic_pages_stop_when_the_catalog_changes() {
     call(&p, &next, Value::Null, false);
     assert_eq!(get(&p, &args)["partial"], false);
 }
+
+#[test]
+fn shared_descriptors_cannot_select_a_competing_scope() {
+    let dir = tempdir().unwrap();
+    let p = project(&dir);
+    let k = owner(&p);
+    for (id, value) in [
+        ("east", "동관 무대 조명 밝기는 40"),
+        ("west", "서관 무대 조명 밝기는 70"),
+        ("garden", "정원 관수 간격은 2시간"),
+        ("post", "접수 완료 즉시 보관"),
+    ] {
+        approve(
+            &p,
+            &k,
+            &format!("{id}-rule"),
+            json!({"target":id,"claim":"limit","value":value,"path":format!("{id}.json"),"evidence":"performance plan"}),
+        );
+    }
+    for host in ["claude", "codex"] {
+        for (text, expected) in [
+            ("서관 무대 조명 밝기 알려줘", vec!["west"]),
+            ("남관 무대 조명 밝기 알려줘", vec![]),
+            ("무대 조명 밝기 알려줘", vec![]),
+            (
+                "동관 무대 조명과 서관 무대 조명 밝기 비교",
+                vec!["east", "west"],
+            ),
+            (
+                "서관 무대 조명과 정원 관수 간격 비교",
+                vec!["west", "garden"],
+            ),
+            ("접수 담당자 이메일 있니", vec![]),
+            ("정원 관수 간격", vec!["garden"]),
+            ("east.json", vec!["east"]),
+        ] {
+            let actual = prompt(&p, host, text);
+            for id in ["east", "west", "garden", "post"] {
+                assert_eq!(
+                    actual.contains(&format!("{id}-rule")),
+                    expected.contains(&id),
+                    "{host} {text} -> {actual}"
+                );
+            }
+        }
+        let tie = prompt(&p, host, "무대 조명 밝기 알려줘");
+        assert!(tie.contains("범위") && tie.contains("확인"), "{tie}");
+    }
+    let tie = get(&p, &["recall", "--query", "무대 조명 밝기 알려줘"]);
+    assert_eq!(tie["scope_ambiguous"], true);
+    assert_eq!(tie["decisions"], json!([]));
+    assert_eq!(tie["related_decisions"], json!([]));
+    for file in ["east", "west"] {
+        let bound = get(&p, &["brief", "--path", &format!("{file}.json")]);
+        assert_eq!(bound["decisions"][0]["target"], file);
+    }
+}
+
+#[test]
+fn a_modifier_can_be_omitted_but_another_rule_cannot_complete_the_phrase() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    for (id, value) in [
+        ("hall", "강당 야간 사용 금지"),
+        ("loft", "다락 안전 점검"),
+        ("lease", "기자재 사용 협의"),
+    ] {
+        approve(
+            &p,
+            &k,
+            id,
+            json!({"target":"place","path":format!("{id}.rs"),"claim":"limit","value":value,"evidence":"manual"}),
+        );
+    }
+    let note = prompt(&p, "codex", "강당 사용 안내 작성");
+    assert!(
+        note.contains("강당 야간") && !note.contains("기자재") && !note.contains("다락"),
+        "{note}"
+    );
+    assert!(prompt(&p, "claude", "다락 사용 안내 작성").is_empty());
+}

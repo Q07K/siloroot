@@ -4,7 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 const LIMIT: usize = 1800;
 
 pub fn rules(v: &Value) -> Vec<String> {
-    families(v, false)
+    let mut lines = families(v, false);
+    if v["scope_ambiguous"] == true {
+        lines.insert(0,"같은 단서에 해당하는 기준이 여러 범위에 있습니다. 적용할 파일이나 업무를 먼저 확인하세요.".into());
+    }
+    lines
 }
 
 pub fn file_evidence(v: &Value) -> Vec<String> {
