@@ -121,7 +121,12 @@ fn parse(name: &str, text: &str, digest: &str) -> Vec<Event> {
         } else {
             kind
         };
-        let value = s.trim_start_matches(['#', '-', '*', ' ']).trim();
+        let value = s
+            .strip_prefix("- ")
+            .or_else(|| s.strip_prefix("* "))
+            .unwrap_or(s)
+            .trim_start_matches(['#', '*', ' '])
+            .trim();
         if value.is_empty() || value.len() > 7900 {
             continue;
         }

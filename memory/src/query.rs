@@ -21,40 +21,7 @@ pub fn applies(e: &Event, path: &str) -> bool {
     }
     p == k || k.ends_with('/') && p.starts_with(&k)
 }
-fn score(e: &Event, terms: &[String]) -> usize {
-    if terms.is_empty() {
-        return 0;
-    }
-    let body = format!(
-        "{} {} {} {} {}",
-        e.claim, e.target, e.value, e.evidence, e.path
-    )
-    .to_lowercase()
-    .replace(',', "");
-    terms
-        .iter()
-        .map(|q| {
-            let hit = if q.len() <= 3 && q.is_ascii() && q.bytes().all(|c| c.is_ascii_alphabetic())
-            {
-                body.split(|c: char| !c.is_ascii_alphanumeric())
-                    .any(|s| s == q)
-            } else {
-                body.contains(q)
-            };
-            if hit {
-                if e.target.contains(q) {
-                    4
-                } else if q.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-                    4
-                } else {
-                    2
-                }
-            } else {
-                0
-            }
-        })
-        .sum()
-}
+// Auxiliary records share numeric boundaries with retrieved evidence.
 // File inspection and pre-edit projection must use the same comparison.
 pub fn json_state(value: Option<&Value>, expected: &str) -> &'static str {
     match value {
@@ -93,6 +60,34 @@ impl FileSnapshot {
         }
     }
 
+    pub(crate) fn load(&mut self, a: &Args) -> Result<()> {
+        let p = a.get("path");
+        if matches!(self, Self::Unbound) {
+            let file = a.root.join(p);
+            *self = if file.try_exists()? {
+                regular(&file)?;
+                ensure!(
+                    file.canonicalize()? == file && file.metadata()?.len() <= 2097152,
+                    "unsafe check"
+                );
+                let raw = std::fs::read(&file)?;
+                ensure!(raw.len() <= 2097152, "unsafe check");
+                Self::Present {
+                    parsed: if p.ends_with(".json") {
+                        serde_json::from_slice(&raw).ok()
+                    } else {
+                        None
+                    },
+                    revision: hash(&raw),
+                    raw,
+                }
+            } else {
+                Self::Missing
+            };
+        }
+        Ok(())
+    }
+
     fn implementation(&mut self, a: &Args, e: &Event) -> Result<Option<Value>> {
         let Some(pointer) = e.source.strip_prefix("json:") else {
             return Ok(None);
@@ -106,25 +101,7 @@ impl FileSnapshot {
         {
             return Ok(None);
         }
-        if matches!(self, Self::Unbound) {
-            let file = a.root.join(p);
-            *self = if file.try_exists()? {
-                regular(&file)?;
-                ensure!(
-                    file.canonicalize()? == file && file.metadata()?.len() <= 2097152,
-                    "unsafe check"
-                );
-                let raw = std::fs::read(&file)?;
-                ensure!(raw.len() <= 2097152, "unsafe check");
-                Self::Present {
-                    parsed: serde_json::from_slice(&raw).ok(),
-                    revision: hash(&raw),
-                    raw,
-                }
-            } else {
-                Self::Missing
-            };
-        }
+        self.load(a)?;
         let Self::Present {
             parsed, revision, ..
         } = self
@@ -217,12 +194,12 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
         && a.get("query").trim().is_empty()
         && path.is_empty()
         && target.is_empty();
+    let search = crate::retrieval::Search::new(&parsed.positive, &terms);
+    let document = crate::retrieval::document(c, a, file)?;
     let mut filter = terms.clone();
-    for term in &terms {
-        let n = term.bytes().take_while(|c| c.is_ascii_digit()).count();
-        if n > 3 {
-            filter.push(format!("{},{}", &term[..n - 3], &term[n - 3..]));
-        }
+    search.expand(&mut filter);
+    if let Some(name) = &document.name {
+        filter.push(name.to_lowercase());
     }
     filter.extend(
         [target, path]
@@ -391,21 +368,7 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
     let mut scoped_pending = vec![];
     let mut candidates = vec![];
     let mut work = vec![];
-    // Only boost statements already matching the query. A contextual word
-    // elsewhere in the document never makes a statement eligible by itself.
-    let mut coverage: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for f in facts
-        .iter()
-        .filter(|f| !terms.is_empty() && f.actor == "import")
-    {
-        let body = f.event.evidence.to_lowercase().replace(',', "");
-        coverage.entry(&f.event.target).or_default().extend(
-            terms
-                .iter()
-                .filter(|t| body.contains(t.as_str()))
-                .map(String::as_str),
-        );
-    }
+    // Candidate retrieval never changes the authorized target set above.
     for f in &facts {
         let e = &f.event;
         let direct = required.contains(e.id.as_str())
@@ -419,12 +382,13 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
         // scoped analogy check, including any later rejection.
         && !(a.cmd.ends_with("/UserPromptSubmit") && e.kind=="experience")
         && !decided.contains(e.id.as_str());
-        let mut weight = if eligible { score(e, &terms) * 10 } else { 0 };
+        let (coverage, mut weight) = if eligible {
+            search.score(e, f.actor == "import")
+        } else {
+            (Default::default(), 0)
+        };
         if weight > 0 {
             if f.actor == "import" {
-                weight += coverage
-                    .get(e.target.as_str())
-                    .map_or(0, |s| s.len().min(4) * 4);
                 if e.evidence.contains(" 결정 · ") && e.legacy_status == "확정" {
                     weight += 12;
                 }
@@ -455,8 +419,16 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
                 weight = weight.saturating_sub(5)
             }
         }
-        if eligible && (weight > 0 || direct || overview) {
-            candidates.push((weight, f));
+        if eligible
+            && (f.actor != "import"
+                || target.is_empty() && path.is_empty()
+                || direct
+                || document.describes(f))
+            && !retired.contains(&e.id)
+            && (weight > 0
+                || !search.has_numbers() && (direct || overview || document.describes(f)))
+        {
+            candidates.push((coverage, weight, f));
         }
         if !direct || retired.contains(&e.id) {
             continue;
@@ -541,21 +513,26 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
             decisions.push(json!({"target":e.target,"claim":claim,"decision":f,"observation":obs,"implementation":state,"check":check,"deployment":"unknown"}));
         }
     }
-    candidates
-        .sort_by_key(|(score, f)| (std::cmp::Reverse(*score), std::cmp::Reverse(&f.recorded)));
     let limit = a.get("limit").parse::<usize>().unwrap_or(5).clamp(1, 30);
-    let mut partial = candidates.len() > limit;
-    let mut seen = BTreeSet::new();
-    let (first, rest): (Vec<_>, Vec<_>) = candidates
-        .into_iter()
-        .partition(|(_, f)| seen.insert(&f.event.target));
-    let refs = first
-        .into_iter()
-        .chain(rest)
-        .take(limit)
-        .map(|(_, f)| f)
-        .collect::<Vec<_>>();
+    let total = candidates.len();
+    let mut partial = total > limit;
+    let refs = crate::retrieval::rank(candidates, limit);
     let mut out = json!({"engine":"siloroot-rust","build":BUILD,"scope":scope(a),"target":target,"path":path,"decisions":decisions,"blockers":blockers,"deferred":pending,"work":work,"candidates":refs,"candidate_status":"unverified","partial":partial});
+    if !document.state.is_empty() {
+        out["document_link"] = document.info();
+    }
+    if !a.get("query").is_empty() || !path.is_empty() {
+        let reason = if partial {
+            "truncated"
+        } else if total > 0 {
+            "matched"
+        } else if search.has_numbers() {
+            "no_exact_number"
+        } else {
+            "no_match"
+        };
+        out["retrieval"] = json!({"status":reason,"candidates":total,"omitted":total.saturating_sub(limit),"limit":limit});
+    }
     // A shared query, a hook, or an empty private query must never enumerate
     // personal statements. An explicit topic lookup keeps its existing scope.
     let search_preferences = a.cmd == "recall" && a.has("query") && path.is_empty();
@@ -570,10 +547,10 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
             })
             .collect::<Vec<_>>();
         if search_preferences {
-            preferences.retain(|f| score(&f.event, &terms) > 0);
+            preferences.retain(|f| search.score(&f.event, false).1 > 0);
             preferences.sort_by_cached_key(|f| {
                 (
-                    std::cmp::Reverse(score(&f.event, &terms)),
+                    std::cmp::Reverse(search.score(&f.event, false).1),
                     f.event.source != "user-stated",
                     std::cmp::Reverse(&f.recorded),
                 )
@@ -756,7 +733,8 @@ fn build_view(c: &Connection, a: &Args, file: &mut FileSnapshot) -> Result<Value
                 e.work_state.is_empty()
                     && e.kind == "adopt"
                     && !retired.contains(&e.id)
-                    && (matches(e) || target.is_empty() && path.is_empty() && score(e, &terms) > 0)
+                    && (matches(e)
+                        || target.is_empty() && path.is_empty() && search.score(e, false).1 > 0)
             })
             .collect::<Vec<_>>();
         references.sort_by_key(|f| &f.event.id);

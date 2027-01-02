@@ -665,6 +665,9 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                 let detail = json!({"build":BUILD,"command":a.cmd,"event":e.id});
                 tx.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
                 tx.commit()?;
+                if fresh && audit["document_link"]["state"] == "different_content" {
+                    notes.extend(crate::retrieval::notice(&audit));
+                }
                 if fresh
                     && matches!(
                         audit["state"].as_str(),
@@ -709,6 +712,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             {
                 notes.push(format!("파일 {path} · 판정 {}", result["decision_id"]));
             }
+            notes.extend(crate::retrieval::notice(&result));
             notes.extend(crate::delivery::rules(&result));
             notes.extend(crate::delivery::reviews(&result));
             notes.extend(crate::delivery::assignments(&result));

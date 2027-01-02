@@ -20,6 +20,7 @@ mod query;
 mod questions;
 mod relevance;
 mod resume;
+mod retrieval;
 mod team;
 mod web;
 use anyhow::{Result, bail, ensure};
@@ -107,9 +108,19 @@ pub fn locate(dir: &Path) -> Result<PathBuf> {
 }
 fn run(a: &Args) -> Result<Value> {
     match a.cmd.as_str() {
-        "doctor" | "--version" => Ok(
-            json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":plugin::registration(),"storage":1,"initialized":a.root.join(".siloroot-memory/shared.sqlite3").is_file(),"legacy":onboarding::legacy(&a.root).is_some()}),
-        ),
+        "doctor" | "--version" => {
+            let initialized = a.root.join(".siloroot-memory/shared.sqlite3").is_file();
+            let mut result = json!({"engine":"siloroot-rust","build":BUILD,"binary":env::current_exe()?,"root":a.root,"registration":plugin::registration(),"storage":1,"initialized":initialized,"legacy":onboarding::legacy(&a.root).is_some()});
+            if a.cmd == "doctor" {
+                result["registration_source"] = json!("codex_config");
+                result["hook_activity"] = if !initialized {
+                    json!({"status":"uninitialized"})
+                } else {
+                    db::hook_activity(a).unwrap_or_else(|_| json!({"status":"unavailable"}))
+                };
+            }
+            Ok(result)
+        }
         "init" | "record" | "history" | "rebuild" => db::command(a),
         "audit" => audit::command(a),
         "reflect" => learning::reflect(a),

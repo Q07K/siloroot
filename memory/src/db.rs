@@ -101,7 +101,7 @@ fn imported_search_agrees_with_literal_sql_and_changes_with_the_query() {
     }
 }
 
-fn connect(dir: &Path, name: &str, create: bool) -> Result<Connection> {
+fn checked_path(dir: &Path, name: &str, create: bool) -> Result<std::path::PathBuf> {
     let file = dir.join(format!("{name}.sqlite3"));
     ensure!(
         dir.symlink_metadata()
@@ -136,11 +136,48 @@ fn connect(dir: &Path, name: &str, create: bool) -> Result<Connection> {
             }
         }
     }
+    Ok(file)
+}
+
+fn connect(dir: &Path, name: &str, create: bool) -> Result<Connection> {
+    let file = checked_path(dir, name, create)?;
     let mut flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE;
     if create {
         flags |= rusqlite::OpenFlags::SQLITE_OPEN_CREATE;
     }
     Ok(Connection::open_with_flags(file, flags)?)
+}
+
+// Read the existing diagnostic tail without initializing a database or
+// treating an invocation as proof that a host is configured or still active.
+pub(crate) fn hook_activity(a: &Args) -> Result<Value> {
+    let path = checked_path(&a.root.join(".siloroot-memory"), "shared", false)?;
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::ZERO)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")?;
+    ensure!(setting(&db, "scope")? == "shared", "invalid trace");
+    let mut stmt = db.prepare("SELECT seq,detail FROM trace ORDER BY seq DESC LIMIT 500")?;
+    let mut rows = stmt.query([])?;
+    let mut hosts = serde_json::Map::new();
+    while let Some(row) = rows.next()? {
+        let v: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        let Some((host, event)) = v["command"].as_str().and_then(|s| s.split_once('/')) else {
+            continue;
+        };
+        if !matches!(host, "codex" | "claude" | "novifex")
+            || !matches!(
+                event,
+                "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "SessionStart"
+            )
+            || hosts.contains_key(host)
+        {
+            continue;
+        }
+        hosts.insert(host.into(),json!({"event":event,"sequence":row.get::<_,i64>(0)?,"same_build":v["build"]==crate::BUILD}));
+    }
+    Ok(
+        json!({"status":if hosts.is_empty(){"not_observed"}else{"observed"},"recent":hosts,"window":500}),
+    )
 }
 
 // Transient display hints must not force a sync of the shared log or

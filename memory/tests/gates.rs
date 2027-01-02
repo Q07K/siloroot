@@ -8,6 +8,8 @@ use tempfile::tempdir;
 const BIN: &str = env!("CARGO_BIN_EXE_siloroot");
 #[path = "gates/product.rs"]
 mod product;
+#[path = "gates/retrieval.rs"]
+mod retrieval;
 fn call(root: &Path, args: &[&str], body: Value, ok: bool) -> Value {
     host_call(root, args, body, ok, None)
 }

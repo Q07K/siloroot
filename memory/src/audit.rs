@@ -33,7 +33,7 @@ pub fn inspect(c: &Connection, a: &Args, path: &str) -> Result<(Value, Option<St
         "matched"
     };
     Ok((
-        json!({"path":path,"state":state,"policy_id":v["policy_id"],"decision_id":v["decision_id"],"blockers":v["blockers"],"verification":stats}),
+        json!({"path":path,"state":state,"policy_id":v["policy_id"],"decision_id":v["decision_id"],"blockers":v["blockers"],"verification":stats,"document_link":v["document_link"]}),
         snapshot.revision().map(str::to_owned),
     ))
 }
@@ -69,6 +69,6 @@ pub fn command(a: &Args) -> Result<Value> {
     tx.commit()?;
     let complete = counts["matched"] == files.len();
     Ok(
-        json!({"files":files,"counts":counts,"complete":complete,"deployment":"unknown","enforced":a.has("action")}),
+        json!({"files":files,"counts":counts,"complete":complete,"deployment":"unknown","enforced":a.has("action"),"coverage":if counts["unscoped"]==0{"all_scoped"}else{"includes_unscoped"},"unscoped_means":"no applicable rule","strict_requires":"all_files_matched"}),
     )
 }

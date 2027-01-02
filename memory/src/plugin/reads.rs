@@ -125,6 +125,7 @@ pub(super) fn context(c: Connection, a: &Args, host: &str, input: &Value) -> Res
             view["blockers"]
         ));
     }
+    notes.extend(crate::retrieval::notice(&view));
     notes.extend(delivery::reviews(&view));
     notes.extend(delivery::file_evidence(&view));
     notes.extend(delivery::assignments(&view));
@@ -138,7 +139,10 @@ pub(super) fn context(c: Connection, a: &Args, host: &str, input: &Value) -> Res
     tx.commit()?;
     drop(c);
     // Only create this optional file for a complete, compressible read.
-    let short = slot.as_ref().and_then(|_| compact(&view, path));
+    let short = slot
+        .as_ref()
+        .filter(|_| view["document_link"].is_null())
+        .and_then(|_| compact(&view, path));
     let hints = slot
         .as_ref()
         .and_then(|_| db::read_hints(a, short.is_some()).ok());
