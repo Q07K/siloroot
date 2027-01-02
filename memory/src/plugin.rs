@@ -466,7 +466,14 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
             start.push_str("Novifex --look · 셸 명령으로 추가 조회 불가. 훅이 준 근거와 확인한 자료만 사용하고 확인하지 못한 프로젝트 기준을 명시하세요. 상위 폴더나 내부 저장소로 우회하지 마세요.");
         } else {
             if let Some(command) = discovery_command(&env::current_exe()?) {
-                start.push_str("프로젝트 기준이 필요한데 적용할 파일과 규칙을 아직 모르면 폴더 탐색 전에 다음 한 줄만 실행해 공유 주제를 확인하세요. PowerShell에서는 맨 앞에 & 를 붙이세요. 관련 없는 질문에는 실행하지 마세요.\n");
+                // Give one copyable example for the package's native shell.
+                // A second shell's syntax can invalidate the first command.
+                start.push_str("프로젝트 기준이 필요한데 적용할 파일과 규칙을 모르면 폴더 탐색 전에 공유 주제를 확인하세요. 관련 없는 질문에는 실행하지 마세요. ");
+                if cfg!(windows) && host == "codex" {
+                    start.push_str("PowerShell에서 다음 한 줄만 그대로 실행하세요.\n& ");
+                } else {
+                    start.push_str("Bash에서 다음 한 줄만 그대로 실행하세요.\n");
+                }
                 start.push_str(&command);
                 start.push('\n');
             } else {

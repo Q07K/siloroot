@@ -24,6 +24,13 @@ fn a_host_can_find_the_read_only_entry_point_without_searching_folders() {
             .lines()
             .find(|s| s.ends_with(" recall --action topics"))
             .unwrap();
+        let cmd = if cfg!(windows) && protocol == "codex" {
+            assert!(note.contains("PowerShell"));
+            cmd.strip_prefix("& ").unwrap()
+        } else {
+            assert!(note.contains("Bash") && !note.contains("PowerShell"));
+            cmd
+        };
         assert!(cmd.starts_with('\'') && cmd.ends_with("' recall --action topics"));
         let file = cmd
             .strip_suffix("' recall --action topics")
