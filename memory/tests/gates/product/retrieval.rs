@@ -2,6 +2,48 @@
 use super::*;
 
 #[test]
+fn measured_evidence_survives_a_crowded_section_without_a_numeric_keyword() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    get(p, &["init"]);
+    let notes = [
+        "# Station",
+        "- reservoir weekly volume forecast",
+        "- reservoir weekly volume map",
+        "- reservoir weekly volume form",
+        "- reservoir weekly volume report",
+        "- reservoir weekly volume guideline",
+        "- reservoir weekly volume record",
+        "- reservoir weekly 850 L (estimate)",
+        "- archived in 2025-01-05",
+        "- 37석의 운행 기준",
+        "- 노선 437석의 운행 기준",
+    ]
+    .join("\n");
+    import(p, &[("reservoir.md", &notes)]);
+    for q in [
+        "reservoir weekly volume",
+        "how much water per week at reservoir",
+    ] {
+        let response = get(p, &["recall", "--query", q]);
+        assert!(
+            response["candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["event"]["value"] == "reservoir weekly 850 L (estimate)")
+        );
+        assert!(response["decisions"].as_array().unwrap().is_empty());
+    }
+    let amount = get(p, &["recall", "--query", "37석"]);
+    assert_eq!(amount["candidates"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        amount["candidates"][0]["event"]["value"],
+        "37석의 운행 기준"
+    );
+}
+
+#[test]
 fn execution_trace_does_not_claim_registration_or_verification() {
     let d = tempdir().unwrap();
     let p = d.path();

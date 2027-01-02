@@ -23,6 +23,71 @@ struct Quantity {
     unit: String,
 }
 
+// Compare the whole unit first. A grammatical ending may be attached to
+// either side, but a longer unit (mL vs m) is not a prefix match.
+fn unit_matches(asked: &str, observed: &str) -> bool {
+    fn attached(text: &str, unit: &str) -> bool {
+        !unit.is_empty()
+            && !matches!(text, "이상" | "이하" | "미만" | "초과")
+            && text.strip_prefix(unit).is_some_and(|rest| {
+                matches!(
+                    rest,
+                    "부터"
+                        | "까지"
+                        | "으로"
+                        | "에서"
+                        | "에는"
+                        | "로서"
+                        | "에만"
+                        | "씩은"
+                        | "로"
+                        | "의"
+                        | "와"
+                        | "과"
+                        | "나"
+                        | "이나"
+                        | "도"
+                        | "당"
+                        | "씩"
+                        | "만"
+                        | "은"
+                        | "는"
+                        | "을"
+                        | "를"
+                        | "에"
+                        | "이"
+                        | "가"
+                )
+            })
+    }
+    asked.is_empty() || asked == observed || attached(observed, asked) || attached(asked, observed)
+}
+
+fn measure_word(word: &str) -> bool {
+    let term = base(word);
+    (term.chars().count() > 1 && term.ends_with(['량', '액', '율', '률']))
+        || matches!(
+            term,
+            "개수"
+                | "횟수"
+                | "인원"
+                | "빈도"
+                | "수치"
+                | "무게"
+                | "가격"
+                | "비용"
+                | "number"
+                | "count"
+                | "quantity"
+                | "amount"
+                | "volume"
+                | "capacity"
+                | "rate"
+                | "price"
+                | "cost"
+                | "weight"
+        )
+}
 fn quantities(text: &str, query: bool) -> Vec<Quantity> {
     let mut items = Vec::new();
     for m in NUMBER.find_iter(text) {
@@ -50,13 +115,7 @@ fn quantities(text: &str, query: bool) -> Vec<Quantity> {
             value = (u64::from(n) * 1000).to_string();
             unit = after;
         }
-        let unit = [
-            "까지", "부터", "으로", "에서", "에는", "만", "은", "는", "을", "를", "에", "이", "가",
-            "씩",
-        ]
-        .iter()
-        .find_map(|p| unit.strip_suffix(p).filter(|x| !x.is_empty()))
-        .unwrap_or(unit);
+
         items.push(Quantity {
             value,
             unit: unit.to_owned(),
@@ -89,6 +148,7 @@ fn period(term: &str) -> Option<&'static [&'static str]> {
 pub(crate) struct Coverage {
     hits: usize,
     mask: u32,
+    measured: bool,
     body: usize,
 }
 
@@ -118,6 +178,7 @@ pub(crate) fn rank(mut rows: Vec<(Coverage, usize, &Fact)>, limit: usize) -> Vec
     rows.sort_by_key(|(c, w, f)| {
         (
             Reverse(c.hits),
+            Reverse(c.measured),
             Reverse(c.body),
             Reverse(*w),
             Reverse(&f.recorded),
@@ -130,8 +191,8 @@ pub(crate) fn rank(mut rows: Vec<(Coverage, usize, &Fact)>, limit: usize) -> Vec
         .map(|(c, _, f)| {
             (
                 Reverse(c.hits),
-                Reverse(c.body),
-                !seen.insert((c.hits, c.body, &f.event.target)),
+                Reverse((c.measured, c.body)),
+                !seen.insert((c.hits, c.measured, c.body, &f.event.target)),
                 f,
             )
         })
@@ -164,7 +225,8 @@ impl Search {
     pub fn new(prompt: &str, raw: &[String]) -> Self {
         let amounts = quantities(prompt, true);
         let lower = prompt.to_lowercase();
-        let how_many = lower.contains("how many")
+        let how_many = raw.iter().any(|w| measure_word(w))
+            || lower.contains("how many")
             || lower.contains("how much")
             || lower
                 .split_whitespace()
@@ -260,12 +322,11 @@ impl Search {
                 .filter(|q| {
                     actual.iter().any(|v| {
                         v.value == q.value
-                            && (q.unit.is_empty()
-                                || v.unit == q.unit
+                            && (unit_matches(&q.unit, &v.unit)
                                 || (!imported
                                     && v.unit.is_empty()
                                     && e.value.trim() == v.value
-                                    && q.unit == e.unit))
+                                    && unit_matches(&q.unit, &e.unit)))
                     })
                 })
                 .count();
@@ -291,13 +352,25 @@ impl Search {
         if hits == 0 {
             return Default::default();
         }
-        if self.how_many
-            && (body.contains(|c: char| c.is_ascii_digit())
-                || body.split(|c: char| !c.is_alphanumeric()).any(|w| {
-                    base(w).ends_with('량') || matches!(w, "count" | "quantity" | "amount")
-                }))
-        {
-            points += 16;
+        let mut measured_answer = false;
+        if self.how_many && !self.has_numbers() {
+            // A concrete measurement answers a quantitative intent, but
+            // never creates a match on its own. Dates and identifiers do
+            // not count as answers. A repeated measure name is weaker.
+            let measured = quantities(&e.value, false).iter().any(|v| {
+                let magnitude = v.value.trim_start_matches(['-', '+']);
+                !v.unit.is_empty()
+                    && !magnitude.contains(['-', '/'])
+                    && magnitude.matches('.').count() <= 1
+                    && !matches!(v.unit.as_str(), "년" | "월" | "년도")
+            });
+            if measured && (body_hits > 0 || heading_hits > 0 && period_hits > 0) {
+                measured_answer = true;
+                hits += 1;
+                points += 20;
+            } else if body.split(|c: char| !c.is_alphanumeric()).any(measure_word) {
+                points += 16;
+            }
         }
         // Pure chapter matches are useful navigation, but should not
         // displace a line that actually answers the same query.
@@ -308,6 +381,7 @@ impl Search {
             Coverage {
                 hits,
                 mask,
+                measured: measured_answer,
                 body: body_hits,
             },
             points,
@@ -454,6 +528,30 @@ mod tests {
             assert!(search.score(&spaced, true).1 > 0);
         }
     }
+    #[test]
+    fn suffixes_are_checked_without_changing_units() {
+        for u in ["석", "권", "건", "kg", "시간", "%"] {
+            for p in ["의", "로", "를", "당", "까지", "으로", "씩", "에만"] {
+                let term = format!("37{u}");
+                let search = Search::new(&term, &[term.to_lowercase()]);
+                let e = Event {
+                    value: format!("{term}{p} 집계"),
+                    ..Default::default()
+                };
+                assert!(search.score(&e, true).1 > 0);
+            }
+        }
+        for (short, long) in [
+            ("m", "mm"),
+            ("초", "초과"),
+            ("분", "분기"),
+            ("K", "KB"),
+            ("회", "회선"),
+        ] {
+            assert!(!unit_matches(short, long));
+        }
+    }
+
     #[test]
     fn normalized_decimal_has_a_matching_prefilter() {
         let search = Search::new("8240001.39%", &[]);
