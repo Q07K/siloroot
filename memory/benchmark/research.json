@@ -1,0 +1,216 @@
+[
+  {
+    "id": "sr-r9-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r9",
+    "category": "evidence",
+    "value": "R9 · AI와 개발자의 학습 · 개발자 52명이 새 Python 비동기 라이브러리를 익히는 실험에서 AI 사용 집단의 직후 평가 평균이 27점 만점에 4.15점 낮았음. 작업 시간 차이는 통계적으로 유의하지 않았음",
+    "evidence": "Shen & Tamkin (2026) 프리프린트 v3 · AI 문헌 요약 · 한계 — 한 라이브러리의 단기 과제임. 상호작용 유형별 차이는 탐색적 분석임. 특정 개인의 장기 학습 여부는 알 수 없음",
+    "source": "https://arxiv.org/html/2601.20245v3",
+    "revision": "2027-01-01.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r10-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r10",
+    "category": "evidence",
+    "value": "R10 · 개발 맥락 · 개발자 481명 조사에서 신뢰 부족, 회사 정책, 프로젝트 전체 맥락에 대한 이해 부족이 AI 도구를 쓰지 않는 이유로 보고됨",
+    "evidence": "JetBrains 등 · Using AI-Based Coding Assistants in Practice · AI 문헌 요약 · 한계 — 자기 보고 자료임. SiloRoot 사용자의 이탈 원인이나 빈도를 직접 측정하지 않음",
+    "source": "https://kairos.jetbrains.com/research/publications/ai-coding-assistants-in-practice",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r11-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r11",
+    "category": "evidence",
+    "value": "R11 · 아슬아슬하게 틀린 답 · AI 불편 문항 응답자 31,476명 중 66%가 거의 맞지만 틀린 답, 45%가 디버깅 시간 증가를 선택함. 별도 에이전트 문항에서는 개인 생산성 개선 69%, 팀 협업 개선 17%가 보고됨",
+    "evidence": "Stack Overflow Developer Survey 2025 · AI · AI 문헌 요약 · 한계 — 다중 선택과 서로 다른 응답 집단임. 제품의 실제 정확도나 업무 개선율은 알 수 없음",
+    "source": "https://survey.stackoverflow.co/2025/ai",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r12-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r12",
+    "category": "evidence",
+    "value": "R12 · 검증 가능성 · AI 답변을 쉽게 검증할 수 있을 때 신뢰한다는 응답이 48%였음",
+    "evidence": "Stack Overflow Developer Survey 2026 · AI · AI 문헌 요약 · 한계 — 검증 가능성과 실제 정답률은 다름. 전년도 설문과의 증감 비교에 쓰지 않음",
+    "source": "https://survey.stackoverflow.co/2026/ai",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r13-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r13",
+    "category": "evidence",
+    "value": "R13 · 기억 평가 · 전문가가 질문과 답을 검토하고 필요한 증거를 나눠 대화에 배치함. 시간 추론, 정보 갱신과 답변 유보도 평가함",
+    "evidence": "LongMemEval · §3 · AI 문헌 요약 · 한계 — 장기 대화 회상 과제임. 팀 승인이나 실행 권한을 검증하지 않음",
+    "source": "https://arxiv.org/html/2410.10813v2",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r14-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r14",
+    "category": "evidence",
+    "value": "R14 · 여러 사람과 사건 순서 · 인물별 정보와 시간순 사건 그래프를 바탕으로 대화를 만들고 사람이 검토함",
+    "evidence": "LoCoMo · ACL 2024 · AI 문헌 요약 · 한계 — 합성 대화와 실제 업무의 차이가 있음",
+    "source": "https://aclanthology.org/2024.acl-long.747/",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r15-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r15",
+    "category": "evidence",
+    "value": "R15 · 조건을 바꿔 확인하기 · 기본 동작, 표현을 바꿔도 결과가 같아야 하는 경우, 조건에 따라 결과가 바뀌어야 하는 경우를 나눔",
+    "evidence": "CheckList · ACL 2020 · AI 문헌 요약 · 한계 — 행동 시험 기법임. 통과율만으로 실사용 성과를 예측할 수 없음",
+    "source": "https://aclanthology.org/2020.acl-main.442/",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r16-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r16",
+    "category": "evidence",
+    "value": "R16 · AI를 이용한 후보 생성 · 작은 예시 집합에서 과제를 생성하고 중복과 무효 후보를 거르는 방식을 사용함",
+    "evidence": "Self-Instruct · ACL 2023 · AI 문헌 요약 · 한계 — 학습 데이터 생성 연구임. 독립적인 평가 문항이나 정답 검수의 증거는 아님",
+    "source": "https://aclanthology.org/2023.acl-long.754/",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r17-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r17",
+    "category": "evidence",
+    "value": "R17 · 실행 결과를 채점하기 · 대화 후의 데이터 상태와 목표 상태를 대조해 도구를 쓴 결과를 평가함",
+    "evidence": "τ-bench · 2024 · AI 문헌 요약 · 한계 — 목표 상태가 같아도 과정에서 개인정보가 노출되거나 잘못된 약속이 생길 수 있음",
+    "source": "https://arxiv.org/abs/2406.12045",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-r18-v1",
+    "kind": "inference",
+    "target": "memory-research",
+    "claim": "research.r18",
+    "category": "evidence",
+    "value": "R18 · 대조군과 선택 편향 · 과제와 참가자의 선택이 생산성 측정을 왜곡할 수 있어 참여하지 않은 작업의 사유도 기록할 필요가 있음",
+    "evidence": "METR · 2026-02-24 후속 보고 · AI 문헌 요약 · 한계 — 다른 조직의 개발 과제임. 여기서 절약 시간이나 비용을 가져오지 않음",
+    "source": "https://metr.org/blog/2026-02-24-uplift-update/",
+    "revision": "2027-01-02.v1",
+    "links": []
+  },
+  {
+    "id": "sr-h6-v1",
+    "kind": "proposal",
+    "target": "memory-research",
+    "claim": "design.h6",
+    "category": "design",
+    "value": "H6 · 평소 말투와 무관한 요청을 함께 평가하는 이유 · 직접 지시, 표현 변경, 맥락만 남긴 요청을 구분하고 잘못 끼어든 규칙까지 측정함",
+    "evidence": "R10, R11, R12, R15 · 기본 규칙과 예외가 연결돼도 사용자의 첫 요청에서 둘 다 빠질 수 있음. 유사한 단어만으로 강제하면 엉뚱한 업무를 막을 위험이 있음",
+    "source": "https://github.com/Q07K/siloroot/blob/95a078a/memory/src/relevance.rs",
+    "revision": "2027-01-02.v1",
+    "links": [
+      {
+        "relation": "related",
+        "to": "sr-r10-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r11-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r12-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r15-v1"
+      }
+    ],
+    "next": "L01~L20에서 같은 승인 상태를 유지함. 규칙·예외 동시 전달, 누락, 불필요한 전달을 각각 셈. RD1~6과 TD1~6에서는 제시된 경험과 인계 근거를 확인함"
+  },
+  {
+    "id": "sr-h7-v1",
+    "kind": "proposal",
+    "target": "memory-research",
+    "claim": "design.h7",
+    "category": "design",
+    "value": "H7 · 사건과 정답을 먼저 정하는 이유 · 사람, 출처, 시점, 권한, 철회 이력을 정한 뒤 질문을 만들고 첫 실행의 실제 결과를 비교함",
+    "evidence": "R13, R14, R15, R16, R17 · AI가 만든 질문의 힌트와 채점 기준이 겹치면 높은 점수에도 틀린 판단을 놓칠 수 있음",
+    "source": "https://github.com/Q07K/siloroot/blob/95a078a/memory/src/query.rs",
+    "revision": "2027-01-02.v1",
+    "links": [
+      {
+        "relation": "related",
+        "to": "sr-r13-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r14-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r15-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r16-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r17-v1"
+      }
+    ],
+    "next": "R10~R14 및 T10~T19에서 철회와 반례, 인계 및 충돌을 검사함. 새 평가 묶음은 사건 단위로 분리하고 사람의 독립 검토를 거침"
+  },
+  {
+    "id": "sr-h8-v1",
+    "kind": "proposal",
+    "target": "memory-research",
+    "claim": "design.h8",
+    "category": "design",
+    "value": "H8 · 사람과 팀의 결과를 따로 확인하는 이유 · 기억 전달, AI의 행동, 사람의 새 문제 설명, 두 사람의 합의를 구분함",
+    "evidence": "R9, R11, R17, R18 · 근거가 화면에 있어도 팀의 판단이나 재설명 비용을 개선하는지는 알 수 없음. 쉬운 업무만 고르면 결과가 과대평가됨",
+    "source": "https://github.com/Q07K/siloroot/blob/95a078a/memory/src/plugin.rs",
+    "revision": "2027-01-02.v1",
+    "links": [
+      {
+        "relation": "related",
+        "to": "sr-r9-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r11-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r17-v1"
+      },
+      {
+        "relation": "related",
+        "to": "sr-r18-v1"
+      }
+    ],
+    "next": "V18~V20과 T20은 자동 통과시킬 수 없음. 동등한 자료를 갖춘 조건끼리 과제를 교차 배정하고 오류·수정·설명·시간·토큰을 함께 기록함"
+  }
+]

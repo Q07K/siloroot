@@ -1,5 +1,9 @@
 # Field validation
 
+[Offline benchmark](benchmark/README.md) · [First results](benchmark/RESULTS.md) · [Question bank](benchmark/questions.md)
+
+The Windows comparison of `21d73aa` and `95a078a` covers 56 automated scenarios, four facilitator prompts and 96 first-request probes. The latest build passed 52/56 automated scenarios and 59/96 probes, including 1/32 hard probes. The published examples share an author and related variants. Keep them for development. The independent field targets below still require new tasks, actual users and separate evidence of agent behavior.
+
 The targets below describe behavior in use. The [automated scenarios](tests/gates/product/scenarios.rs) and [acceptance suite](tests/gates/product/acceptance.rs) are regression checks. Keep their results separate from this evaluation.
 
 | Independent first attempts | Minimum | Current field result |
