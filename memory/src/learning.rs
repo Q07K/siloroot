@@ -194,6 +194,31 @@ fn signed(f: &Fact) -> bool {
     f.actor.starts_with("owner:") && f.event.kind == "adopt"
 }
 
+// Expose a bounded list of concepts, never the raw local notes that
+// suggested them. Only reviewed records can introduce custom signal names.
+pub fn signal_names(
+    c: &Connection,
+    facts: &[Fact],
+    retired: &BTreeSet<&String>,
+) -> Result<Signals> {
+    let mut names = Signals::new();
+    for f in facts {
+        let e = &f.event;
+        if retired.contains(&e.id) {
+            continue;
+        }
+        if e.kind == "experience" {
+            names.extend(cues(&format!("{} {} {}", e.claim, e.value, e.evidence)));
+        } else if signed(f) && e.advisory() && e.work_state.is_empty() {
+            names.extend(signals(e));
+            names.extend(cues(&evidence(c, f)?));
+        } else if signed(f) && crate::experience::window(e, true).is_some() {
+            names.extend(["deadline.promise".to_owned(), "record.retention".to_owned()]);
+        }
+    }
+    Ok(names)
+}
+
 fn evidence(c: &Connection, f: &Fact) -> Result<String> {
     if !signed(f) {
         return Ok(f.event.evidence.clone());
@@ -233,7 +258,7 @@ fn anchors<'a>(
     task_evidence: &BTreeMap<&str, &str>,
 ) -> Vec<Anchor<'a>> {
     let mut rows = Vec::new();
-    if !q.is_empty() {
+    if !q.is_empty() || !discovery.query.is_empty() {
         let mut keys = cues(q);
         keys.extend(discovery.query.keys().cloned());
         if keys.len() >= 2 {
@@ -609,6 +634,8 @@ struct Reflection {
     reason: String,
     #[serde(default)]
     previous: String,
+    #[serde(default)]
+    interpretation: Option<Value>,
 }
 
 // Close a review locally, scoped to the exact source and context. A report
@@ -633,7 +660,10 @@ pub fn reflect(a: &Args) -> Result<Value> {
     );
     let mut c = open(a, false)?;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let v = query::view(&tx, a)?;
+    let v = match r.interpretation {
+        Some(proof) => crate::grounding::for_feedback(&tx, a, proof)?,
+        None => query::view(&tx, a)?,
+    };
     let row = v["lessons"]
         .as_array()
         .into_iter()

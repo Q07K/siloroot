@@ -163,7 +163,13 @@ mod tests {
 /// Catalog and resolver must see the same set of active reviewed versions.
 /// Include the full records (also exceptions outside the first page), not
 /// just the title that happened to win the sample selection.
-pub fn catalog(c: &rusqlite::Connection, a: &crate::Args) -> anyhow::Result<(String, Vec<Fact>)> {
+pub struct Catalog {
+    pub revision: String,
+    pub live: Vec<Fact>,
+    pub signals: BTreeSet<String>,
+}
+
+pub fn catalog(c: &rusqlite::Connection, a: &crate::Args) -> anyhow::Result<Catalog> {
     use crate::db::{filtered, retired_ids, setting};
     let at = now();
     let facts = filtered(c, &at, &at, Some(&[]))?;
@@ -188,7 +194,12 @@ pub fn catalog(c: &rusqlite::Connection, a: &crate::Args) -> anyhow::Result<(Str
         })
         .cloned()
         .collect();
-    Ok((revision[..24].to_string(), live))
+    let signals = crate::learning::signal_names(c, &facts, &retired)?;
+    Ok(Catalog {
+        revision: revision[..24].to_string(),
+        live,
+        signals,
+    })
 }
 
 pub fn caption(e: &Event) -> String {
@@ -221,7 +232,11 @@ pub fn topics(c: &rusqlite::Connection, a: &crate::Args) -> anyhow::Result<serde
     };
     ensure!((1..=30).contains(&limit), "limit must be 1..30");
     let tx = c.unchecked_transaction()?;
-    let (catalog, facts) = catalog(&tx, a)?;
+    let Catalog {
+        revision: catalog,
+        live: facts,
+        signals,
+    } = catalog(&tx, a)?;
     tx.commit()?;
     let q = a.get("query").to_lowercase();
     let terms = words(&q);
@@ -309,6 +324,7 @@ pub fn topics(c: &rusqlite::Connection, a: &crate::Args) -> anyhow::Result<serde
         .collect::<Vec<_>>();
     Ok(
         json!({"build":crate::BUILD,"scope":"shared","authority":"discovery-only","catalog":catalog,"partial":partial,"next_cursor":next,"topics":items,
+        "signals":signals.iter().take(32).collect::<Vec<_>>(),"signals_partial":signals.len()>32,
         "next":crate::grounding::GUIDE}),
     )
 }
