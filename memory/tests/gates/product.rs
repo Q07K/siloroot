@@ -5,6 +5,8 @@ mod acceptance;
 mod grounding;
 #[path = "product/intent.rs"]
 mod intent;
+#[path = "product/novifex.rs"]
+mod novifex;
 #[path = "product/scenarios.rs"]
 mod scenarios;
 

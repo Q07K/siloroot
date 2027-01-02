@@ -9,7 +9,16 @@ const BIN: &str = env!("CARGO_BIN_EXE_siloroot");
 #[path = "gates/product.rs"]
 mod product;
 fn call(root: &Path, args: &[&str], body: Value, ok: bool) -> Value {
-    let mut p = Command::new(BIN)
+    host_call(root, args, body, ok, None)
+}
+fn host_call(root: &Path, args: &[&str], body: Value, ok: bool, marker: Option<&str>) -> Value {
+    let mut bin = Command::new(BIN);
+    // Keep host fixtures independent of the terminal running cargo.
+    bin.env_remove("NOVIFEX_INSIDE");
+    if let Some(value) = marker {
+        bin.env("NOVIFEX_INSIDE", value);
+    }
+    let mut p = bin
         .current_dir(root)
         .args(args)
         .stdin(Stdio::piped())

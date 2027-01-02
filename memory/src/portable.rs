@@ -253,7 +253,7 @@ fn host_capture(a: &Args) -> Result<Value> {
         claim,
         value: value.trim().to_string(),
         source: "ai-inference".into(),
-        evidence: format!("host report · {host}"),
+        evidence: format!("host report · {}", crate::plugin::reporting_host(host)),
         previous: String::new(),
     };
     let (_, added) = write_preference(&tx, "work-style", report, true)?;
@@ -277,12 +277,13 @@ pub fn capture(root: &Path, host: &str, items: crate::preference::Items) -> Resu
         return Ok(None);
     }
     let mut added = 0;
+    let reported = crate::plugin::reporting_host(host);
     for (claim, value) in items {
         let p = Personal {
             claim: claim.into(),
             value,
             source: "user-stated".into(),
-            evidence: format!("explicit preference · {host}/UserPromptSubmit"),
+            evidence: format!("explicit preference · {reported}/UserPromptSubmit"),
             previous: String::new(),
         };
         let (_, fresh) = write_preference(&tx, "response-style", p, true)?;

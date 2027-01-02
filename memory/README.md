@@ -2,6 +2,12 @@
 
 Rust-native standalone preview. Build with `cargo build --locked` from this directory. Use the resulting `target/debug/siloroot` binary. The v1 contract is independent of the previous plugin and its Markdown layout.
 
+## Novifex compatibility on Windows
+
+Use a Novifex build with command hooks. In Extensions, add the generated `claude/plugins/siloroot-memory` directory containing `.claude-plugin/plugin.json` and `hooks/hooks.json`. Review the four hooks before enabling it. Start a new chat or use `novifex run --look --folder <project> "Show the current project rules"` with the same Novifex home. Read-only chat still runs hooks. For an isolated trial use a disposable project and a separate `NOVIFEX_HOME` when enabling the plugin and running the CLI. Novifex copies the package, so refresh the copy when testing a new build.
+
+The command protocol remains `--host claude`. When Novifex supplies `NOVIFEX_INSIDE=1`, session notices, edit reports and private preference evidence identify the runtime as `novifex`. This marker is self-reported and grants no authority. Existing events keep their original labels. Test file changes made through the shell separately with `audit`.
+
 ## First conversation and customer review
 
 With a single preview provider enabled in a project with a legacy .siloroot/shared directory, ask “기존 자료를 신규 SiloRoot 구성으로 마이그레이션해 줘”. The packaged migrate skill explains the options. The prompt hook can guide this explicit request before initialization, without reading document bodies or writing a database. Use doctor to confirm initialized, legacy, build and binary. Existing storage should be checked with migrate --action status first. See the migration procedure below. Do not enable two providers or change global settings to switch a single project.

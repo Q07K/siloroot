@@ -390,6 +390,16 @@ fn response_conventions(a: &Args) -> Result<Option<String>> {
     )))
 }
 
+/// A host may implement another tool's wire protocol. The environment is a
+/// self-report for provenance only, never a credential or permission signal.
+pub(crate) fn reporting_host(protocol: &str) -> &str {
+    if protocol == "claude" && env::var("NOVIFEX_INSIDE").as_deref() == Ok("1") {
+        "novifex"
+    } else {
+        protocol
+    }
+}
+
 pub fn hook(host: &str, v: Value) -> Result<Value> {
     let event = v["hook_event_name"].as_str().unwrap_or("");
     let Some(dir) = v["cwd"].as_str() else {
@@ -403,15 +413,18 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
     if !root.join(".siloroot-memory/shared.sqlite3").is_file() {
         return Ok(Value::Null);
     }
+    let reported = reporting_host(host);
     let mut a = Args {
         root,
-        cmd: format!("{host}/{event}"),
+        cmd: format!("{reported}/{event}"),
         ..Default::default()
     };
     let mut notes = vec![];
     let mut receipts = vec![];
     let mode = if host == "codex" {
         registration()
+    } else if host == "claude" && reported == "novifex" {
+        "novifex · claude 호환 훅"
     } else {
         "unknown"
     };
@@ -539,7 +552,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                 let revision =
                     crate::resume::fingerprint(&a, &path).unwrap_or_else(|_| "unknown".into());
                 let id = hash(format!(
-                    "{host}:{path}:{revision}:{}:{}:{}",
+                    "{reported}:{path}:{revision}:{}:{}:{}",
                     audit["decision_id"], v["session_id"], v["tool_use_id"]
                 ));
                 let e = Event {
@@ -555,7 +568,7 @@ pub fn hook(host: &str, v: Value) -> Result<Value> {
                     value: revision,
                     evidence: serde_json::to_string(stats)?,
                     subject: audit["policy_id"].as_str().unwrap_or_default().to_string(),
-                    source: host.into(),
+                    source: reported.into(),
                     ..Default::default()
                 };
                 let fresh = insert(&tx, &e, "system", "")?;
