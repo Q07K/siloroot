@@ -101,18 +101,8 @@ fn imported_search_agrees_with_literal_sql_and_changes_with_the_query() {
     }
 }
 
-pub fn open(a: &Args, init: bool) -> Result<Connection> {
-    let dir = a.root.join(".siloroot-memory");
-    let file = dir.join(format!("{}.sqlite3", scope(a)));
-    if init && !dir.exists() {
-        fs::create_dir(&dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-        }
-        fs::write(dir.join(".gitignore"), "*\n")?;
-    }
+fn connect(dir: &Path, name: &str, create: bool) -> Result<Connection> {
+    let file = dir.join(format!("{name}.sqlite3"));
     ensure!(
         dir.symlink_metadata()
             .is_ok_and(|s| s.is_dir() && !s.is_symlink())
@@ -122,10 +112,10 @@ pub fn open(a: &Args, init: bool) -> Result<Connection> {
     if file.symlink_metadata().is_ok() {
         regular(&file)?
     } else {
-        ensure!(init, "run init first");
+        ensure!(create, "run init first");
     }
     for suffix in ["-journal", "-wal", "-shm"] {
-        let f = dir.join(format!("{}.sqlite3{suffix}", scope(a)));
+        let f = dir.join(format!("{name}.sqlite3{suffix}"));
         // SQLite unlinks its journal during commit. Validate a single
         // metadata snapshot and allow Windows a short delete-pending window.
         for attempt in 0..=5 {
@@ -146,7 +136,50 @@ pub fn open(a: &Args, init: bool) -> Result<Connection> {
             }
         }
     }
-    let c = Connection::open(file)?;
+    let mut flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE;
+    if create {
+        flags |= rusqlite::OpenFlags::SQLITE_OPEN_CREATE;
+    }
+    Ok(Connection::open_with_flags(file, flags)?)
+}
+
+// Transient display hints must not force a sync of the shared log or
+// compete with another agent's approvals. Never change durability for the
+// actual workspace. If this file is missing or damaged, show the full text.
+pub(crate) fn read_hints(a: &Args, create: bool) -> Result<Connection> {
+    let c = connect(&a.root.join(".siloroot-memory"), "read-hints", create)?;
+    c.busy_timeout(Duration::ZERO)?;
+    c.execute_batch("PRAGMA trusted_schema=OFF;")?;
+    let tag: i64 = c.query_row("PRAGMA application_id", [], |r| r.get(0))?;
+    if tag == 0 && create {
+        ensure!(
+            !c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| r
+                .get::<_, bool>(0))?,
+            "unexpected hint database"
+        );
+    } else {
+        ensure!(tag == 0x53524831, "unknown hint database");
+    }
+    c.execute_batch("PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;")?;
+    if tag == 0 {
+        c.execute_batch("BEGIN IMMEDIATE; CREATE TABLE read_hints(slot TEXT PRIMARY KEY, digest TEXT NOT NULL, sent INTEGER NOT NULL); PRAGMA application_id=0x53524831; COMMIT")?;
+    }
+    Ok(c)
+}
+
+pub fn open(a: &Args, init: bool) -> Result<Connection> {
+    let dir = a.root.join(".siloroot-memory");
+
+    if init && !dir.exists() {
+        fs::create_dir(&dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        }
+        fs::write(dir.join(".gitignore"), "*\n")?;
+    }
+    let c = connect(&dir, scope(a), init)?;
     register_import_search(&c)?;
     c.busy_timeout(Duration::from_secs(8))?;
     c.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;")?;

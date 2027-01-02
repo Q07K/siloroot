@@ -312,10 +312,19 @@ fn topic_boundary(q: &str, head: &str, source: &str) -> bool {
     if crate::intent::base(first) == head && first != head {
         return true;
     }
-    let mut words = source
+    // A marked subject on the signed statement also establishes the
+    // topic. An unmarked modifier in a longer noun phrase does not.
+    let mut raw_source = source
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .map(stem);
+        .filter(|w| !w.is_empty())
+        .peekable();
+    if raw_source.peek().is_some_and(|word| {
+        word.strip_prefix(head)
+            .is_some_and(|tail| matches!(tail, "은" | "는" | "이" | "가" | "을" | "를"))
+    }) {
+        return true;
+    }
+    let mut words = raw_source.map(stem);
     // A qualifier in the approved wording can be absent from the query.
     let next = stem(next);
     next != head && words.any(|w| w == head) && words.any(|w| w == next)
@@ -359,9 +368,26 @@ pub fn related<'a>(
         .map(stem)
         .filter(|s| tokens.contains(s))
         .collect();
+    // Match spacing in both directions. Only join adjacent Korean nouns
+    // from the original phrase. Never skip an intervening word or clause.
+    let mut joined = BTreeMap::new();
+    for phrase in q.split(|c: char| !c.is_alphanumeric() && !c.is_whitespace()) {
+        let mut prev = None;
+        for word in phrase.split_whitespace().map(stem) {
+            if !tokens.contains(word) || !word.chars().all(|c| ('가'..='힣').contains(&c)) {
+                prev = None;
+                continue;
+            }
+            if let Some(left) = prev {
+                joined.insert(format!("{left}{word}"), [left, word]);
+            }
+            prev = Some(word);
+        }
+    }
     let measure = asked_unit(&q);
     let mut weak = BTreeSet::new();
     let mut anchored = false;
+    let mut subjects = BTreeSet::new();
     for f in &live {
         let e = &f.event;
         let body = format!(
@@ -378,11 +404,16 @@ pub fn related<'a>(
         let terms = words(&body);
         let scope = (&e.target, &e.path);
         let hit = if files.is_empty() {
-            let overlap = tokens
+            let mut overlap = tokens
                 .iter()
                 .copied()
                 .filter(|w| terms.contains(w))
                 .collect::<BTreeSet<_>>();
+            for word in &terms {
+                if let Some(pair) = joined.get(*word) {
+                    overlap.extend(pair);
+                }
+            }
             if overlap.len() >= 2 {
                 lexical.entry(overlap).or_default().insert(scope);
             }
@@ -440,8 +471,13 @@ pub fn related<'a>(
                 .filter(|s| !s.is_empty())
                 .map(stem);
             let head = ordered[0];
-            anchored |= (span.next() == Some(head) || span.next_back() == Some(head))
-                && (tokens.len() == 1 || topic_boundary(&q, head, &value));
+            if span.next() == Some(head) || span.next_back() == Some(head) {
+                // Independent live statements may name the same subject.
+                // Exact duplicates, revoked versions and other scopes cannot
+                // strengthen the fallback (weak.len() must be one below).
+                subjects.insert(e.value.as_str());
+                anchored |= tokens.len() == 1 || topic_boundary(&q, head, &value);
+            }
             weak.insert((&e.target, &e.path));
         }
     }
@@ -466,7 +502,7 @@ pub fn related<'a>(
     if topics.is_empty() && !ambiguous {
         if equivalents.len() == 1 {
             topics = equivalents
-        } else if equivalents.is_empty() && weak.len() == 1 && anchored {
+        } else if equivalents.is_empty() && weak.len() == 1 && (anchored || subjects.len() > 1) {
             topics = weak;
         }
     }

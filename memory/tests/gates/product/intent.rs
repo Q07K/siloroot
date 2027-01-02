@@ -754,3 +754,42 @@ fn a_modifier_can_be_omitted_but_another_rule_cannot_complete_the_phrase() {
     );
     assert!(prompt(&p, "claude", "다락 사용 안내 작성").is_empty());
 }
+
+#[test]
+fn a_signed_subject_survives_spacing_and_a_missing_particle_without_crossing_scopes() {
+    let dir = tempdir().unwrap();
+    let p = project(&dir);
+    let k = owner(&p);
+    for (id, value) in [
+        ("river", "수문은 만조 전 폐쇄"),
+        ("walk", "전망대입장은 야간에 제한"),
+        ("fleet", "야간 승선 기록"),
+        ("info", "입장 장소 공지"),
+    ] {
+        approve(
+            &p,
+            &k,
+            id,
+            json!({"target":id,"claim":"limit","value":value,"path":format!("{id}.rs"),"evidence":"site rules"}),
+        );
+    }
+    for h in ["claude", "codex"] {
+        let s = prompt(&p, h, "수문 언제 열어?");
+        assert!(s.contains("river") && !s.contains("fleet"), "{s}");
+        let result = prompt(&p, h, "전망대 입장 가능한가?");
+        assert!(
+            result.contains("walk") && !result.contains("info"),
+            "{result}"
+        );
+        assert!(prompt(&p, h, "입장 안내 직원 연락처").is_empty());
+        assert!(prompt(&p, h, "전망대 다른 곳 입장 문의").is_empty());
+    }
+    approve(
+        &p,
+        &k,
+        "dam",
+        json!({"target":"dam","claim":"limit","value":"수문은 점검 후 개방","path":"dam.rs","evidence":"ref"}),
+    );
+    let tie = prompt(&p, "codex", "수문 언제 열어?");
+    assert!(!tie.contains("river") && !tie.contains("dam"), "{tie}");
+}

@@ -417,14 +417,20 @@ fn a_read_hint_cannot_hide_withdrawal_expiry_or_missing_information() {
             .unwrap_or_default()
             .to_owned()
     };
-    let c = rusqlite::Connection::open(p.join(".siloroot-memory/shared.sqlite3")).unwrap();
-    c.execute_batch("BEGIN IMMEDIATE").unwrap();
-    for _ in 0..2 {
-        assert!(read().contains("paper 98"));
-    }
-    c.execute_batch("ROLLBACK").unwrap();
+    let shared = p.join(".siloroot-memory/shared.sqlite3");
+    let before = std::fs::read(&shared).unwrap();
+    let writer = rusqlite::Connection::open(&shared).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
     let original = read();
     assert!(original.contains("paper 98") && read().contains("동일"));
+    writer.execute_batch("ROLLBACK").unwrap();
+    let c = rusqlite::Connection::open(p.join(".siloroot-memory/read-hints.sqlite3")).unwrap();
+    c.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    for _ in 0..2 {
+        assert_eq!(read(), original);
+    }
+    c.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(std::fs::read(&shared).unwrap(), before);
     let (slot, digest): (String, String) = c
         .query_row("SELECT slot,digest FROM read_hints", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
