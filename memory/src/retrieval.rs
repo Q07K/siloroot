@@ -88,6 +88,26 @@ fn measure_word(word: &str) -> bool {
                 | "weight"
         )
 }
+
+// Keep a compact expression whole. A slash is a division operator only
+// between symbols, so punctuation after a measurement does not extend it.
+fn unit_prefix(text: &str) -> &str {
+    fn symbol(c: char) -> bool {
+        c.is_alphabetic() || matches!(c, '%' | '‰' | '°' | '℃' | '℉' | '㎡')
+    }
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if symbol(c)
+            || i > 0 && matches!(c, '²' | '³')
+            || i > 0 && matches!(c, '/' | '·') && chars.peek().is_some_and(|&(_, x)| symbol(x))
+        {
+            continue;
+        }
+        return &text[..i];
+    }
+    text
+}
+
 fn quantities(text: &str, query: bool) -> Vec<Quantity> {
     let mut items = Vec::new();
     for m in NUMBER.find_iter(text) {
@@ -97,13 +117,21 @@ fn quantities(text: &str, query: bool) -> Vec<Quantity> {
         }
         let mut value = m.as_str().replace(',', "").replace('−', "-");
         let tail = &text[m.end()..];
-        let unit = tail.trim_start_matches([' ', '\t']);
-        let end = unit
-            .find(|c: char| !c.is_alphabetic() && !matches!(c, '%' | '‰' | '°' | '℃' | '㎡'))
-            .unwrap_or(unit.len());
-        let mut unit = &unit[..end];
+        let rest = tail.trim_start_matches([' ', '\t', '\u{a0}', '\u{2009}', '\u{202f}']);
+        // A date followed by a word is still a date, even in a two-token
+        // search. No other alternative in NUMBER contains two separators.
+        let calendar = value
+            .trim_start_matches('-')
+            .matches(['-', '.', '/'])
+            .count()
+            == 2;
+        let mut unit = if calendar { "" } else { unit_prefix(rest) };
+        // For a literal "number unit" lookup there is no length limit on
+        // the unit. In longer prose the word after a number can be a verb.
         if query
-            && tail.starts_with(char::is_whitespace)
+            && rest.len() != tail.len()
+            && !(text[..m.start()].trim().is_empty() && rest.trim_end() == unit)
+            && !unit.contains(['/', '·', '²', '³', '°'])
             && !(unit.is_ascii() && unit.len() <= 3)
             && unit.chars().count() != 1
         {
@@ -357,13 +385,9 @@ impl Search {
             // A concrete measurement answers a quantitative intent, but
             // never creates a match on its own. Dates and identifiers do
             // not count as answers. A repeated measure name is weaker.
-            let measured = quantities(&e.value, false).iter().any(|v| {
-                let magnitude = v.value.trim_start_matches(['-', '+']);
-                !v.unit.is_empty()
-                    && !magnitude.contains(['-', '/'])
-                    && magnitude.matches('.').count() <= 1
-                    && !matches!(v.unit.as_str(), "년" | "월" | "년도")
-            });
+            let measured = quantities(&e.value, false)
+                .iter()
+                .any(|v| !v.unit.is_empty() && !matches!(v.unit.as_str(), "년" | "월" | "년도"));
             if measured && (body_hits > 0 || heading_hits > 0 && period_hits > 0) {
                 measured_answer = true;
                 hits += 1;

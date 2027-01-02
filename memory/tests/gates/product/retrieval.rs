@@ -156,6 +156,49 @@ fn specific_passages_keep_their_place_even_when_many_sources_share_a_header() {
 }
 
 #[test]
+fn full_measurements_survive_spaces_and_compound_symbols() {
+    let d = tempdir().unwrap();
+    let p = d.path();
+    get(p, &["init"]);
+    let rows = [
+        "11 km",
+        "11km/h",
+        "11 m",
+        "11 m²",
+        "11 m³",
+        "11 m/s",
+        "11 m/s²",
+        "11 hours",
+        "11 seconds",
+        "11시간",
+        "11분",
+        "11 °C",
+        "11 °F",
+    ];
+    let source = format!("# Readings\n- {}", rows.join("\n- "));
+    import(p, &[("readings.md", &source)]);
+    for (query, expected) in [
+        ("11 km", "11 km"),
+        ("11 km/h", "11km/h"),
+        ("11 m²", "11 m²"),
+        ("11m/s", "11 m/s"),
+        ("11\u{202f}m/s²", "11 m/s²"),
+        ("11 hours", "11 hours"),
+        ("11 시간", "11시간"),
+        ("11 °C", "11 °C"),
+    ] {
+        let found = get(p, &["recall", "--query", query]);
+        let values: Vec<_> = found["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["event"]["value"].as_str().unwrap())
+            .collect();
+        assert_eq!(values, [expected], "{query}");
+    }
+}
+
+#[test]
 fn numbers_are_not_substrings_or_unrelated_identifiers() {
     let d = tempdir().unwrap();
     let p = d.path();
@@ -172,6 +215,7 @@ fn numbers_are_not_substrings_or_unrelated_identifiers() {
         ("0.75%", "0.75%"),
         ("18000원", "18,000원"),
         ("2027-11-04", "2027-11-04"),
+        ("2027-11-04 manifest", "2027-11-04"),
     ] {
         let got = get(p, &["recall", "--query", q]);
         let rows = got["candidates"].as_array().unwrap();
