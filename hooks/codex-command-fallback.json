@@ -59,7 +59,7 @@
           {
             "type": "command",
             "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT, 'scripts', 'guard.mjs')).href)\"",
-            "timeout": 10
+            "timeout": 60
           }
         ]
       }
@@ -70,7 +70,7 @@
           {
             "type": "command",
             "command": "node -e \"import(require('node:url').pathToFileURL(require('node:path').join(process.env.PLUGIN_ROOT, 'scripts', 'guard.mjs')).href)\"",
-            "timeout": 10
+            "timeout": 60
           }
         ]
       }
