@@ -463,11 +463,37 @@ pub fn read(a: &Args) -> Result<Value> {
         };
         let detail =
             json!({"build":BUILD,"command":a.cmd,"state":state,"reason":reason,"checkpoint":null});
+        let mut result = json!({"build":BUILD,"state":state,"reason":reason,"scope":scope(a),"decisions":[],"blockers":[]});
+        // A reviewed handoff can supply a clarification hint. Never let
+        // discovery choose a checkpoint or authorize an edit.
+        if reason == "unmatched"
+            && !a.has("private")
+            && !reviewing(a.get("query"))
+            && pr_numbers(a.get("query")).is_empty()
+            && a.get("path").is_empty()
+            && a.get("target").is_empty()
+            && crate::relevance::file_hints(a.get("query")).is_empty()
+        {
+            let mut hint = Args {
+                root: a.root.clone(),
+                cmd: "resume".into(),
+                ..Default::default()
+            };
+            hint.opts.insert("query".into(), a.get("query").into());
+            let v = query::view(&tx, &hint)?;
+            if v["team_work"].as_array().is_some_and(|a| a.len() == 1)
+                && v["work_conflicts"] == json!([])
+            {
+                result["work_hint"] = json!(true);
+                result["team_work"] = v["team_work"].clone();
+                if let Some(info) = v.get("vocabulary_matches") {
+                    result["vocabulary_matches"] = info.clone()
+                }
+            }
+        }
         tx.commit()?;
         c.execute("INSERT INTO trace(detail) VALUES(?)", [detail.to_string()])?;
-        return Ok(
-            json!({"build":BUILD,"state":state,"reason":reason,"scope":scope(a),"decisions":[],"blockers":[]}),
-        );
+        return Ok(result);
     };
     let e = &f.event;
     let recent = recent_edit(&tx, &f)?;

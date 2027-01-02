@@ -20,6 +20,23 @@ The Rust core reads the current project snapshot locally. Neither a model server
 
 The second lookup is explicit and shared only. It never runs on every prompt. A sample cannot establish that a rule applies, a colleague agrees, a change shipped or a person learned it. The host must still inspect current evidence. Without shared terms or overlapping evidence, an indirect question can remain unanswered.
 
+For handoffs, the original signed observation can identify a plausible task even when the current title changed. This requires at least two clues in one observation. Competing matches need clarification. An unmatched resume can carry a team hint alongside the clarification, without a selected checkpoint. Check `work_via_observation`, `work_hint` and `work_ambiguous` before acting.
+
+## Rehearse a decision
+
+Ask the host to practice explaining one topic or file to a colleague. This is optional. Run `siloroot explain --action practice --path config.json` or use one shared `--target` instead. Read the questions first and explain the reason and scope in your own words. The first response omits the answer. An empty scope returns `insufficient`.
+
+When ready, send only the returned snapshot as JSON on standard input to `siloroot explain --action debrief` with the same selector. In PowerShell, after keeping the first result in a variable, the exchange is:
+
+```powershell
+$exercise = siloroot explain --action practice --path config.json | ConvertFrom-Json
+$exercise.prompts
+# Pause here for the person's explanation.
+@{ snapshot = $exercise.snapshot } | ConvertTo-Json -Compress | siloroot explain --action debrief --path config.json
+```
+
+Compare the explanation with the original evidence, review reasons, checked values, missing evidence, task owners and remaining questions. A changed snapshot asks for a new explanation. The snapshot detects stale comparisons, it is not an access credential. No answer or grade is recorded. Understanding remains unassessed until a person independently reviews transfer to a fresh situation. These internal materials cannot be used as a customer draft.
+
 ## Check the final file set
 
 A registered edit records the host, file fingerprint and check counts. It does not record source text, infer why work changed, or replace a handoff. A later edit outside the latest handoff prompts for a target on a topic-free resume. Use a checkpoint for reasons and questions.

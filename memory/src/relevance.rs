@@ -221,6 +221,30 @@ fn transitions(words: &BTreeSet<&str>) -> BTreeSet<&'static str> {
     words.iter().filter_map(|word| change(word)).collect()
 }
 
+/// A team's original observation can describe the problem better than its
+/// current task label. Two clues must come from the same signed observation.
+/// Review comments, proposed tasks and evidence from other tasks stay out.
+pub fn from_observation(discovery: &crate::concepts::Discovery, observation: &str) -> bool {
+    let request = &discovery.request;
+    let q = request.positive.to_lowercase();
+    let body = observation.to_lowercase();
+    if !request.permits(&body) {
+        return false;
+    }
+    let tokens = words(&q);
+    let evidence = words(&body);
+    tokens.intersection(&evidence).take(2).count() == 2
+        || (discovery.query.len() >= 2
+            && discovery
+                .book
+                .find(&body)
+                .keys()
+                .filter(|k| discovery.query.contains_key(*k))
+                .take(2)
+                .count()
+                == 2)
+}
+
 // Include the signed rules for the matched task and file, plus both sides
 // of explicit exception links. Don't expand a match to unrelated paths.
 pub fn related<'a>(

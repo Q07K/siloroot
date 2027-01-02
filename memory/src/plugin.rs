@@ -130,9 +130,11 @@ fn handoff(r: &Value) -> Vec<String> {
         } else {
             "요청한 작업을 찾지 못했습니다."
         };
-        return vec![format!(
+        let mut lines = vec![format!(
             "SiloRoot Rust {BUILD} · 작업 선택 보류. {why} 대상을 확인하기 전에는 작업을 진행하지 마세요. 작업명이나 파일 경로를 요청하세요."
         )];
+        lines.extend(crate::delivery::assignments(r));
+        return lines;
     }
     if r["state"] == "empty" {
         return vec!["SiloRoot · 이전 작업 기록이 없습니다. 이전 결정을 추정하지 마세요.".into()];

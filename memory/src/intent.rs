@@ -29,7 +29,8 @@ fn clauses(s: &str) -> Vec<&str> {
     for (i, c) in s.char_indices() {
         let end = i + c.len_utf8();
         if matches!(c, '\n' | ';' | '。' | '!' | '?')
-            || matches!(c, ',' | '.') && s[end..].starts_with(char::is_whitespace)
+            || matches!(c, ',' | '.')
+                && (end == s.len() || s[end..].starts_with(char::is_whitespace))
         {
             out.push(&s[start..i]);
             start = end;
@@ -82,7 +83,9 @@ impl Request {
         let mut result = Self::default();
         let mut unrestricted = false;
         for part in clauses(q) {
-            let mut part = part.trim();
+            let mut part = part.trim().trim_end_matches(|c: char| {
+                c.is_whitespace() || ".,;:…。！？!?~\"'’”\u{0060}".contains(c)
+            });
             // Korean contrast particles bind to the material on their left.
             // Do not erase an independent preceding sentence.
             for sep in [
@@ -116,8 +119,20 @@ impl Request {
             }
             let mut restricted = false;
             let mut previous_only = false;
+            let mut qualified = false;
             for raw in lower.split_whitespace() {
                 let token = raw.trim_matches(|c: char| !c.is_alphanumeric());
+                // "X의 Y를 ..." identifies Y as the requested field. X may
+                // locate a screen or document without changing its rules.
+                if qualified
+                    && let Some(noun) = token.strip_suffix(['을', '를'])
+                    && noun.chars().count() >= 2
+                {
+                    result.only.insert(noun.to_string());
+                    restricted = true;
+                    qualified = false;
+                }
+                qualified |= token.ends_with('의') && token.chars().count() >= 3;
                 if let Some(base) = token.strip_suffix("만")
                     && base.chars().count() >= 2
                     && !token.ends_with("지만")
@@ -159,6 +174,22 @@ impl Request {
                 || !text
                     .split(|c: char| !c.is_alphanumeric())
                     .any(|t| self.protected_objects.contains(base(t))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn punctuation_does_not_reopen_an_excluded_clause() {
+        for end in ["", ".", "!", "?", "…", "。", "?!", "...", "!!\n"] {
+            let q = Request::parse(&format!("엔진 점검. 구동축 교체는 하지 마{end}"));
+            assert_eq!(q.positive, "엔진 점검");
+            assert!(q.excluded.contains("구동축"));
+            assert!(!q.permits("구동축 교체"));
+        }
+        let q = Request::parse("docs/a.v2.rs 변경. index.md 그대로 둬.");
+        assert_eq!(q.positive, "docs/a.v2.rs 변경");
     }
 }
 

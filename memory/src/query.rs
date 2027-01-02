@@ -555,6 +555,13 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
         let mut pending = Vec::new();
         let mut keys = BTreeSet::new();
         let mut conflicts = BTreeSet::new();
+        let mut observations = BTreeMap::new();
+        let look_at_reasons = target.is_empty()
+            && path.is_empty()
+            && hints.is_empty()
+            && !overview
+            && matches_prompt.is_empty()
+            && !prompt.trim().is_empty();
         for f in &tasks {
             let e = &f.event;
             if e.kind != "adopt" || retired.contains(&e.id) {
@@ -567,6 +574,12 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
             } else {
                 matches(e) || matches_prompt.iter().any(|t| t.event.id == e.id)
             };
+            if !here && look_at_reasons {
+                let evidence = proposal_evidence(c, &e.id)?;
+                if crate::relevance::from_observation(&discovery, &evidence) {
+                    observations.insert(e.id.as_str(), evidence);
+                }
+            }
             if !here {
                 continue;
             }
@@ -574,6 +587,34 @@ pub fn view(c: &Connection, a: &Args) -> Result<Value> {
                 conflicts.insert(&e.claim);
             }
             pending.push(e);
+        }
+        if pending.is_empty() && !observations.is_empty() {
+            let candidates = tasks
+                .iter()
+                .map(|f| &f.event)
+                .filter(|e| observations.contains_key(e.id.as_str()))
+                .collect::<Vec<_>>();
+            // Don't silently resolve competing explanations or hide
+            // conflicting versions by showing only the matching revision.
+            if let [candidate] = candidates.as_slice() {
+                for f in &tasks {
+                    let e = &f.event;
+                    if e.kind == "adopt"
+                        && !retired.contains(&e.id)
+                        && e.target == candidate.target
+                        && e.path == candidate.path
+                        && e.claim == candidate.claim
+                    {
+                        if !pending.is_empty() {
+                            conflicts.insert(&e.claim);
+                        }
+                        pending.push(e);
+                    }
+                }
+                out["work_via_observation"] = json!(&candidate.id);
+            } else {
+                out["work_ambiguous"] = json!(true);
+            }
         }
         pending.sort_by_key(|e| (&e.target, &e.claim, &e.id));
         out["team_work"] = json!(pending);

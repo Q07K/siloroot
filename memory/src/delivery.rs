@@ -218,6 +218,13 @@ pub fn lessons(v: &Value) -> Vec<String> {
 
 pub fn assignments(v: &Value) -> Vec<String> {
     let mut lines = vec![];
+    if v["work_ambiguous"] == true {
+        lines.push(
+            "같은 근거에 해당하는 팀 업무가 여러 건입니다. 업무 범위를 먼저 확인하세요.".into(),
+        );
+    } else if v["work_via_observation"].is_string() || v["work_hint"] == true {
+        lines.push("관련 팀 업무 후보 · 적용 대상과 담당자 확인 필요. 이 후보로 작업을 재개하거나 승인하지 마세요.".into());
+    }
     if v["work_conflicts"]
         .as_array()
         .is_some_and(|x| !x.is_empty())

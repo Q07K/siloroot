@@ -58,6 +58,8 @@ fn exclusions_change_discovery_but_have_no_power_over_file_rules() {
     }
     for q in [
         "위성 궤적 말고 천체 목록 동기화 해줘",
+        "천체 목록 동기화. 위성 궤적은 그대로 둬.",
+        "천체 목록 동기화. 위성 궤적은 수정하지 마…",
         "천체 목록 동기화. 위성 궤적은 그대로 둬",
         "위성 궤적은 건드리지 말고 천체 목록 동기화 해줘",
     ] {
@@ -71,6 +73,7 @@ fn exclusions_change_discovery_but_have_no_power_over_file_rules() {
     }
     for q in [
         "위성 궤적 페이지의 자간만 수정",
+        "위성 궤적 페이지의 자간을 조정해 주세요.",
         "위성 궤적은 수정하지 마",
         "위성 궤적 차트의 여백을 바꾸자. 보정은 건드리지 마",
     ] {
@@ -354,4 +357,109 @@ fn a_custom_time_span_can_teach_without_becoming_a_new_policy() {
     assert!(e.contains("가용 기간") && !e.contains("중복 방지"));
     withdraw(&p, &k, "available");
     assert_eq!(get(&p, &["recall", "--query", q])["lessons"], json!([]));
+}
+
+#[test]
+fn practice_is_blind_stale_aware_and_never_records_a_human_grade() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let file = p.join("caps.json");
+    std::fs::write(&file, r#"{"max":5}"#).unwrap();
+    let question = ["explain", "--action", "practice", "--path", "caps.json"];
+    let review = ["explain", "--action", "debrief", "--path", "caps.json"];
+    assert_eq!(get(&p, &question)["state"], "insufficient");
+    approve(
+        &p,
+        &k,
+        "bound",
+        json!({"target":"print","path":"caps.json","claim":"ceiling","source":"json:/max","value":"8","evidence":"실물 시험 자료"}),
+    );
+    let before = get(&p, &["history"]);
+    let q = get(&p, &question);
+    assert_eq!(q["state"], "practice");
+    for hidden in ["ceiling", "실물 시험 자료", "mismatch", "team review"] {
+        assert!(!q.to_string().contains(hidden));
+    }
+    let reference = json!({"snapshot":q["snapshot"]});
+    let r = call(&p, &review, reference.clone(), true);
+    assert_eq!(r["state"], "compare");
+    assert_eq!(r["understanding"], "unassessed");
+    assert_eq!(r["claims"][0]["check"]["actual"], 5);
+    assert_eq!(r["claims"][0]["evidence"], "실물 시험 자료");
+    assert_eq!(r["checks"]["deployment"], "unknown");
+    std::fs::write(&file, r#"{"max":8}"#).unwrap();
+    let stale = call(&p, &review, reference.clone(), true);
+    assert_eq!(stale["state"], "changed");
+    assert!(stale.get("claims").is_none());
+    let fresh = get(&p, &question);
+    let now = call(&p, &review, json!({"snapshot":fresh["snapshot"]}), true);
+    assert_eq!(now["checks"]["matched"], 1);
+    assert_eq!(now["understanding"], "unassessed");
+    call(
+        &p,
+        &[
+            "explain",
+            "--action",
+            "practice",
+            "--private",
+            "--target",
+            "print",
+        ],
+        Value::Null,
+        false,
+    );
+    call(
+        &p,
+        &[
+            "explain",
+            "--action",
+            "practice",
+            "--target",
+            "print",
+            "--audience",
+            "customer",
+        ],
+        Value::Null,
+        false,
+    );
+    call(
+        &p,
+        &review,
+        json!({"snapshot":fresh["snapshot"],"answer":"must not persist"}),
+        false,
+    );
+    assert_eq!(before, get(&p, &["history"]));
+}
+
+#[test]
+fn signed_observation_can_suggest_a_handoff_but_not_select_or_enforce_it() {
+    let d = tempdir().unwrap();
+    let p = project(&d);
+    let k = owner(&p);
+    let task = |target: &str| json!({"target":target,"category":"task","work_state":"handoff","owner":"제작반","claim":"follow","next":"도면 대조","value":"시제품 교체","evidence":"좌우 간격 편차 증가"});
+    approve(&p, &k, "sample", task("mold"));
+    let q = "좌우 간격 차이가 나던 문제";
+    let v = get(&p, &["recall", "--query", q]);
+    assert_eq!(v["work_via_observation"], "sample");
+    assert_eq!(v["decisions"], json!([]));
+    let follow = format!("{q} 이어서 하자");
+    let r = get(&p, &["resume", "--query", &follow]);
+    assert_eq!(r["state"], "clarify");
+    assert!(r.get("checkpoint").is_none());
+    for h in ["codex", "claude"] {
+        let msg = prompt(&p, h, &follow);
+        assert!(
+            msg.contains("선택 보류") && msg.contains("제작반") && msg.contains("도면 대조"),
+            "{msg}"
+        );
+    }
+    assert!(prompt(&p, "claude", "간격 확인").is_empty());
+    approve(&p, &k, "another", task("handle"));
+    let ambiguous = get(&p, &["recall", "--query", q]);
+    assert_eq!(ambiguous["team_work"], json!([]));
+    assert_eq!(ambiguous["work_ambiguous"], true);
+    withdraw(&p, &k, "another");
+    withdraw(&p, &k, "sample");
+    assert!(prompt(&p, "codex", q).is_empty());
 }

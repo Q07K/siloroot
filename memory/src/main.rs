@@ -12,6 +12,7 @@ mod onboarding;
 mod package;
 mod plugin;
 mod portable;
+mod practice;
 mod preference;
 mod premise;
 mod query;
@@ -113,6 +114,7 @@ fn run(a: &Args) -> Result<Value> {
         "personal" => portable::personal(a),
         "export" => portable::export(a),
         "resume" => resume::read(a),
+        "explain" if matches!(a.get("action"), "practice" | "debrief") => practice::exercise(a),
         "brief" | "recall" | "check" | "trace" | "explain" => query::command(a),
         "keygen" | "decide" | "sign" | "approve" => team::command(a),
         "hook" => plugin::hook(a.get("host"), db::input()?),
